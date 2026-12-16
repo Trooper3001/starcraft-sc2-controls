@@ -2,7 +2,9 @@ package org.fogofwarlabs.sc4j.scr.net.room;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.identity.SessionIdentity;
+import org.fogofwarlabs.sc4j.base.log.LogLevel;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.beaconlink.api.LinkParticipant;
 import org.fogofwarlabs.sc4j.beaconlink.api.LinkRoomDirectory;
 import org.fogofwarlabs.sc4j.engine.lockstep.DepartureReason;
@@ -16,6 +18,7 @@ import org.fogofwarlabs.sc4j.engine.net.transport.PeerRoute;
 import org.fogofwarlabs.sc4j.engine.session.SessionRules;
 import org.fogofwarlabs.sc4j.net.GameNetwork;
 import org.fogofwarlabs.sc4j.net.NetworkClock;
+import org.fogofwarlabs.sc4j.net.PeerReachability;
 import org.fogofwarlabs.sc4j.net.Reachability;
 import org.fogofwarlabs.sc4j.net.discovery.FoundRoom;
 import org.fogofwarlabs.sc4j.net.discovery.RoomDirectory;
@@ -33,6 +36,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.List;
@@ -51,7 +55,9 @@ import java.util.function.IntSupplier;
  * its Start reports the stage, and it ends once every participant reported it; a participant the stage awaits whose connection the network
  * reports lost is removed from the messages, which releases the stage.
  * <p>
- * The client owns the network and closes it. Engine rooms load no saved games.
+ * The network games' sessions open their work scopes in the client's scope; the network thread ({@link RoomNetworkLoop}) runs in a game work
+ * scope opened in the client's scope from {@link #startNetworkThread()} until the game ends. The client owns the network and closes it. Engine
+ * rooms load no saved games.
  *
  * @param <A> the type of the network's addresses
  */
@@ -65,17 +71,18 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
      */
     public static final @NotNull DepartureReason LEAVE_REASON = DepartureReason.of(LanClient.LEAVE_REASON);
 
+    /**
+     * The lobby error of a room whose network game failed before the game thread took it.
+     */
+    public static final @NotNull ScrGameRoom.LobbyError NETWORK_FAILURE_ERROR = ScrGameRoom.LobbyError.UNJOINABLE;
+
     private static final @NotNull Logger LOGGER = Logger.of(EngineRoomClient.class);
 
     /**
-     * The pause of the network thread between two updates.
+     * The name of the game work scope of the network thread and the name of the thread.
      */
-    private static final int NETWORK_INTERVAL_MILLISECONDS = 5;
-    /**
-     * The longest wait for the network thread to end.
-     */
-    private static final int NETWORK_THREAD_JOIN_MILLISECONDS = 1000;
-    private static final long NANOSECONDS_PER_MILLISECOND = 1_000_000L;
+    private static final @NotNull String GAME_SCOPE_NAME = "engine-room-game";
+    private static final @NotNull String NETWORK_THREAD_NAME = "engine-room-network";
 
     /**
      * Holds what a room client needs of a network beside its game list: the network of the lobbies and games, the room directories that
@@ -108,6 +115,11 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
          * @return the password of the next hosted or joined room, empty for none
          */
         @NotNull String getPassword();
+
+        /**
+         * @return {@code true} if the network is closed for good and its polls fail from then on, {@code false} otherwise
+         */
+        boolean isClosed();
     }
 
     /**
@@ -163,6 +175,15 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
         public @NotNull String getPassword() {
             return this.provider.getPassword();
         }
+
+        /**
+         * @return {@code true} if the network is closed for good and its polls fail from then on, {@code false} otherwise
+         * @implSpec Returns whether the provider's Beacon.Link session is closed.
+         */
+        @Override
+        public boolean isClosed() {
+            return this.provider.getBeaconLinkSession().isClosed();
+        }
     }
 
     /**
@@ -186,6 +207,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     /**
      * Creates an {@link EngineRoomClient} instance on a Beacon.Link network, which it owns and closes.
      *
+     * @param work         the scope the network games' and the network thread's work scopes are opened in, such as the client's scope
      * @param playerName   the player's name
      * @param provider     the network
      * @param identity     the session identity of the run, which every member of a room shares
@@ -194,13 +216,33 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
      * @param maps         the maps the rooms' maps come from and a missing map is received into
      * @return the created {@link EngineRoomClient} instance
      */
-    public static @NotNull EngineRoomClient<LinkParticipant> open(@NotNull String playerName, @NotNull BeaconLinkProvider provider,
+    public static @NotNull EngineRoomClient<LinkParticipant> open(@NotNull WorkScope work,
+                                                                  @NotNull String playerName, @NotNull BeaconLinkProvider provider,
                                                                   @NotNull SessionIdentity identity, @NotNull SessionRules rules,
-                                                                  @NotNull WaitingTimes waitingTimes, @NotNull ScrLobbyMaps maps) {
+                                                                  @NotNull WaitingTimes waitingTimes,
+                                                                  @NotNull ScrLobbyMaps maps) {
         SecureRandom random = new SecureRandom();
 
-        return new EngineRoomClient<>(playerName, provider, new LinkRoomNetwork(provider), identity, rules, waitingTimes, maps,
-                                      () -> System.nanoTime() / NANOSECONDS_PER_MILLISECOND, random::nextInt);
+        return new EngineRoomClient<>(work, playerName, provider, new LinkRoomNetwork(provider), identity, rules, waitingTimes, maps,
+                                      NetworkClock.SYSTEM, random::nextInt);
+    }
+
+    /**
+     * Creates the information of a joined room: the listed game's, with the host's name, the game type, speed and flags of the room's options
+     * and the turn rate of a hosted room ({@link #DEFAULT_TURN_RATE}).
+     */
+    private static @NotNull GameInformation createJoinedInformation(@NotNull GameInformation listed, @NotNull RoomState room) {
+        ScrLobbyOptions options = ScrLobbyOptions.read(room.getOptions());
+        RoomGameOptions gameOptions = options.getGameOptions();
+        RoomMember host = room.getHost();
+
+        return new GameInformation(listed.getName(), host == null ? listed.getHostName() : host.getName(),
+                                   gameOptions.getTypeId(), gameOptions.getSubTypeId(), options.getSpeed(), DEFAULT_TURN_RATE,
+                                   listed.getPlayersCurrent(), listed.getPlayersMaximum(), 0,
+                                   listed.getObserversCurrent(), listed.getObserversMaximum(), listed.getClosedSlots(),
+                                   0, options.getGameFlags(), 0, false, listed.isReplay(), listed.getSaveGameId(),
+                                   listed.getMapName(), listed.getMapFileName(), listed.getMapFileSize(), listed.getMapCrc(), listed.getMapMd5(),
+                                   listed.getMapTileSet(), listed.getMapWidth(), listed.getMapHeight());
     }
 
     /**
@@ -235,6 +277,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     private @Nullable ScrNetworkGameFactory<A> factory;
     private @Nullable RoomDirectory<A> joinDirectory;
     private boolean gameTaken;
+    private boolean pollFailing;
     private @Nullable EngineGameRoom endedRoom;
 
     private @Nullable GameInformation hostedGame;
@@ -248,12 +291,16 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     private int turnRate;
     private @NotNull Briefing briefing;
 
-    private @Nullable Thread networkThread;
-    private volatile boolean networkRunning;
+    /**
+     * The scope the network games' work scopes are opened in, and the network thread.
+     */
+    private final @NotNull WorkScope work;
+    private final @NotNull RoomNetworkLoop networkLoop;
 
     /**
      * Creates an {@link EngineRoomClient} instance for a player on a network, which it owns and closes.
      *
+     * @param work         the scope the network games' and the network thread's work scopes are opened in, such as the client's scope
      * @param playerName   the player's name
      * @param provider     the network, which lists the games
      * @param roomNetwork  the rooms of the network
@@ -264,7 +311,8 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
      * @param clock        the clock of the lobbies and games
      * @param seedSource   the source of a hosted game's seed
      */
-    public EngineRoomClient(@NotNull String playerName, @NotNull NetworkProvider provider, @NotNull RoomNetwork<A> roomNetwork,
+    public EngineRoomClient(@NotNull WorkScope work,
+                            @NotNull String playerName, @NotNull NetworkProvider provider, @NotNull RoomNetwork<A> roomNetwork,
                             @NotNull SessionIdentity identity, @NotNull SessionRules rules, @NotNull WaitingTimes waitingTimes,
                             @NotNull ScrLobbyMaps maps, @NotNull NetworkClock clock, @NotNull IntSupplier seedSource) {
         this.playerName   = playerName;
@@ -283,6 +331,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
         this.factory       = null;
         this.joinDirectory = null;
         this.gameTaken     = false;
+        this.pollFailing   = false;
         this.endedRoom     = null;
 
         this.hostedGame = null;
@@ -296,8 +345,8 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
         this.turnRate  = DEFAULT_TURN_RATE;
         this.briefing  = Briefing.NONE;
 
-        this.networkThread  = null;
-        this.networkRunning = false;
+        this.work        = work;
+        this.networkLoop = new RoomNetworkLoop(work, GAME_SCOPE_NAME, NETWORK_THREAD_NAME);
     }
 
     /**
@@ -341,7 +390,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     }
 
     /**
-     * @return the room of the hosted or joined game, the room that a lobby failure ended until the client leaves it ({@link #leave()}), or {@code null} outside a room
+     * @return the room of the hosted or joined game, the room that a lobby or network failure ended until the client leaves it ({@link #leave()}), or {@code null} outside a room
      */
     @Override
     public synchronized @Nullable EngineGameRoom getRoom() {
@@ -425,32 +474,45 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     }
 
     /**
-     * Returns the latency bars of a room slot's player in this client's game.
+     * Returns the latency bars of a room slot's player in this client's game: none without a member of the id or for the local player; one
+     * while the round trip time to the member's machine is unknown ({@link GameLobby#getRoundTripMillis}); otherwise the bars of the round trip
+     * at the game's network turn rate ({@link NetworkTimingUtils#getLatencyBars(int, int)}).
      *
      * @param player the player id, or {@code -1} for a slot without a player
-     * @return {@code 0} without a member of the id or for the local player, else {@code 1}: the room does not measure round trips
+     * @return the number of bars, {@code 0}..{@link #MAXIMUM_LATENCY_BARS}
      */
     @Override
     public synchronized int getLatencyBars(int player) {
         ScrGameStartSource<A> current = this.source;
-        RoomState room = current == null ? null : current.getLobby().getRoom();
-        RoomMember local = current == null ? null : current.getLobby().getLocalMember();
+        GameLobby<A> lobby = current == null ? null : current.getLobby();
+        RoomState room = lobby == null ? null : lobby.getRoom();
+        RoomMember local = lobby == null ? null : lobby.getLocalMember();
 
-        if (room == null || player < 0 || local != null && local.getPeer().getNumber() == player) {
+        if (lobby == null || room == null || player < 0 || local != null && local.getPeer().getNumber() == player) {
             return 0;
         }
 
         for (RoomMember member : room.getMembers()) {
-            if (member.getPeer().getNumber() == player) {
+            if (member.getPeer().getNumber() != player) {
+                continue;
+            }
+
+            long roundTrip = lobby.getRoundTripMillis(member.getPeer());
+
+            if (roundTrip == PeerReachability.UNKNOWN_ROUND_TRIP) {
                 return 1;
             }
+
+            GameInformation game = this.getGameInformation();
+
+            return NetworkTimingUtils.getLatencyBars((int) Math.min(roundTrip, Integer.MAX_VALUE), game == null ? 0 : game.getNetworkTurnRate());
         }
 
         return 0;
     }
 
     /**
-     * @return the hosted game's information, or for a joiner the listed game's, or {@code null}
+     * @return the hosted game's information, or for a joiner the listed game's, with the room's options once the room opened, or {@code null}
      */
     @Override
     public synchronized @Nullable GameInformation getGameInformation() {
@@ -495,14 +557,13 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     }
 
     /**
-     * Sets the folder a joiner searches for the saved game an advertisement names and the kind of its files. Ignored: engine rooms load no
+     * Sets the kind of the files a joiner searches its map folders for when an advertisement names a saved game. Ignored: engine rooms load no
      * saved games.
      *
-     * @param directory the multiplayer saved game folder, or {@code null} for none
-     * @param kind      the kind of the client's multiplayer saved games
+     * @param kind the kind of the client's multiplayer saved games
      */
     @Override
-    public void setSaveDirectory(@Nullable Path directory, @NotNull SaveGameKind kind) {
+    public void setSaveGameKind(@NotNull SaveGameKind kind) {
     }
 
     /**
@@ -605,7 +666,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
             throw exception;
         }
 
-        this.openGame(lobby, network, EngineGameRoom.createHost(lobby, roomRules, this.seedSource));
+        this.openGame(lobby, network, EngineGameRoom.createHost(lobby, this.clock, roomRules, this.seedSource));
 
         this.hostedGame = new GameInformation(listedName, this.playerName,
                                               options.getTypeId(), options.getSubTypeId(), speed, DEFAULT_TURN_RATE,
@@ -634,7 +695,8 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
 
     /**
      * Joins the room of a listed game with the network's password; {@link #update()} then follows the join until the room opens or the join
-     * fails.
+     * fails. A room the network no longer lists or cannot join fails the join at once ({@link State#FAILED} with
+     * {@link ProviderSession.JoinState#REJECTED}).
      *
      * @param game the listed game
      */
@@ -685,10 +747,16 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
             network.close();
             directory.close();
 
-            throw exception;
+            LOGGER.exception(LogLevel.WARNING, exception, "ENGINE ROOM JOIN: the network cannot join {0}", listed.getInformation().getName());
+
+            this.joinFailure = ProviderSession.JoinState.REJECTED;
+            this.state       = State.FAILED;
+
+            return;
         }
 
-        this.openGame(lobby, network, EngineGameRoom.createGuest(lobby, this.maps, ScrNetworkExtensionUtils.allowsComputersInHumanSlots()));
+        this.openGame(lobby, network,
+                      EngineGameRoom.createGuest(lobby, this.clock, this.maps, ScrNetworkExtensionUtils.allowsComputersInHumanSlots()));
 
         this.joinDirectory = directory;
         this.state         = State.JOINING;
@@ -701,18 +769,21 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
         ScrGameStartSource<A> created = new ScrGameStartSource<>(lobby, network, room);
         ScrNetworkGameFactory<A> createdFactory = new ScrNetworkGameFactory<>(this.waitingTimes);
 
-        this.source    = created;
-        this.factory   = createdFactory;
-        this.game      = new NetworkGame<>(created, this.clock, createdFactory.getGames(), createdFactory);
-        this.gameTaken = false;
-        this.endedRoom = null;
-        this.briefing  = Briefing.NONE;
+        this.source      = created;
+        this.factory     = createdFactory;
+        this.game        = new NetworkGame<>(this.work, created, this.clock, createdFactory.getGames(), createdFactory);
+        this.gameTaken   = false;
+        this.pollFailing = false;
+        this.endedRoom   = null;
+        this.briefing    = Briefing.NONE;
     }
 
     /**
      * Runs the network once: updates the network's game list, polls the room's network game until the game thread takes it, updates the room
-     * and follows a join until the room opens or the join fails. A lobby that fails after the room opened and before the game start ends the
-     * room ({@link #endRoom}).
+     * and follows a join until the room opens or the join fails. A network game whose network fails while it stays open is polled again at the
+     * next update; the first of failed polls in a row is logged. One whose network is closed ({@link RoomNetwork#isClosed()}) or whose poll
+     * fails otherwise fails the join or ends the room with {@link #NETWORK_FAILURE_ERROR}. A lobby that fails after the room opened and before
+     * the game start ends the room ({@link #endRoom}).
      */
     @Override
     public synchronized void update() {
@@ -725,13 +796,30 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
             return;
         }
 
+        EngineGameRoom room = currentSource.getRoom();
+
         try {
             current.poll();
-        } catch (IOException exception) {
-            LOGGER.warning("ENGINE ROOM: the network game cannot be polled: {0}", exception.getMessage());
+
+            this.pollFailing = false;
+        } catch (IOException | UncheckedIOException exception) {
+            if (this.roomNetwork.isClosed()) {
+                this.failGame(room, exception);
+
+                return;
+            }
+
+            if (!this.pollFailing) {
+                LOGGER.warning("ENGINE ROOM: the network game cannot be polled: {0}", exception.getMessage());
+            }
+
+            this.pollFailing = true;
+        } catch (RuntimeException exception) {
+            this.failGame(room, exception);
+
+            return;
         }
 
-        EngineGameRoom room = currentSource.getRoom();
         GameLobby<A> lobby = currentSource.getLobby();
         LobbyFailure failure = lobby.getFailure();
 
@@ -758,10 +846,33 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     }
 
     /**
-     * Follows a join: the room opens once the host's room arrived; a refused or unanswered join fails.
+     * Ends the room's network game after its poll failed for good: a join fails ({@link ProviderSession.JoinState#REJECTED}), an open room ends with
+     * {@link #NETWORK_FAILURE_ERROR}, which the room shows ({@link EngineGameRoom#end}) until the client leaves it.
+     */
+    private void failGame(@NotNull EngineGameRoom room, @NotNull Exception exception) {
+        LOGGER.exception(LogLevel.WARNING, exception, "ENGINE ROOM: the network game failed");
+
+        this.closeGame();
+
+        if (this.state == State.JOINING) {
+            this.joinFailure = ProviderSession.JoinState.REJECTED;
+            this.state       = State.FAILED;
+
+            return;
+        }
+
+        room.end(NETWORK_FAILURE_ERROR);
+
+        this.endedRoom = room;
+    }
+
+    /**
+     * Follows a join: the room opens once the host's room arrived, and the joined game takes the room's information
+     * ({@link #createJoinedInformation}); a refused or unanswered join fails.
      */
     private void updateJoin(@NotNull GameLobby<A> lobby) {
         LobbyFailure failure = lobby.getFailure();
+        RoomState room = lobby.getRoom();
 
         if (failure != null) {
             LOGGER.info("ENGINE ROOM JOIN FAILED: {0}", failure);
@@ -770,7 +881,13 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
                                                                                       : ProviderSession.JoinState.REJECTED;
             this.closeGame();
             this.state = State.FAILED;
-        } else if (lobby.getRoom() != null) {
+        } else if (room != null) {
+            ListedGame listed = this.joinedGame;
+
+            if (listed != null) {
+                this.joinedGame = new ListedGame(createJoinedInformation(listed.getInformation(), room), listed.getAddress(), listed.getRevision());
+            }
+
             this.state = State.LOBBY;
         }
     }
@@ -856,58 +973,20 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
     }
 
     /**
-     * Keeps the network running on its own thread every {@value #NETWORK_INTERVAL_MILLISECONDS} milliseconds while the game loads and runs;
-     * the thread holds this client's lock.
+     * Keeps the network running on its own thread while the game loads and runs: starts the update loop ({@link #update()}) in the client's network
+     * thread ({@link RoomNetworkLoop}); the thread holds this client's lock. The loop runs from the room's countdown, before the game's session
+     * exists, through the load and the ready room until the client leaves or closes.
      */
     @Override
     public synchronized void startNetworkThread() {
-        if (this.networkThread != null) {
-            return;
-        }
-
-        this.networkRunning = true;
-
-        Thread thread = new Thread(() -> {
-            while (this.networkRunning) {
-                try {
-                    this.update();
-
-                    Thread.sleep(NETWORK_INTERVAL_MILLISECONDS);
-                } catch (InterruptedException exception) {
-                    return;
-                } catch (RuntimeException exception) {
-                    LOGGER.warning("ENGINE ROOM NETWORK THREAD: {0}", exception);
-                }
-            }
-        }, "engine-room-network");
-
-        thread.setDaemon(true);
-        thread.start();
-
-        this.networkThread = thread;
+        this.networkLoop.start(this::update);
     }
 
     /**
-     * Stops the network thread of {@link #startNetworkThread()}.
+     * Stops the network thread of {@link #startNetworkThread()} ({@link RoomNetworkLoop#stop()}).
      */
     public void stopNetworkThread() {
-        Thread thread;
-
-        synchronized (this) {
-            thread              = this.networkThread;
-            this.networkThread  = null;
-            this.networkRunning = false;
-        }
-
-        if (thread != null) {
-            thread.interrupt();
-
-            try {
-                thread.join(NETWORK_THREAD_JOIN_MILLISECONDS);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        this.networkLoop.stop();
     }
 
     /**
@@ -968,6 +1047,7 @@ public final class EngineRoomClient<A> implements ScrRoomClient {
         this.factory       = null;
         this.joinDirectory = null;
         this.gameTaken     = false;
+        this.pollFailing   = false;
         this.endedRoom     = null;
         this.briefing      = Briefing.NONE;
     }

@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 
 import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -13,10 +14,7 @@ import org.fogofwarlabs.sc4j.scr.net.discovery.LanPresenceInformation;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
-import org.fogofwarlabs.sc4j.scr.net.room.GameInformation;
-import org.fogofwarlabs.sc4j.scr.net.room.ListedGame;
-import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
-import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
+import org.fogofwarlabs.sc4j.scr.net.room.*;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.BufferedReader;
@@ -103,7 +101,6 @@ public final class LanProbeScenario {
     private static final long JOIN_POLL_MILLISECONDS = 250;
     private static final long PUMP_INTERVAL_MILLISECONDS = 10;
     private static final int LEAVE_PUMPS = 50;
-    private static final long NANOSECONDS_PER_MILLISECOND = 1_000_000L;
 
     private static final char FIRST_PRINTABLE = 0x20;
     private static final char DELETE = 0x7F;
@@ -150,14 +147,14 @@ public final class LanProbeScenario {
 
         new SecureRandom().nextBytes(guid);
 
-        try (LanDiscovery discovery = LanDiscovery.open()) {
+        try (LanDiscovery discovery = LanDiscovery.open(TestWorkUtils.getScope())) {
             System.out.println("LAN PROBE: " + mode + " as PNM:" + toon + " on host " + discovery.getHostName());
 
             discovery.setPresence(LanPresenceInformation.create(toon, advertise ? gameName : null, guid).toRecord(0));
 
             if (advertise) {
                 ProviderSession advertised = new ProviderSession((address, packet) -> {
-                }, LanProbeScenario::getCurrentTick);
+                }, NetworkTimingUtils::getCurrentTick);
                 LanGameAdvertisement advertisement = new LanGameAdvertisement(LanTestResources.CAPTURED_MAP_FILE_NAME,
                                                                               CAPTURED_MAP_SIZE, CAPTURED_MAP_CHECKSUM,
                                                                               CAPTURED_MAP_MD5,
@@ -265,12 +262,12 @@ public final class LanProbeScenario {
 
     private static void host(@NotNull String toon, @NotNull String gameName) throws IOException, InterruptedException {
         try (GameProxySocket socket = GameProxySocket.open(GameProxySocket.GAME_PORT)) {
-            ProviderSession session = new ProviderSession(createTracingTransport(socket), LanProbeScenario::getCurrentTick);
+            ProviderSession session = new ProviderSession(createTracingTransport(socket), NetworkTimingUtils::getCurrentTick);
 
             session.createGame(gameName, createStatistics(toon).encode(), "", ADVERTISED_MAXIMUM_PLAYERS, 0, 0, 0, CAPTURED_GAME_DATA, toon, "");
 
             LanLobby lobby = new LanLobby(session,
-                                          LanProbeScenario::getCurrentTick,
+                                          NetworkTimingUtils::getCurrentTick,
                                           createHostSetup(toon),
                                           toon,
                                           new byte[LanLobby.PLAYER_BLOCK_SIZE]);
@@ -305,7 +302,7 @@ public final class LanProbeScenario {
         System.out.println("LAN PROBE: joining " + describeGame(target));
 
         try (GameProxySocket socket = GameProxySocket.open(port)) {
-            ProviderSession session = new ProviderSession(createTracingTransport(socket), LanProbeScenario::getCurrentTick);
+            ProviderSession session = new ProviderSession(createTracingTransport(socket), NetworkTimingUtils::getCurrentTick);
 
             session.beginJoin(target.getAddress(), toon, "", "");
 
@@ -332,7 +329,7 @@ public final class LanProbeScenario {
                 ProviderSession.JoinState state = session.pollJoin();
 
                 if (state == ProviderSession.JoinState.JOINED && lobby == null) {
-                    lobby = new LanLobby(session, LanProbeScenario::getCurrentTick, null, toon, new byte[LanLobby.PLAYER_BLOCK_SIZE]);
+                    lobby = new LanLobby(session, NetworkTimingUtils::getCurrentTick, null, toon, new byte[LanLobby.PLAYER_BLOCK_SIZE]);
 
                     // -Dsc4j.probeMaps=<folder>: the joiner's map folder (downloads go to its Download subfolder).
                     String maps = System.getProperty("sc4j.probeMaps");
@@ -475,15 +472,6 @@ public final class LanProbeScenario {
                            HexFormat.of().formatHex(packet,
                                                     ProviderPacket.HEADER_SIZE,
                                                     Math.min(packet.length, ProviderPacket.HEADER_SIZE + TRACED_PAYLOAD)));
-    }
-
-    /**
-     * Returns the low {@code 32} bits of the monotonic millisecond value derived from {@link System#nanoTime()}.
-     *
-     * @return the tick in milliseconds
-     */
-    private static int getCurrentTick() {
-        return (int) (System.nanoTime() / NANOSECONDS_PER_MILLISECOND);
     }
 
     /**

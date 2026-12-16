@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
@@ -248,7 +249,7 @@ final class LanTeamMeleeGameTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             List<LiveGame> games = new ArrayList<>();
             List<ReplayRuntime> runtimes = new ArrayList<>();
 
@@ -260,7 +261,7 @@ final class LanTeamMeleeGameTest {
                 MeleeGameSetup gameSetup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
                 LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalId());
 
-                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT, false);
+                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                                      data,

@@ -17,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonCondition;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
@@ -45,12 +46,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Verifies the commands that the command input encodes in live and replay games: Unload All of every transport, the unload of one cargo unit,
- * training, canceling, targeting, selection, plugin buttons and Select Larva.
+ * training, canceling, targeting, selection, plugin buttons and Select Larva, and the sound of an accepted placement.
  */
 @RequiresInstallation
 final class CommandInputTest {
@@ -89,12 +91,15 @@ final class CommandInputTest {
      */
     private static final int NO_TARGET_UNIT_TYPE = 0xe4;
     /**
-     * The tile of the placement clicks, and the orders of a Nydus exit and of a flag beacon.
+     * The tile of the placement clicks, the orders of a Nydus exit and of a flag beacon, the sound of an accepted placement and the number of
+     * placements one race each.
      */
     private static final int PLACEMENT_TILE_X = 100;
     private static final int PLACEMENT_TILE_Y = 80;
     private static final int BUILD_NYDUS_EXIT_ORDER = 46;
     private static final int CTFCOP2_ORDER = 155;
+    private static final @NotNull String PLACEMENT_SOUND = "SND_Z_THUNK";
+    private static final int RACE_PLACEMENT_COUNT = 3;
 
     private static final int SELECTED_COUNT_OFFSET = 0;
     private static final int SELECTED_HANDLE_OFFSET = 1;
@@ -150,7 +155,7 @@ final class CommandInputTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -265,6 +270,30 @@ final class CommandInputTest {
         Assertions.assertEquals(TARGET_X, readInteger(order.getPayload(), 0, Short.BYTES));
         Assertions.assertEquals(TARGET_Y, readInteger(order.getPayload(), Short.BYTES, Short.BYTES));
         Assertions.assertEquals(targetHandle[0], readInteger(order.getPayload(), TARGET_HANDLE_OFFSET, Integer.BYTES));
+    }
+
+    /**
+     * Starts the placement of a building by a new builder of the human player and clicks it, recording the feedback of the click.
+     *
+     * @param game         the running game
+     * @param sink         the sink of the build command
+     * @param feedback     the recorded feedback: the text id, the sound name and the race of each feedback
+     * @param builderType  the type of the builder
+     * @param action       the placement action of the builder
+     * @param buildingType the placed type
+     */
+    private static void clickPlacement(@NotNull Game game, @NotNull RecordingCommandSink sink,
+                                       @NotNull List<String> feedback,
+                                       int builderType, @NotNull ButtonAction action, int buildingType) {
+        Unit builder = RunningGameScenario.createUnit(game, builderType, TRANSPORT_X, TRANSPORT_Y, HUMAN);
+        ConsoleModel console = createConsole(game, builder);
+        ScrCommandIssuer issuer = sink.createIssuer(console);
+        CommandInput input = new CommandInput(console, issuer);
+
+        input.setFeedbackOutput((statTextId, soundName, race) -> feedback.add(statTextId + " " + soundName + " " + race));
+        console.getMode().startPlacement(action, buildingType, builder);
+
+        Assertions.assertEquals(CommandInput.Result.COMMAND, input.clickPlacement(issuer, PLACEMENT_TILE_X, PLACEMENT_TILE_Y));
     }
 
     /**
@@ -474,6 +503,30 @@ final class CommandInputTest {
     }
 
     @Test
+    void click_placement_should_play_the_placement_sound_of_the_placed_type_race() {
+        RecordingCommandSink sink = new RecordingCommandSink();
+        List<RecordingCommandSink.Command> submitted = sink.getCommands();
+        List<String> feedback = new ArrayList<>();
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Assertions.assertNotNull(runtime);
+
+            Game game = runtime.getGame();
+
+            clickPlacement(game, sink, feedback, ScrUnitIds.ZERG_DRONE, ButtonAction.ZERG_BUILD, ScrUnitIds.ZERG_SPAWNING_POOL);
+            clickPlacement(game, sink, feedback, ScrUnitIds.TERRAN_SCV, ButtonAction.TERRAN_BUILD, ScrUnitIds.TERRAN_SUPPLY_DEPOT);
+            clickPlacement(game, sink, feedback, ScrUnitIds.PROTOSS_PROBE, ButtonAction.PROTOSS_BUILD, ScrUnitIds.PROTOSS_PYLON);
+        });
+
+        Assertions.assertEquals(List.of(CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.ZERG,
+                                        CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.TERRAN,
+                                        CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.PROTOSS),
+                                feedback,
+                                "each accepted placement plays the placement sound of its type's race without text");
+        Assertions.assertEquals(RACE_PLACEMENT_COUNT, submitted.size());
+    }
+
+    @Test
     void unload_should_send_unload_command_for_that_cargo_unit() throws IOException {
         // The replay unloads one cargo unit at frame 9248; at the setup frame its player holds the loaded transport.
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_TVT_PYTHON, UNLOAD_SETUP_FRAME)) {
@@ -643,7 +696,7 @@ final class CommandInputTest {
 
             CommandCardButtons buttons = new CommandCardButtons(model, issuer, input);
 
-            buttons.update(profile, null);
+            buttons.update(profile, slot -> true, null);
 
             Assertions.assertEquals(PLUGIN_SLOT, buttons.findSlot(Hotkey.of(Key.ofLetter(PLUGIN_HOTKEY))));
             Assertions.assertEquals(PLUGIN_TEXT,
@@ -688,7 +741,7 @@ final class CommandInputTest {
     void select_larva_selects_only_larvae_of_active_hatchery() throws IOException {
         Path installationDirectory = ExternalInput.INSTALLATION.getPath();
 
-        try (ClientSession session = ClientSession.startCampaign(installationDirectory,
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), installationDirectory,
                                                                  MISSION, HUMAN_NAME, GameSpeed.FASTEST, ClientSessionScenario.GAME_SEED,
                                                                  GAME_LOCALE)) {
             LiveGame liveGame = session.getLiveGame();

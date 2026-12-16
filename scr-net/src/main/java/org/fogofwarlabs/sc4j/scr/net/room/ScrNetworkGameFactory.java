@@ -18,10 +18,12 @@ import org.fogofwarlabs.sc4j.engine.rollback.AdaptiveDelayPolicy;
 import org.fogofwarlabs.sc4j.engine.rollback.DelayChoice;
 import org.fogofwarlabs.sc4j.engine.rollback.DelayContext;
 import org.fogofwarlabs.sc4j.engine.rollback.DelayPolicy;
-import org.fogofwarlabs.sc4j.engine.session.SessionInputsWrapper;
-import org.fogofwarlabs.sc4j.engine.session.SessionRules;
+import org.fogofwarlabs.sc4j.engine.session.*;
 import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
 import org.fogofwarlabs.sc4j.engine.simulation.TickRecorder;
+import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
+import org.fogofwarlabs.sc4j.scr.game.replay.LivePacing;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayFrameRunner;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.ScrSessionLoop;
 import org.jetbrains.annotations.NotNull;
@@ -31,12 +33,13 @@ import org.jetbrains.annotations.Nullable;
  * Creates the SC:R parts of a {@link NetworkGame} of an SC:R game room on the engine lobby. The game is the started runtime's
  * ({@link ReplayRuntime}): the network game takes it once the runtime is attached ({@link #attachGame}); the transport, the messages and the
  * start stages run while the runtime loads. The session runs the runtime's simulation with the attached session loop ({@link ScrSessionLoop})
- * as its inputs wrapper, departure listener and recorder, and with the attached desync listener.
+ * as its inputs wrapper, departure listener and recorder, and with the attached desync listener and state hash history.
  * <p>
  * The transport waits by the given waiting times; the native waiting dialog's ({@link #WAITING_TIMES}) make a participant overdue after
  * {@value #OVERDUE_MILLIS} ms, let a person drop it {@value #DROP_COUNTDOWN_MILLIS} ms later and never drop it by itself, in every
  * connection state. The delay policy is the engine's {@link AdaptiveDelayPolicy} with a local minimum delay ({@link #setMinimumDelay}). The
- * transport, the session and the wait policy keep the engine defaults.
+ * pacer runs the live game loop's frame schedule at the game's frame duration ({@link #createPacer}). The transport, the session and the wait
+ * policy keep the engine defaults.
  * <p>
  * The owner of the network game attaches the runtime; the network game asks for the game on its own thread. The attached parts are kept under
  * this factory's monitor.
@@ -138,6 +141,7 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
     private @Nullable ReplayRuntime runtime;
     private @Nullable ScrSessionLoop loop;
     private @Nullable DesyncListener desyncListener;
+    private @Nullable StateHashHistory hashHistory;
 
     private volatile int minimumDelay;
 
@@ -153,6 +157,7 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
         this.runtime        = null;
         this.loop           = null;
         this.desyncListener = null;
+        this.hashHistory    = null;
 
         this.minimumDelay = 0;
     }
@@ -202,9 +207,11 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
      * @param runtime        the runtime, started in session mode ({@link ReplayRuntime#setSimulationDriver}) with its command types
      * @param loop           the loop of the runtime's game: the wrapper of the session's inputs, the receiver of the transport's departures and the recorder of the confirmed ticks
      * @param desyncListener the receiver of detected desyncs, or {@code null} to only count them
+     * @param hashHistory    the history of the session's local state hashes, or {@code null} to keep none
      * @throws IllegalStateException if a runtime is attached already or the runtime has not started
      */
-    public synchronized void attachGame(@NotNull ReplayRuntime runtime, @NotNull ScrSessionLoop loop, @Nullable DesyncListener desyncListener) {
+    public synchronized void attachGame(@NotNull ReplayRuntime runtime, @NotNull ScrSessionLoop loop,
+                                        @Nullable DesyncListener desyncListener, @Nullable StateHashHistory hashHistory) {
         if (this.runtime != null) {
             throw Exceptions.newIllegalStateException("A runtime is attached already.");
         }
@@ -216,6 +223,7 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
         this.runtime        = runtime;
         this.loop           = loop;
         this.desyncListener = desyncListener;
+        this.hashHistory    = hashHistory;
     }
 
     private synchronized @NotNull ReplayRuntime requireRuntime() {
@@ -302,6 +310,14 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
     }
 
     /**
+     * @return the history of the session's local state hashes for a desync report, or {@code null} (the default) to keep none
+     */
+    @Override
+    public synchronized @Nullable StateHashHistory getStateHashHistory() {
+        return this.hashHistory;
+    }
+
+    /**
      * @return the receiver of the transport's departures, or {@code null} (the default) to only keep them
      */
     @Override
@@ -310,9 +326,28 @@ public final class ScrNetworkGameFactory<A> implements NetworkGameFactory<A> {
     }
 
     /**
+     * Creates the pacer of this machine's game's new ticks ({@link NetworkGame#runDueTicks}), which the network game creates with the game's
+     * session. The game supplies the tick rate through its clock, which its commands and phases may change during the game; a tick that cannot
+     * run for a missing turn keeps its time within the pacer's {@link OwedTimePolicy}.
+     * <p>
+     * The pacer runs the live game loop's frame schedule of the game's frame runner ({@link ReplayFrameRunner#getLivePacing()}): it follows the
+     * game's clock, which holds the frame duration of the live speed, runs at most {@value GameSpeed#MAXIMUM_LIVE_FRAMES_PER_PASS} frames an
+     * update and keeps the owed time up to the lag limit of the live speed setting. A frame of duration {@code 0} or less runs at once,
+     * {@value GameSpeed#UNTIMED_LIVE_FRAMES_PER_PASS} an update ({@link LivePacing#createPacer}).
+     *
+     * @param game this machine's game ({@link #createGame})
+     * @return the created pacer
+     * @throws IllegalStateException if no runtime is attached
+     */
+    @Override
+    public @NotNull SimulationPacer createPacer(@NotNull Game game) {
+        return this.requireRuntime().getGame().requireReplayFrameRunner().getLivePacing().createPacer(game.getClock());
+    }
+
+    /**
      * Creates the recorder of this machine's game, which hears every tick and command from the first tick on, for example a replay recorder
-     * ({@link org.fogofwarlabs.sc4j.engine.file.GameFileFormat#createRecording}). The start holds the members of the room in peer number order with their names and players, and
-     * the session's rules ({@link NetworkGameStart#createRecordingStart}).
+     * ({@link org.fogofwarlabs.sc4j.engine.file.GameFileFormat#createRecording}). The start holds the members of the room in peer number order with
+     * their names and players, and the session's rules ({@link NetworkGameStart#createRecordingStart}).
      *
      * @param start the start of this machine's game, created from the start's setup, before its first tick
      * @return the created recorder, or {@code null} (the default) to record nothing

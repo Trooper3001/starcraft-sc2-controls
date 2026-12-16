@@ -1,7 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.creep.CreepField;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -141,6 +143,10 @@ final class MapVisibilityTest {
      */
     private static final int DISPLAY_DIRTY_CONTROL = 99;
     /**
+     * The display byte of a displayed map visibility.
+     */
+    private static final int DISPLAY_CONTROL = 1;
+    /**
      * The number of controls of a map visibility.
      */
     private static final int CONTROL_COUNT = 5;
@@ -148,6 +154,10 @@ final class MapVisibilityTest {
      * The index of the visibility override in the control snapshot.
      */
     private static final int VISIBILITY_OVERRIDE_INDEX = 0;
+    /**
+     * The index of the display byte in the control snapshot.
+     */
+    private static final int DISPLAY_INDEX = 2;
     /**
      * The index of the graphics refresh control in the control snapshot.
      */
@@ -303,6 +313,12 @@ final class MapVisibilityTest {
         MessageDigest visibilityDigest = MessageDigest.getInstance(DIGEST_ALGORITHM);
         ByteBuffer cacheOutput = ByteBuffer.allocate(TILE_COUNT * Short.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer visibilityOutput = ByteBuffer.allocate(RESET_CASE_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        GameMap acceptingMap = new GameMap(MAP_SIZE, MAP_SIZE, TILESET_INDEX, new int[TILE_COUNT], new int[TILE_COUNT]);
+        GameMap refusingMap = new GameMap(MAP_SIZE, MAP_SIZE, TILESET_INDEX, new int[TILE_COUNT], new int[TILE_COUNT]);
+        GameCheats acceptingCheats = Game.create(null, acceptingMap, RANDOM_SEED).getGameCheats();
+        GameCheats refusingCheats = Game.create(null, refusingMap, RANDOM_SEED).getGameCheats();
+
+        refusingCheats.refuseCheats();
 
         for (int caseIndex = 0; caseIndex < CASE_COUNT; caseIndex++) {
             int[] tiles = new int[TILE_COUNT];
@@ -321,20 +337,23 @@ final class MapVisibilityTest {
 
             cacheDigest.update(cacheOutput.array());
 
+            int sharedMode = caseIndex % SHARED_MODE_COUNT;
             int[] controls = {
-                    caseIndex % SHARED_MODE_COUNT,
+                    sharedMode,
                     CHEAT_CASES[caseIndex % CHEAT_CASES.length],
                     caseIndex & BYTE_MASK,
                     GRAPHICS_DIRTY_CONTROL,
                     DISPLAY_DIRTY_CONTROL
             };
             MapVisibility visibility = new MapVisibility(terrain, controls);
+            // A set shared mode byte refuses cheats.
+            GameCheats cheats = sharedMode != 0 ? refusingCheats : acceptingCheats;
 
             for (int tileIndex = 0; tileIndex < tiles.length; tileIndex++) {
                 GameMapScenario.setFlags(map, tileIndex, caseIndex * FLAGS_CASE_STEP + tileIndex * FLAGS_TILE_STEP);
             }
 
-            visibility.resetVisibility(map);
+            visibility.resetVisibility(map, cheats);
 
             visibilityOutput.clear();
 
@@ -363,7 +382,7 @@ final class MapVisibilityTest {
 
         Assertions.assertEquals(CASE_COUNT * output.capacity(), nativeOutput.length);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int caseIndex = 0; caseIndex < CASE_COUNT; caseIndex++) {
                 int[] tiles = new int[TILE_COUNT];
                 int[] overlay = new int[TILE_COUNT];
@@ -452,7 +471,21 @@ final class MapVisibilityTest {
         localControls[GRAPHICS_DIRTY_INDEX]      = GRAPHICS_DIRTY_CONTROL;
         localControls[DISPLAY_DIRTY_INDEX]       = DISPLAY_DIRTY_CONTROL;
 
-        Assertions.assertEquals(new MapVisibility(terrain, new int[CONTROL_COUNT]).computeStateHash(0),
-                                new MapVisibility(terrain, localControls).computeStateHash(0));
+        Assertions.assertEquals(new MapVisibility(terrain, new int[CONTROL_COUNT]).computeStateHash(0, StateScope.MACHINE),
+                                new MapVisibility(terrain, localControls).computeStateHash(0, StateScope.MACHINE));
+    }
+
+    @Test
+    void compute_state_hash_should_mix_the_display_byte_in_the_full_pass_only() throws IOException {
+        TerrainTileset terrain = createTerrain(GROUP_FLAGS_STEP);
+        int[] displayControls = new int[CONTROL_COUNT];
+
+        displayControls[DISPLAY_INDEX] = DISPLAY_CONTROL;
+
+        MapVisibility visibility = new MapVisibility(terrain, new int[CONTROL_COUNT]);
+        MapVisibility displayed = new MapVisibility(terrain, displayControls);
+
+        Assertions.assertEquals(visibility.computeStateHash(0, StateScope.SHARED), displayed.computeStateHash(0, StateScope.SHARED));
+        Assertions.assertNotEquals(visibility.computeStateHash(0, StateScope.MACHINE), displayed.computeStateHash(0, StateScope.MACHINE));
     }
 }

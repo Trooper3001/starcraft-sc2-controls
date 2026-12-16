@@ -5,7 +5,9 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -19,7 +21,8 @@ import java.io.IOException;
  * Holds the unit registry of one SC:R game ({@link UnitRegistry}), which world initialization installs before the units are populated.
  * <p>
  * The SC:R game creates its unit registry system with itself, and the engine game registers that instance under {@link #KEY}, so the engine
- * state hash and the state snapshot hold the unit registry through this system.
+ * state hash and the state snapshot hold the unit registry through this system. The system is of the machine's scope ({@link StateScope#MACHINE}):
+ * no game rule reads the registry, so the full state hash holds it and the shared state hash leaves it out.
  */
 public final class ScrUnitRegistrySystem implements GameSystem, StateHashContributor, SnapshotContributor {
     /**
@@ -92,14 +95,15 @@ public final class ScrUnitRegistrySystem implements GameSystem, StateHashContrib
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the unit registry is installed, then its state ({@link UnitRegistry#computeStateHash}).
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         UnitRegistry unitRegistry = this.registry;
 
         hash.mixBoolean(unitRegistry != null);
@@ -107,6 +111,23 @@ public final class ScrUnitRegistrySystem implements GameSystem, StateHashContrib
         if (unitRegistry != null) {
             hash.mix(unitRegistry.computeStateHash(0));
         }
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+     * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+     * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+     * every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**

@@ -515,8 +515,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      * @param recordIndex the position of the record in the walk
      * @param conditions  the rows of the record's conditions when they are those of its definition, else {@code null}
      */
-    static void runRecord(@NotNull ScrTriggerContext context,
-                          @NotNull ScrRunningTrigger record,
+    static void runRecord(@NotNull ScrTriggerContext context, @NotNull ScrRunningTrigger record,
                           int player, int recordIndex,
                           @Nullable TriggerConditions.ConditionRows conditions) {
         record.bind(context, player);

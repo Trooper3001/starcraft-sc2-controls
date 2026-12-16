@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueScreen;
@@ -127,13 +129,13 @@ public final class GameListScreen extends GlueScreen {
     }
 
     /**
-     * Sets the folder a join searches for the saved game of a saved-game lobby: the player's multiplayer save folder, of the product's kind.
+     * Sets the kind of the files a join searches the map folders for when it joins a saved-game lobby: the product's multiplayer saved games.
      *
      * @param glueContext the glue services
      * @param client      the client that joins
      */
-    static void setSaveDirectory(@NotNull GlueContext glueContext, @NotNull ScrRoomClient client) {
-        client.setSaveDirectory(glueContext.getSaveDirectory(), SaveGameKind.of(glueContext.isExpansion(), true));
+    static void setSaveGameKind(@NotNull GlueContext glueContext, @NotNull ScrRoomClient client) {
+        client.setSaveGameKind(SaveGameKind.of(glueContext.isExpansion(), true));
     }
 
     /**
@@ -251,9 +253,11 @@ public final class GameListScreen extends GlueScreen {
 
         if (glueContext.getRoomClient() == null) {
             String playerName = glueContext.getPlayerName();
+            WorkScope work = glueContext.getWork();
+            MapFolders mapFolders = glueContext.getFolders().getLanMapFolders();
 
             try {
-                glueContext.setRoomClient(ScrRoomClients.open(playerName, LocalNetworkProvider.open(), glueContext.getFolders().getLanMapFolders()));
+                glueContext.setRoomClient(ScrRoomClients.open(work, playerName, LocalNetworkProvider.open(work), mapFolders));
             } catch (IOException | IllegalArgumentException exception) {
                 LOGGER.warning("NETWORK UNAVAILABLE: " + exception.getMessage());
                 this.showError(glueContext.getGluText().get("gameNETWORKERROR"));
@@ -263,7 +267,7 @@ public final class GameListScreen extends GlueScreen {
         ScrRoomClient client = glueContext.getRoomClient();
 
         if (client != null) {
-            setSaveDirectory(glueContext, client);
+            setSaveGameKind(glueContext, client);
         }
 
         // Back from a game or a lobby: the game's session is left (subtype 11) and its network thread stops.
@@ -415,7 +419,7 @@ public final class GameListScreen extends GlueScreen {
                     client.join(game, Integer.getInteger(JOIN_PORT_PROPERTY, GameProxySocket.GAME_PORT));
                     this.joining = true;
                     requireBound(this.okButton).setEnabled(false);
-                } catch (IOException exception) {
+                } catch (IOException | RuntimeException exception) {
                     LOGGER.warning("LAN JOIN FAILED: " + exception.getMessage());
                     this.showError(glueContext.getNetworkText().get(JOIN_ERROR_KEY));
                 }

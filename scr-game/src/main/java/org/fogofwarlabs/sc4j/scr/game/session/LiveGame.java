@@ -2,17 +2,17 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.io.AtomicFileUtils;
 import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.command.CommandInput;
 import org.fogofwarlabs.sc4j.engine.command.CommandOutput;
 import org.fogofwarlabs.sc4j.engine.command.CommandSink;
 import org.fogofwarlabs.sc4j.engine.command.CommandType;
 import org.fogofwarlabs.sc4j.engine.lockstep.*;
+import org.fogofwarlabs.sc4j.engine.profile.ProfileSource;
 import org.fogofwarlabs.sc4j.engine.session.SessionStatus;
+import org.fogofwarlabs.sc4j.engine.session.StateHashHistory;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
-import org.fogofwarlabs.sc4j.scr.core.FileNameUtils;
 import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -24,6 +24,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayInitialization;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplaySession;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.PlayerSlots;
@@ -36,13 +37,8 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.IntSupplier;
-import java.util.function.Supplier;
 
 /**
  * Owns a live game's outgoing turns, executed-command history and recorded replay.
@@ -167,14 +163,9 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
     private static final int MILLISECONDS_PER_SECOND = 1000;
 
     /**
-     * The desync dump file name: date and time, then the map and the local player.
+     * The number of local state hashes of a session game kept for the desync dump, each with the hash of every part of its state.
      */
-    private static final @NotNull DateTimeFormatter DESYNC_FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
-    private static final @NotNull String DESYNC_FILE_EXTENSION = ".txt";
-    private static final @NotNull String DESYNC_THREAD_NAME = "desync-dump";
-    private static final @NotNull String DESYNC_CURRENT_SECTION = "current";
-    private static final char FILE_NAME_REPLACEMENT = '_';
-    private static final char EXTENSION_SEPARATOR = '.';
+    private static final int SESSION_HASH_HISTORY_CAPACITY = 32;
 
     private static final int HEADER_ENGINE_STARCRAFT = 0;
     private static final int HEADER_ENGINE_BROOD_WAR = 1;
@@ -191,8 +182,11 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
      */
     private static final int COMMAND_TYPE_COUNT = 1 << Byte.SIZE;
 
-    private static final @NotNull String LAN_LOG_LABEL = "LAN GAME";
-    private static final @NotNull String SESSION_LOG_LABEL = "SESSION GAME";
+    /**
+     * The log labels of a game over a network turn stream and of a session game.
+     */
+    static final @NotNull String LAN_LOG_LABEL = "LAN GAME";
+    static final @NotNull String SESSION_LOG_LABEL = "SESSION GAME";
 
     private static final @NotNull Logger LOGGER = Logger.of(LiveGame.class);
 
@@ -390,32 +384,6 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         return Math.min(value & ~SILENT_LATENCY, MAXIMUM_LATENCY);
     }
 
-    /**
-     * Converts a name to a file name part: characters a file name must not hold and control characters become {@code _}.
-     *
-     * @param name the name
-     * @return the file name part
-     */
-    private static @NotNull String toFileNamePart(@NotNull String name) {
-        StringBuilder part = new StringBuilder(name.length());
-
-        for (int index = 0; index < name.length(); index++) {
-            char character = name.charAt(index);
-
-            boolean replaced = Character.isISOControl(character) || FileNameUtils.BAD_CHARACTERS.indexOf(character) >= 0;
-
-            part.append(replaced ? FILE_NAME_REPLACEMENT : character);
-        }
-
-        return part.toString();
-    }
-
-    private static @NotNull String stripExtension(@NotNull String fileName) {
-        int separator = fileName.lastIndexOf(EXTENSION_SEPARATOR);
-
-        return separator > 0 ? fileName.substring(0, separator) : fileName;
-    }
-
     private static byte @NotNull [] encodeSavedGameCommand(int typeId, int time, byte @NotNull [] name) {
         byte[] text = TerminatedStringUtils.cutText(name, ReplayFile.SAVED_GAME_NAME_SIZE);
         // The name ends with its terminator, the last byte of the command.
@@ -575,6 +543,10 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
      */
     private int sessionMismatches;
     /**
+     * The local state hashes of a session game's network session for the desync dump ({@link #getSessionHashes()}).
+     */
+    private final @NotNull StateHashHistory sessionHashes;
+    /**
      * The carriers of a session game's outgoing commands by type byte, each created at its first use.
      */
     private final @Nullable TurnCommandType @NotNull [] turnCommandTypes;
@@ -615,11 +587,9 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
     private final @NotNull DesyncMonitor syncMonitor;
 
     /**
-     * The folder of the desync dump, written at the first Sync mismatch ({@link #setDesyncDumpTarget}), or {@code null} for none.
+     * Writes the desync dump at the first Sync mismatch or session desync.
      */
-    private @Nullable Path desyncFolder;
-    private @NotNull String desyncMapName;
-    private @NotNull String desyncBuild;
+    private final @NotNull DesyncReport desyncReport;
 
     private boolean localCheatsAllowed;
 
@@ -709,8 +679,10 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
                                                   this.getLimits(), ReplayWriter.encodeVersionBlock(GameRulesVersion.CURRENT_BUILD, 0),
                                                   ReplayWriter.CURRENT_FIX_FLAGS);
 
-        if (setup.getSavedHeader() != null) {
-            this.replay.markSavedGameStart();
+        SavedGameStart savedGameStart = setup.getSavedGameStart();
+
+        if (savedGameStart != null) {
+            this.replay.markSavedGameStart(savedGameStart);
         }
 
         // The name table keeps the records' name bytes (computer nation names, non-ASCII players).
@@ -752,6 +724,7 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         this.pendingWaitPolicy = null;
         this.sessionLeave      = null;
         this.sessionMismatches = 0;
+        this.sessionHashes     = new StateHashHistory(SESSION_HASH_HISTORY_CAPACITY);
         this.turnCommandTypes  = new TurnCommandType[COMMAND_TYPE_COUNT];
 
         this.turnsInTransit     = 0;
@@ -771,9 +744,7 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         this.cameraRow   = null;
         this.syncMonitor = new DesyncMonitor(this::checkSyncTurn, this::logSyncMismatch);
 
-        this.desyncFolder  = null;
-        this.desyncMapName = "";
-        this.desyncBuild   = "";
+        this.desyncReport = new DesyncReport(this.records, this.commandSlots, this.localPlayerId, this.localPlayer, this.getLocalName());
 
         this.localCheatsAllowed = false;
 
@@ -892,18 +863,12 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
     }
 
     /**
-     * @return {@code true} if a human other than the local player takes part (a record of slots 0..7 of type 2 with another id), {@code false} otherwise
+     * @return {@code true} if a human other than the local player takes part: the start header counts more human players than the local one ({@link ReplayInitialization#countHumanPlayers}), {@code false} otherwise
      */
     public boolean hasOtherHuman() {
-        for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            MeleeGameSetup.PlayerRecord record = this.records[slot];
+        int localHumans = this.isLocalObserver() ? 0 : 1;
 
-            if (record.getType() == MeleeGameSetup.TYPE_HUMAN && record.getPlayerId() != this.localPlayerId) {
-                return true;
-            }
-        }
-
-        return false;
+        return ReplayInitialization.countHumanPlayers(this.replay.getHeader()) > localHumans;
     }
 
     /**
@@ -1146,6 +1111,13 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
     }
 
     /**
+     * @return the network turn stream ({@link #attachNetwork}) as a profile source, or {@code null} without one that describes itself
+     */
+    public @Nullable ProfileSource findTransportProfileSource() {
+        return this.transport instanceof ProfileSource source ? source : null;
+    }
+
+    /**
      * @return the local participant's departure from the network session, which ended the game ({@link GameEnd#LEFT_NETWORK}), or {@code null} while it takes part or outside a network game
      */
     public @Nullable PeerDeparture getLocalDeparture() {
@@ -1166,25 +1138,24 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
     }
 
     /**
-     * Sets where a network game writes its desync dump: at the first Sync mismatch, one plain-text file of the local simulation
-     * state (the compared record, the state it hashed and the current state) goes to the folder, written on a background thread.
-     *
-     * @param folder  the folder of the dump files
-     * @param mapName the map named in the file header and file name
-     * @param build   the build identity named in the file header
+     * @return the writer of the game's desync dump, which writes nothing until it has a target ({@link DesyncReport#setTarget})
      */
-    public void setDesyncDumpTarget(@NotNull Path folder, @NotNull String mapName, @NotNull String build) {
-        this.desyncFolder  = folder;
-        this.desyncMapName = mapName;
-        this.desyncBuild   = build;
+    public @NotNull DesyncReport getDesyncReport() {
+        return this.desyncReport;
     }
 
     /**
-     * @return the received Sync commands that did not match the local record they name ({@link SyncRing#check}), or the desyncs the network
-     *         session of a session game detected ({@link #onSessionDesync})
+     * @return the received Sync commands that did not match the local record they name ({@link SyncRing#check}), or the desyncs the network session of a session game detected ({@link #onSessionDesync})
      */
     public int getSyncMismatches() {
         return this.syncMonitor.getMismatchCount() + this.sessionMismatches;
+    }
+
+    /**
+     * @return the history of the local state hashes of a session game's network session, which the desync dump writes
+     */
+    public @NotNull StateHashHistory getSessionHashes() {
+        return this.sessionHashes;
     }
 
     /**
@@ -1761,9 +1732,8 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
      *
      * @param transport      the turn stream
      * @param turnsInTransit the local turns kept in transit
-     * @param keepAlive      whether turns carry Keep Alive instead of the Sync command ({@link OutgoingTurnBuffer#useKeepAlive()})
      */
-    public void attachNetwork(@NotNull LockstepTransport transport, int turnsInTransit, boolean keepAlive) {
+    public void attachNetwork(@NotNull LockstepTransport transport, int turnsInTransit) {
         this.transport    = transport;
         this.turnExchange = new TurnExchange(transport, this.outgoingTurn::send);
 
@@ -1773,10 +1743,6 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         this.turnRate = transport instanceof TurnRateTransport rated ? rated.getTurnRate().getTurnsPerSecond() : 0;
 
         this.outgoingTurn.setTurnSender(new TransportTurnSender(transport), turnsInTransit);
-
-        if (keepAlive) {
-            this.outgoingTurn.useKeepAlive();
-        }
     }
 
     /**
@@ -2308,7 +2274,7 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
 
     /**
      * Logs a Sync mismatch: one by one up to {@link #MISMATCH_LOG_FIRST}, then one in {@link #MISMATCH_LOG_INTERVAL}, and the local record's hash
-     * inputs for the first {@link #MISMATCH_DETAIL_FIRST}. The first mismatch also writes the desync dump ({@link #setDesyncDumpTarget}).
+     * inputs for the first {@link #MISMATCH_DETAIL_FIRST}. The first mismatch also writes the desync dump ({@link DesyncReport#writeSyncMismatch}).
      *
      * @param mismatch   the mismatch, the received payload the sent Sync command
      * @param frame      the frame about to execute
@@ -2338,44 +2304,19 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         }
 
         if (mismatches == 1) {
-            this.writeDesyncDump(turn, frame, failure, playerId, senderSlot);
+            Game state = this.syncGame;
+
+            if (state != null) {
+                this.desyncReport.writeSyncMismatch(ring, state, mismatch, frame, senderSlot, failure);
+            }
         }
-    }
-
-    /**
-     * Writes the desync dump of the first Sync mismatch: the state is copied now, and the file is formatted and written on a
-     * background thread, which logs its path.
-     *
-     * @param turn       the received turn, which starts with the Sync command
-     * @param frame      the frame about to execute
-     * @param failure    the description of the mismatch
-     * @param playerId   the sender's network id
-     * @param senderSlot the sender's slot
-     */
-    private void writeDesyncDump(byte @NotNull [] turn, int frame, @NotNull String failure, int playerId, int senderSlot) {
-        SyncRing ring = this.syncRing;
-        Game state = this.syncGame;
-        Path folder = this.desyncFolder;
-
-        if (ring == null || state == null || folder == null) {
-            return;
-        }
-
-        DesyncDump dump = ring.createDump(turn, state);
-        StringBuilder header = this.createDumpHeader();
-
-        SyncState.appendLine(header, "mismatch frame %d player id %d slot %d sent %s local %s", frame, playerId, senderSlot,
-                             HexFormat.of().formatHex(turn, 0, OutgoingTurnBuffer.SYNC_COMMAND_LENGTH), failure);
-
-        String text = header.toString();
-
-        this.startDumpWrite(folder, LAN_LOG_LABEL, () -> dump.format(text));
     }
 
     /**
      * Receives a desync that the network session of a session game detected, as a {@link DesyncListener}: counts it with the Sync mismatches
      * ({@link #getSyncMismatches()}) and logs it one by one up to {@link #MISMATCH_LOG_FIRST}, then one in {@link #MISMATCH_LOG_INTERVAL}. The
-     * first desync writes the desync dump of the current state ({@link #setDesyncDumpTarget}).
+     * first desync writes the desync dump of the current state and the kept local state hashes ({@link #getDesyncReport()},
+     * {@link #getSessionHashes()}).
      *
      * @param mismatch      the detected mismatch
      * @param currentTick   the tick about to run
@@ -2393,45 +2334,12 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
         }
 
         if (mismatchCount == 1) {
-            this.writeSessionDesyncDump(mismatch, currentTick, playerId);
+            Game state = this.game;
+
+            if (state != null) {
+                this.desyncReport.writeSessionDesync(state, this.sessionHashes, mismatch, currentTick, playerId);
+            }
         }
-    }
-
-    /**
-     * Writes the desync dump of a session game's first desync: the current state is copied now, and the file is formatted and written on a
-     * background thread, which logs its path.
-     *
-     * @param mismatch    the detected mismatch
-     * @param currentTick the tick about to run
-     * @param playerId    the network id of the participant whose state differs
-     */
-    private void writeSessionDesyncDump(@NotNull SyncMismatch mismatch, int currentTick, int playerId) {
-        Game state = this.game;
-        Path folder = this.desyncFolder;
-
-        if (state == null || folder == null) {
-            return;
-        }
-
-        SyncState current = new SyncState();
-
-        current.captureCurrent(state, SyncChecksumUtils.createCheckedSpriteTypes(state));
-
-        StringBuilder header = this.createDumpHeader();
-
-        SyncState.appendLine(header, "desync tick %d frame %d player id %d %s", currentTick, state.getCurrentFrame(), playerId,
-                             mismatch.getDescription());
-
-        String text = header.toString();
-
-        this.startDumpWrite(folder, SESSION_LOG_LABEL, () -> {
-            StringBuilder dump = new StringBuilder(text);
-
-            dump.append('\n');
-            current.write(dump, DESYNC_CURRENT_SECTION);
-
-            return dump.toString();
-        });
     }
 
     /**
@@ -2439,55 +2347,6 @@ public final class LiveGame implements ScrModCommandSubmitter, ScrPauseRequester
      */
     private @NotNull String getLocalName() {
         return this.isLocalObserver() ? this.setup.getObserverName(this.localSlot) : this.records[this.localSlot].getName();
-    }
-
-    /**
-     * Creates the header lines of a desync dump: the build, the map, the local player and every player record.
-     *
-     * @return the header lines
-     */
-    private @NotNull StringBuilder createDumpHeader() {
-        StringBuilder header = new StringBuilder();
-
-        SyncState.appendLine(header, "SC4J desync dump");
-        SyncState.appendLine(header, "build %s", this.desyncBuild);
-        SyncState.appendLine(header, "map %s", this.desyncMapName);
-        SyncState.appendLine(header, "local player id %d slot %d \"%s\"", this.localPlayerId, this.localPlayer, this.getLocalName());
-
-        for (int lobbySlot = 0; lobbySlot < PlayerTable.PLAYABLE_PLAYER_SLOTS; lobbySlot++) {
-            MeleeGameSetup.PlayerRecord record = this.records[lobbySlot];
-
-            if (record.getType() != PlayerTypes.NONE) {
-                SyncState.appendLine(header, "player id %d slot %d type %d race %d team %d \"%s\"",
-                                     record.getPlayerId(), this.commandSlots[lobbySlot], record.getType(), record.getRace(), record.getTeam(),
-                                     record.getName());
-            }
-        }
-
-        return header;
-    }
-
-    /**
-     * Formats and writes a desync dump file on a background thread, which logs its path: the file name holds the date and time, the map and the
-     * local player.
-     *
-     * @param folder the folder of the dump files
-     * @param label  the log label of the game's network
-     * @param text   the formatter of the file text, called on the background thread
-     */
-    private void startDumpWrite(@NotNull Path folder, @NotNull String label, @NotNull Supplier<@NotNull String> text) {
-        String fileName = DESYNC_FILE_TIME.format(LocalDateTime.now()) + '_' + toFileNamePart(stripExtension(this.desyncMapName)) + '_' +
-                          toFileNamePart(this.getLocalName()) + DESYNC_FILE_EXTENSION;
-        Path file = folder.resolve(fileName);
-
-        Thread.ofPlatform().daemon().name(DESYNC_THREAD_NAME).start(() -> {
-            try {
-                AtomicFileUtils.write(file, text.get().getBytes(StandardCharsets.UTF_8));
-                LOGGER.info("{0} DESYNC DUMP: {1}", label, file);
-            } catch (IOException | RuntimeException exception) {
-                LOGGER.warning("{0} DESYNC DUMP FAILED: {1}: {2}", label, file, exception.toString());
-            }
-        });
     }
 
     /**

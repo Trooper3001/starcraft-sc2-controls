@@ -1,11 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
+import org.fogofwarlabs.sc4j.base.work.WorkService;
+import org.fogofwarlabs.sc4j.base.work.WorkSettings;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemSet;
 import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotPartListener;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshot;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
@@ -27,7 +32,9 @@ import java.util.*;
 import java.util.stream.Stream;
 
 /**
- * Checks that a restored state snapshot of a game reruns the ticks of a replay with the state hashes and snapshot bytes of the first run.
+ * Checks that a restored state snapshot of a game reruns the ticks of a replay with the state hashes and snapshot bytes of the first run, and
+ * that a buffer capture holds the bytes of a capture by a single writer: also one that copies unchanged parts from an earlier capture, and
+ * either of them with its batches of parts through a pooled compute lane.
  */
 final class GameSnapshotTest {
     /**
@@ -46,8 +53,50 @@ final class GameSnapshotTest {
      */
     private static final int RERUN_TICKS = 96;
 
+    /**
+     * The threads of the compute pool of the captures through a compute lane.
+     */
+    private static final int COMPUTE_THREADS = 4;
+
     private static final @NotNull String REPLAY_SUFFIX = ".rep";
     private static final char PATH_SEPARATOR = '/';
+
+    /**
+     * The largest batch of a capture: the most parts in a row that are copied from the reference capture or can be written concurrently.
+     */
+    private static final class LargestBatch implements SnapshotPartListener {
+        private int batch;
+        private int largest;
+
+        private LargestBatch() {
+            this.batch   = 0;
+            this.largest = 0;
+        }
+
+        private int getLargest() {
+            return this.largest;
+        }
+
+        /**
+         * Called for each part once every part is in the capture.
+         *
+         * @param index  the index of the part in the capture's part order
+         * @param part   the part
+         * @param bytes  the bytes the part took in the capture
+         * @param nanos  the time the part took to write its values or to be copied, in nanoseconds
+         * @param copied {@code true} if the part was copied from the reference capture, {@code false} if it wrote its values
+         */
+        @Override
+        public void onPartWritten(int index, @NotNull SnapshotContributor part, int bytes, long nanos, boolean copied) {
+            if (index == 0) {
+                this.batch   = 0;
+                this.largest = 0;
+            }
+
+            this.batch   = copied || part.canCaptureConcurrently() ? this.batch + 1 : 0;
+            this.largest = Math.max(this.largest, this.batch);
+        }
+    }
 
     /**
      * Plays a replay as a client plays it back, forward only, and checks the snapshot at {@link #CHECK_COUNT} ticks spread over the replay
@@ -78,6 +127,9 @@ final class GameSnapshotTest {
         ReplayRuntime runtime = RunningGameScenario.startClientReplay(gameData, replay, false);
         org.fogofwarlabs.sc4j.engine.game.Game game = runtime.getSimulation().getGame();
         StateSnapshotBuffer capture = new StateSnapshotBuffer();
+        StateSnapshotBuffer copy = new StateSnapshotBuffer();
+        StateSnapshotBuffer parallel = new StateSnapshotBuffer();
+        StateSnapshotBuffer parallelCopy = new StateSnapshotBuffer();
         int interval = (int) Math.max(RERUN_TICKS, frames / checkCount);
         int firstTick = game.getTick();
         int checks = 0;
@@ -85,14 +137,18 @@ final class GameSnapshotTest {
 
         Assertions.assertTrue(game.canSnapshot());
 
-        while (running && game.getTick() < frames) {
-            if ((game.getTick() - firstTick) % interval == 0) {
-                running = checkRerun(runtime, capture, skipFailedPlayback);
-                checks++;
-            }
+        try (WorkService service = WorkService.create(WorkSettings.builder().setComputeThreads(COMPUTE_THREADS).build())) {
+            ComputeLane compute = service.getRoot().getCompute();
 
-            if (running) {
-                running = runTick(runtime, skipFailedPlayback);
+            while (running && game.getTick() < frames) {
+                if ((game.getTick() - firstTick) % interval == 0) {
+                    running = checkRerun(runtime, capture, copy, parallel, parallelCopy, compute, skipFailedPlayback);
+                    checks++;
+                }
+
+                if (running) {
+                    running = runTick(runtime, skipFailedPlayback);
+                }
             }
         }
 
@@ -101,26 +157,58 @@ final class GameSnapshotTest {
 
     /**
      * Captures the game of a runtime, runs up to {@link #RERUN_TICKS} ticks, restores the capture through the runtime's simulation and runs the
-     * same ticks again. The restored game has the captured state hash and snapshot bytes, each tick of the second run has the tick and the state
-     * hash of the first run, and both runs end with equal snapshot bytes of every snapshot-contributing system and of the whole game.
+     * same ticks again. The capture holds the snapshot bytes of a single writer, and so does a capture whose batches of parts run through a
+     * pooled compute lane, each with a batch of two or more parts. After the first run, a capture that copies the unchanged parts from the first
+     * capture holds the snapshot bytes of a single writer, also through the lane. The restored game has the captured state hash and snapshot
+     * bytes, each tick of the second run has the tick and the state hash of the first run, and both runs end with equal snapshot bytes of every
+     * snapshot-contributing system and of the whole game.
      *
      * @param runtime            the runtime of a running replay
      * @param capture            the buffer of the capture
+     * @param copy               the buffer of the capture after the first run
+     * @param parallel           the buffer of the capture through the compute lane
+     * @param parallelCopy       the buffer of the capture after the first run through the compute lane
+     * @param compute            the pooled compute lane
      * @param skipFailedPlayback whether a playback failure of the first run skips the test instead of failing it
      * @return {@code true} if the replay goes on after the checked ticks, {@code false} if it ended
      * @throws IOException if the snapshot does not fit the game
      */
-    private static boolean checkRerun(@NotNull ReplayRuntime runtime, @NotNull StateSnapshotBuffer capture, boolean skipFailedPlayback) throws IOException {
+    private static boolean checkRerun(@NotNull ReplayRuntime runtime,
+                                      @NotNull StateSnapshotBuffer capture, @NotNull StateSnapshotBuffer copy,
+                                      @NotNull StateSnapshotBuffer parallel, @NotNull StateSnapshotBuffer parallelCopy, @NotNull ComputeLane compute,
+                                      boolean skipFailedPlayback) throws IOException {
         Simulation simulation = runtime.getSimulation();
         org.fogofwarlabs.sc4j.engine.game.Game game = simulation.getGame();
         int tick = game.getTick();
+        LargestBatch batches = new LargestBatch();
 
         capture.capture(game, true);
+        parallel.capture(game, true, null, batches, compute);
+
+        Assertions.assertTrue(batches.getLargest() >= 2, "the pooled capture at tick " + tick + " has a batch of two or more parts");
 
         byte[] captured = SystemSnapshotScenario.writeSnapshot(capture.toSnapshot());
+        byte[] single = SystemSnapshotScenario.writeSnapshot(StateSnapshot.capture(game));
+
+        assertSnapshotEquals(single, captured, "the capture at tick " + tick);
+        assertSnapshotEquals(single, SystemSnapshotScenario.writeSnapshot(parallel.toSnapshot()), "the pooled capture at tick " + tick);
+
         List<long[]> firstRun = runTicks(runtime, skipFailedPlayback);
         Map<String, byte[]> firstParts = captureParts(game);
         byte[] firstSnapshot = SystemSnapshotScenario.writeSnapshot(StateSnapshot.capture(game));
+
+        copy.capture(game, true, capture, null);
+
+        Assertions.assertEquals(game.computeStateHash(), copy.getStateHash());
+        assertSnapshotEquals(firstSnapshot, SystemSnapshotScenario.writeSnapshot(copy.toSnapshot()),
+                             "the capture that copies from the capture at tick " + tick);
+
+        parallelCopy.capture(game, true, parallel, batches, compute);
+
+        Assertions.assertTrue(batches.getLargest() >= 2, "the pooled capture that copies at tick " + tick + " has a batch of two or more parts");
+        Assertions.assertEquals(game.computeStateHash(), parallelCopy.getStateHash());
+        assertSnapshotEquals(firstSnapshot, SystemSnapshotScenario.writeSnapshot(parallelCopy.toSnapshot()),
+                             "the pooled capture that copies from the pooled capture at tick " + tick);
 
         simulation.restore(capture, false);
 
@@ -174,7 +262,7 @@ final class GameSnapshotTest {
                 if (systems.get(index) instanceof StateHashContributor contributor) {
                     StateHash hash = new StateHash();
 
-                    contributor.contributeStateHash(hash);
+                    contributor.contributeStateHash(hash, StateScope.MACHINE);
                     values[index + 2] = hash.getValue();
                 }
             }

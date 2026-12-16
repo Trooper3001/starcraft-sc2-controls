@@ -1,11 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -206,7 +208,7 @@ final class LiveGameReplayTest {
 
         StateHash accountingHash = new StateHash();
 
-        accounting.contributeStateHash(accountingHash);
+        accounting.contributeStateHash(accountingHash, StateScope.MACHINE);
 
         hash = hash * SIMULATION_HASH_MULTIPLIER + accountingHash.getValue();
 
@@ -282,7 +284,7 @@ final class LiveGameReplayTest {
 
         StateHash accountingHash = new StateHash();
 
-        accounting.contributeStateHash(accountingHash);
+        accounting.contributeStateHash(accountingHash, StateScope.MACHINE);
 
         text.append(accountingHash.getValue());
         text.append(" reg=");
@@ -415,11 +417,8 @@ final class LiveGameReplayTest {
     void saved_replay_reproduces_scripted_live_melee_game_frame_by_frame() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            MeleeGameSetup setup = new MeleeGameSetup(mapData,
-                                                      PLAYER_NAME, ScrRaceIds.TERRAN, 0,
-                                                      new int[]{ScrRaceIds.RANDOM},
-                                                      GameSpeed.FASTEST);
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            MeleeGameSetup setup = new MeleeGameSetup(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.RANDOM}, GameSpeed.FASTEST);
             LiveGame game = new LiveGame(setup, GAME_SEED);
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -509,7 +508,7 @@ final class LiveGameReplayTest {
 
         Assertions.assertNotNull(mapData);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST);
             LiveGame game = new LiveGame(setup, GAME_SEED);
 

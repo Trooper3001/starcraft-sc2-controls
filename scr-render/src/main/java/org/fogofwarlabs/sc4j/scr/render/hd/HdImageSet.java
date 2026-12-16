@@ -2,6 +2,9 @@ package org.fogofwarlabs.sc4j.scr.render.hd;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.ServiceThread;
+import org.fogofwarlabs.sc4j.base.work.ThreadSpec;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.engine.client.render.*;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.TextureSheet;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
@@ -18,8 +21,9 @@ import java.util.concurrent.locks.LockSupport;
 /**
  * Shares uploaded HD images across scenes, with resident loading or on-demand least-recently-used eviction.
  * <p>
- * Preparation runs on loader threads; uploads run on a shared context or in render-thread time slices. A resident load covers the installed
- * images and the images the mods add after them ({@link ScrAddedGraphics}, as registered in the anims' resource provider when the load starts).
+ * Preparation runs on the background lane of the set's work scope; uploads run on a dedicated thread in a shared context or in render-thread
+ * time slices. A resident load covers the installed images and the images the mods add after them ({@link ScrAddedGraphics}, as registered in
+ * the anims' resource provider when the load starts). The set's work scope is a child of the scope it is created in; closing the set closes it.
  */
 public final class HdImageSet implements AutoCloseable {
     /**
@@ -49,11 +53,17 @@ public final class HdImageSet implements AutoCloseable {
      */
     private static final int MAXIMUM_FAILED_SHEETS = 64;
     /**
-     * The wait between two polls of the loader threads while the render thread continues a load.
+     * The wait between two polls of the loader while the render thread continues a load.
      */
     private static final long LOAD_POLL_NANOSECONDS = 200_000;
 
-    private static void joinUploadThread(@NotNull Thread thread) {
+    /**
+     * The name of the set's work scope and of its upload thread.
+     */
+    private static final @NotNull String WORK_SCOPE_NAME = "hd-images";
+    private static final @NotNull String UPLOAD_THREAD_NAME = "hd-image-upload";
+
+    private static void joinUploadThread(@NotNull ServiceThread thread) {
         boolean interrupted = false;
 
         while (true) {
@@ -102,6 +112,11 @@ public final class HdImageSet implements AutoCloseable {
      */
     private final @Nullable SharedGraphicsContext uploadContext;
 
+    /**
+     * The work scope of the set: the loader's preparations and the upload thread.
+     */
+    private final @NotNull WorkScope work;
+
     private final @Nullable HdImageTextures @NotNull [] images;
     /**
      * The {@code diffuse}-layer textures of {@link #acquireDiffuse} while the set uploads the lit layers.
@@ -121,10 +136,10 @@ public final class HdImageSet implements AutoCloseable {
     private final @NotNull SequencedSet<TextureSheet> failedSheets;
 
     /**
-     * The thread uploading a load in the shared context, or {@code null}; it owns the images while it runs.
+     * The thread uploading a load in the shared context, or {@code null}; it owns the images while it runs and ends early once its stop is
+     * requested.
      */
-    private @Nullable Thread uploadThread;
-    private volatile boolean uploadCanceled;
+    private volatile @Nullable ServiceThread uploadThread;
 
     private long textureBytes;
     private long sheetTextureBytes;
@@ -152,12 +167,14 @@ public final class HdImageSet implements AutoCloseable {
     /**
      * Creates an {@link HdImageSet} instance without images on a graphics device, whose loads upload in {@link #continueLoad(long)}.
      *
+     * @param work       the scope the set's work scope is opened in, such as the client's scope
      * @param animations the anims of the quality and skin
      * @param lighting   whether the lit path's emissive, normal, specular and AO/depth layers are uploaded too
      * @param device     the graphics device of the render thread
+     * @throws IllegalStateException if the scope is closed
      */
-    public HdImageSet(@NotNull HdAnimations animations, boolean lighting, @NotNull GraphicsDevice device) {
-        this(animations, lighting, device, null);
+    public HdImageSet(@NotNull WorkScope work, @NotNull HdAnimations animations, boolean lighting, @NotNull GraphicsDevice device) {
+        this(work, animations, lighting, device, null);
     }
 
     /**
@@ -166,13 +183,16 @@ public final class HdImageSet implements AutoCloseable {
      * <p>
      * The upload context is shared with the device, attached to no thread and owned by the caller.
      *
+     * @param work          the scope the set's work scope is opened in, such as the client's scope
      * @param animations    the anims of the quality and skin
      * @param lighting      whether the lit path's emissive, normal, specular and AO/depth layers are uploaded too
      * @param device        the graphics device of the render thread
      * @param uploadContext the context of the upload thread of a load, or {@code null} to upload in {@link #continueLoad(long)}
+     * @throws IllegalStateException if the scope is closed
      */
-    public HdImageSet(@NotNull HdAnimations animations, boolean lighting, @NotNull GraphicsDevice device,
-                      @Nullable SharedGraphicsContext uploadContext) {
+    public HdImageSet(@NotNull WorkScope work,
+                      @NotNull HdAnimations animations, boolean lighting,
+                      @NotNull GraphicsDevice device, @Nullable SharedGraphicsContext uploadContext) {
         boolean compressedTextures = device.getCapabilities().isSupported(TextureFormat.BC1);
 
         this.animations = animations;
@@ -184,17 +204,24 @@ public final class HdImageSet implements AutoCloseable {
         this.device        = device;
         this.uploadContext = uploadContext;
 
+        this.work = work.openChild(WORK_SCOPE_NAME);
+
         this.images        = new HdImageTextures[IMAGE_ID_COUNT];
         this.diffuseImages = new HdImageTextures[IMAGE_ID_COUNT];
         this.missingImages = new boolean[IMAGE_ID_COUNT];
 
-        this.loader = new HdImageLoader(animations, compressedTextures);
+        try {
+            this.loader = new HdImageLoader(animations, compressedTextures, this.work.getBackground());
+        } catch (RuntimeException | Error exception) {
+            this.work.close();
+
+            throw exception;
+        }
 
         this.sheetImages  = new LinkedHashMap<>();
         this.failedSheets = new LinkedHashSet<>();
 
-        this.uploadThread   = null;
-        this.uploadCanceled = false;
+        this.uploadThread = null;
 
         this.textureBytes      = 0L;
         this.sheetTextureBytes = 0L;
@@ -268,7 +295,7 @@ public final class HdImageSet implements AutoCloseable {
     }
 
     /**
-     * @return the time the load spent waiting for the loader threads, in nanoseconds
+     * @return the time the load spent waiting for the loader, in nanoseconds
      */
     public long getLoadWaitNanoseconds() {
         return this.loadWaitNanoseconds;
@@ -327,7 +354,7 @@ public final class HdImageSet implements AutoCloseable {
      * Starts loading every image: the installed images and the images the mods added to the anims' resource provider so far
      * ({@link ScrAddedGraphics}); afterwards the images stay resident. A complete set does not load again.
      * <p>
-     * The loader threads start reading at once, before the first {@link #continueLoad(long)}.
+     * The loader starts reading at once, before the first {@link #continueLoad(long)}.
      */
     public void startLoad() {
         this.resident = true;
@@ -347,7 +374,7 @@ public final class HdImageSet implements AutoCloseable {
     }
 
     /**
-     * Hands the images the load still uploads, in upload order, to the loader threads.
+     * Hands the images the load still uploads, in upload order, to the loader.
      */
     private void startLoadSequence() {
         int[] sequence = new int[this.loadImageCount - this.loadImage];
@@ -362,75 +389,74 @@ public final class HdImageSet implements AutoCloseable {
         this.loader.startSequence(Arrays.copyOf(sequence, count), this.lighting);
     }
 
-    private void startUploadThread() {
-        if (this.uploadContext == null) {
-            return;
-        }
-
-        Thread thread = new Thread(this::runUploads, "HD image upload");
-
-        thread.setDaemon(true);
-
-        this.uploadCanceled = false;
-        this.uploadThread   = thread;
-
-        thread.start();
-    }
-
     /**
-     * Runs the upload thread: uploads the images of the load in order in the shared context, then waits for the driver to complete them before the
-     * render context uses them.
+     * Starts the upload thread of a load when the set has an upload context: a dedicated thread of the set's work scope to which the work
+     * service attaches the upload context, shared with the render thread's device, before {@link #runUploads} and detaches it after. The thread
+     * uploads until the load ends or its stop is requested by {@link #stopUploadThread()} or the close of the scope.
      */
-    private void runUploads() {
+    private void startUploadThread() {
         SharedGraphicsContext context = this.uploadContext;
 
         if (context == null) {
             return;
         }
 
-        context.attach();
+        this.uploadThread = this.work.startThread(ThreadSpec.named(UPLOAD_THREAD_NAME).withBinding(context), () -> this.runUploads(context));
+    }
 
-        try {
-            while (this.loadImage < this.loadImageCount && !this.uploadCanceled) {
-                int image = this.loadImage;
+    /**
+     * Runs the upload thread, on which the work service attached the shared context: uploads the images of the load in order until the load ends
+     * or its stop is requested.
+     *
+     * @param context the shared context of the upload thread
+     */
+    private void runUploads(@NotNull SharedGraphicsContext context) {
+        while (this.loadImage < this.loadImageCount && !this.isUploadStopRequested()) {
+            int image = this.loadImage;
 
-                if (this.animations.getSharedImage(image) == image && this.images[image] == null && !this.missingImages[image]) {
-                    try {
-                        long waitStarted = System.nanoTime();
-                        HdImageLoader.Prepared prepared = this.loader.await(image, this.lighting);
-                        long uploadStarted = System.nanoTime();
+            if (this.animations.getSharedImage(image) == image && this.images[image] == null && !this.missingImages[image]) {
+                try {
+                    long waitStarted = System.nanoTime();
+                    HdImageLoader.Prepared prepared = this.loader.await(image, this.lighting);
+                    long uploadStarted = System.nanoTime();
 
-                        this.loadWaitNanoseconds += uploadStarted - waitStarted;
+                    this.loadWaitNanoseconds += uploadStarted - waitStarted;
 
-                        HdImageTextures textures = this.createTextures(context.getDevice(), image, prepared);
+                    HdImageTextures textures = this.createTextures(context.getDevice(), image, prepared);
 
-                        this.images[image] = textures;
+                    this.images[image] = textures;
 
-                        this.loadUploadNanoseconds += System.nanoTime() - uploadStarted;
-                    } catch (IOException exception) {
-                        this.missingImages[image] = true;
-                        LOGGER.warning("HD image {0} is unavailable: {1}", image, exception.getMessage());
-                    }
+                    this.loadUploadNanoseconds += System.nanoTime() - uploadStarted;
+                } catch (IOException exception) {
+                    this.missingImages[image] = true;
+                    LOGGER.warning("HD image {0} is unavailable: {1}", image, exception.getMessage());
                 }
-
-                this.loadImage++;
             }
-        } finally {
-            context.detach();
+
+            this.loadImage++;
         }
+    }
+
+    /**
+     * @return {@code true} if the set or the scope requested the stop of the running upload thread, {@code false} otherwise
+     */
+    private boolean isUploadStopRequested() {
+        ServiceThread thread = this.uploadThread;
+
+        return thread != null && thread.isStopRequested();
     }
 
     /**
      * Stops the upload thread of a running load and waits for it; its uploaded images stay.
      */
     private void stopUploadThread() {
-        Thread thread = this.uploadThread;
+        ServiceThread thread = this.uploadThread;
 
         if (thread == null) {
             return;
         }
 
-        this.uploadCanceled = true;
+        thread.requestStop();
         joinUploadThread(thread);
         this.uploadThread = null;
     }
@@ -439,7 +465,7 @@ public final class HdImageSet implements AutoCloseable {
      * Waits for the upload thread of a running load, which owns the images until it ends; {@link #continueLoad(long)} completes the load afterwards.
      */
     private void awaitUploadThread() {
-        Thread thread = this.uploadThread;
+        ServiceThread thread = this.uploadThread;
 
         if (thread != null) {
             joinUploadThread(thread);
@@ -458,7 +484,7 @@ public final class HdImageSet implements AutoCloseable {
             return 1;
         }
 
-        Thread thread = this.uploadThread;
+        ServiceThread thread = this.uploadThread;
 
         if (thread != null) {
             if (thread.isAlive()) {
@@ -670,7 +696,7 @@ public final class HdImageSet implements AutoCloseable {
     }
 
     /**
-     * Returns the textures of an override sheet, uploading it once the loader threads have prepared it. Past the override budget, the sheets used
+     * Returns the textures of an override sheet, uploading it once the loader has prepared it. Past the override budget, the sheets used
      * least recently release their textures, also in a resident set. A sheet whose preparation failed is logged once and gives no textures.
      *
      * @param sheet        the texture sheet of an override anim
@@ -915,7 +941,8 @@ public final class HdImageSet implements AutoCloseable {
      *         <p>
      *         However, implementers of this interface are strongly encouraged
      *         to make their {@code close} methods idempotent.
-     * @implSpec Releases the textures and stops the loader threads.
+     * @implSpec Stops the upload thread, releases the textures, drops the loader's preparations and closes the set's work scope, which waits
+     *         for the running preparations.
      */
     @Override
     public void close() {
@@ -926,7 +953,7 @@ public final class HdImageSet implements AutoCloseable {
         this.closed = true;
 
         this.stopUploadThread();
-        this.loader.close();
         this.releaseImages();
+        this.work.close();
     }
 }

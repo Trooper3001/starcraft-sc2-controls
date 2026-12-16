@@ -34,6 +34,7 @@ import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -278,14 +279,13 @@ public final class BeaconLinkGlueScenario implements AutoCloseable {
         this.beaconLink = new RecordingBeaconLink(community, rooms, null, accountName);
 
         InstallLayout layout = ClientLaunchScenario.createLayout(root);
-        GlueFolders folders = new GlueFolders(layout.getCharacterDirectory(), layout.getMapDirectory(), layout.getReplayDirectory(),
-                                              layout.getSaveDirectory(), layout.getRecentMapsFile());
+        GlueFolders folders = GlueFolders.of(layout);
 
-        this.installation = ScrInstallation.open(ExternalInput.INSTALLATION.getPath());
+        this.installation = ScrInstallation.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         this.mixer        = new AudioMixer(new SilentAudioDevice(System::nanoTime));
 
         try {
-            this.client = ClientContext.open(platform, device,
+            this.client = ClientContext.open(platform, TestWorkUtils.getScope(), device,
                                              layout, this.installation, locale,
                                              new UiLayerStack(), () -> null,
                                              FixedVolume.createFullAudio(this.mixer, platform.getSoundDecoder()),

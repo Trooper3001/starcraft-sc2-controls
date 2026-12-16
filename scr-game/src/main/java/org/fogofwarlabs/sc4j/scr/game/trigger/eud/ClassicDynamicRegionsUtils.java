@@ -397,8 +397,26 @@ public final class ClassicDynamicRegionsUtils {
     private static final class StringSection implements ClassicRegion {
         private final @NotNull MapStringSection strings;
 
+        /**
+         * The digest of the section bytes ({@link #computeStateHash}), current while the change count of the section is
+         * {@link #digestChangeCount}.
+         */
+        private int digest;
+        /**
+         * The change count of the section when {@link #digest} was computed, {@code -1} before the first digest.
+         */
+        private long digestChangeCount;
+
+        /**
+         * Creates a {@link StringSection} instance.
+         *
+         * @param strings the loaded map string section
+         */
         StringSection(@NotNull MapStringSection strings) {
             this.strings = strings;
+
+            this.digest            = 0;
+            this.digestChangeCount = -1;
         }
 
         /**
@@ -426,6 +444,18 @@ public final class ClassicDynamicRegionsUtils {
         @Override
         public boolean isPlainMemory() {
             return true;
+        }
+
+        /**
+         * Returns the array that holds the region's bytes from offset {@code 0} when every read of the region gives the bytes the array holds at
+         * that moment: the address space then reads aligned DWORDs from the array instead of calling {@link #readDword}. Writes still go through
+         * the region. The array stays the same for the life of the region; the address space reads it when the region is added.
+         *
+         * @return the array that holds the bytes of the string section ({@link MapStringSection#getBackingBytes()}), which callers only read
+         */
+        @Override
+        public byte @NotNull [] getPlainBytes() {
+            return this.strings.getBackingBytes();
         }
 
         /**
@@ -509,6 +539,25 @@ public final class ClassicDynamicRegionsUtils {
         @Override
         public void read(int offset, byte @NotNull [] destination, int destinationOffset, int length) {
             this.strings.read(offset, destination, destinationOffset, length);
+        }
+
+        /**
+         * Adds a digest of the section bytes, which the snapshot of the map string section holds, to a diagnostic hash. The digest is computed
+         * again only after a write changed a byte ({@link #getChangeCount()}).
+         *
+         * @param hash the hash so far
+         * @return the hash with the digest of the section bytes mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            long changeCount = this.strings.getChangeCount();
+
+            if (changeCount != this.digestChangeCount) {
+                this.digest            = this.strings.computeBytesHash();
+                this.digestChangeCount = changeCount;
+            }
+
+            return HASH_MULTIPLIER * hash + this.digest;
         }
     }
 

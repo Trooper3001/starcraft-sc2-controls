@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -409,6 +410,24 @@ public final class PlayerScores {
             case CUSTOM_SCORE_OFFSET -> this.customScore;
             default -> null;
         };
+    }
+
+    /**
+     * Mixes the score counters of every player into a state hash, in the order {@link #writeSnapshot} writes them. The death and kill tables are
+     * columns of the game's unit type player table, which the engine hashes.
+     *
+     * @param hash the hash being computed
+     */
+    public void contributeStateHash(@NotNull StateHash hash) {
+        hash.mixArray(this.unitsLost);
+        hash.mixArray(this.unitsKilled);
+        hash.mixArray(this.unitKillScore);
+        hash.mixArray(this.buildingsLost);
+        hash.mixArray(this.buildingsRazed);
+        hash.mixArray(this.razingScore);
+        hash.mixArray(this.factoriesLost);
+        hash.mixArray(this.factoriesRazed);
+        hash.mixArray(this.customScore);
     }
 
     /**

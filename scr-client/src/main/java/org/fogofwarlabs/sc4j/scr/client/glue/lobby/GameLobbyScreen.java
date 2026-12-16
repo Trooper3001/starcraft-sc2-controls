@@ -2,12 +2,14 @@ package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.beaconlink.api.BeaconLinkSession;
 import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
 import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.client.GameCommunityChat;
 import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatKind;
 import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatSurface;
@@ -191,8 +193,6 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final @NotNull String OPEN_KEY = "lobbyScreen_open";
     private static final @NotNull String COMPUTER_KEY = "lobbyScreen_computer";
     private static final @NotNull String CLOSED_KEY = "lobbyScreen_closed";
-    private static final @NotNull String HOST_LEFT_KEY = "chatHOSTLEFT";
-    private static final @NotNull String BOOTED_KEY = "chatBOOTED";
     /**
      * The start refusal while a player has not completed the map transfer.
      */
@@ -697,10 +697,12 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     private static @Nullable String hostLaunch(@NotNull GlueContext glueContext, @NotNull LanLaunch launch) {
         GluText text = glueContext.getGluText();
+        WorkScope work = glueContext.getWork();
+        MapFolders mapFolders = glueContext.getFolders().getLanMapFolders();
         ScrRoomClient client;
 
         try {
-            client = ScrRoomClients.open(glueContext.getPlayerName(), LocalNetworkProvider.open(), glueContext.getFolders().getLanMapFolders());
+            client = ScrRoomClients.open(work, glueContext.getPlayerName(), LocalNetworkProvider.open(work), mapFolders);
         } catch (IOException | IllegalArgumentException exception) {
             LOGGER.warning("NETWORK UNAVAILABLE: " + exception.getMessage());
 
@@ -800,35 +802,10 @@ public final class GameLobbyScreen extends GlueScreen {
             this.addNotice(notice);
         }
 
-        GluText text = this.getContext().getGluText();
+        String endText = RoomEndTextUtils.findText(this.getContext(), lobby);
 
-        if (lobby.hasHostLeft()) {
-            this.fail(text.get(HOST_LEFT_KEY));
-
-            return;
-        }
-
-        ScrGameRoom.LobbyError error = lobby.getLobbyError();
-
-        if (error != null) {
-            this.fail(switch (error) {
-                case BOOTED -> text.get(BOOTED_KEY);
-                case BANNED -> text.get("chatBANNED");
-                case SLOT_CLOSED -> text.get("chatSLOTCLOSED");
-                case HOST_LEFT -> text.get(HOST_LEFT_KEY);
-                case UNJOINABLE -> text.get("chatUNJOINABLE");
-                case INVALID_SAVE -> text.get("chatINVALIDSAVE");
-                case FILE_ERROR -> text.get("chatFDERROR");
-                case VERSION_MISMATCH -> text.get("chatVERSIONMISMATCH");
-                case INVALID_SPAWN -> text.get("chatINVALIDSPAWN");
-                case INVALID_MAP -> text.get("chatINVALIDMAP");
-            });
-
-            return;
-        }
-
-        if (lobby.isTimedOut() && lobby.hasLeft()) {
-            this.fail(text.get(BOOTED_KEY));
+        if (endText != null) {
+            this.fail(endText);
 
             return;
         }
@@ -837,6 +814,8 @@ public final class GameLobbyScreen extends GlueScreen {
         if (lobby.getState().compareTo(ScrGameRoom.State.LOBBY) < 0) {
             return;
         }
+
+        GluText text = this.getContext().getGluText();
 
         if (!Arrays.equals(createLineKinds(this.groupSlots(lobby, text)), Arrays.copyOf(this.lineKinds, this.lineCount))) {
             this.rebuild();
@@ -1830,14 +1809,14 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Selects the chat message color for the chat input; other edit controls use the screen's color.
+     * Selects the chat input's look ({@link LobbyChatLog#INPUT_STYLE}) for the chat input; other edit controls use the screen's look.
      *
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
     @Override
-    protected int getEditColor(@NotNull ControlDefinition control) {
-        return control.getId() == CHAT_INPUT ? LobbyChatLog.MESSAGE_COLOR : super.getEditColor(control);
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return control.getId() == CHAT_INPUT ? LobbyChatLog.INPUT_STYLE : super.getEditStyle(control);
     }
 
     /**

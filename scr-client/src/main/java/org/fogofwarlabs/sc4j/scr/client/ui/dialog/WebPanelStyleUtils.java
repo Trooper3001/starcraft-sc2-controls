@@ -152,6 +152,10 @@ public final class WebPanelStyleUtils {
      * The mark that ends a cut text.
      */
     private static final @NotNull String CUT_MARK = "...";
+    /**
+     * The width of a text input's caret in screen pixels.
+     */
+    private static final float CARET_SCREEN_WIDTH = 1;
 
     /**
      * Returns the font slot of a page's text style. The family is {@link TrueTypeText#WEB_REGULAR_FAMILY} ({@code eurostile-reg}, the pages'
@@ -302,6 +306,7 @@ public final class WebPanelStyleUtils {
     /**
      * Draws one line box of page text with the body's shadow: the shadow in black one pixel right and down, then the text. The line's top is the top
      * of its CSS line box (the text is laid out top aligned in the slot's line box); color codes of the text color the text, not the shadow.
+     * The edit caret ({@link EditText#CARET}) casts no shadow, so the shadow of the text after it stays under that text.
      *
      * @param painter the painter
      * @param slot    a web text slot ({@link #getFontSlot})
@@ -320,8 +325,29 @@ public final class WebPanelStyleUtils {
                                 float width, float height,
                                 int format,
                                 int color) {
-        painter.drawColorText(slot, StatText.stripColors(text), left + SHADOW_OFFSET, top + SHADOW_OFFSET, width, height, format, SHADOW);
+        String shadow = StatText.stripColors(text.replace(EditText.CARET, ""));
+
+        painter.drawColorText(slot, shadow, left + SHADOW_OFFSET, top + SHADOW_OFFSET, width, height, format, SHADOW);
         painter.drawColorText(slot, text, left, top, width, height, format, color);
+    }
+
+    /**
+     * Draws the caret of a page's text input: a bar one screen pixel wide and one line box tall, in the text color, at the pen of the character
+     * after the caret, measured within the drawn line ({@link DialogPainter#measure(int, String, int)}). The caret advances nothing and casts no
+     * shadow.
+     *
+     * @param painter the painter
+     * @param slot    the input's font slot
+     * @param line    the drawn line
+     * @param caret   the UTF-16 index of the caret in the line
+     * @param left    the line's left edge
+     * @param top     the line box top
+     * @param color   the packed {@code 0xRRGGBBAA} text color
+     */
+    public static void drawCaret(@NotNull DialogPainter painter, int slot, @NotNull String line, int caret, float left, float top, int color) {
+        float x = left + painter.measure(slot, line, caret);
+
+        painter.fillRectangle(x, top, CARET_SCREEN_WIDTH / painter.getScale(), painter.getLineHeight(slot, line), color);
     }
 
     /**

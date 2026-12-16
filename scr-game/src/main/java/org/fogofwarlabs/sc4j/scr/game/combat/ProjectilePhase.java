@@ -5,6 +5,9 @@ import org.fogofwarlabs.sc4j.engine.entity.Projectile;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityAllocator;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityPool;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotList;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -390,6 +393,22 @@ public final class ProjectilePhase {
         }
 
         /**
+         * @return the generation of the latest bullet that joined the active list or the one set last, {@code 0} before either
+         */
+        public long getGeneration() {
+            return this.generation;
+        }
+
+        /**
+         * Sets the generation of the latest bullet that joined the active list, as a restored game had it; the next bullet takes the following one.
+         *
+         * @param generation the generation
+         */
+        public void setGeneration(long generation) {
+            this.generation = generation;
+        }
+
+        /**
          * @return the number of active bullets
          */
         public int getActiveCount() {
@@ -653,7 +672,8 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Folds the projectile lists and the retained bullet state into a state hash.
+         * Folds the projectile lists and the retained bullet state into a state hash. The sprite of a bullet mixes only whether the bullet has one,
+         * as the sprite pool is machine state.
          *
          * @param hash the preceding domain hash
          * @return the hash including projectile lists and retained bullet state
@@ -671,7 +691,7 @@ public final class ProjectilePhase {
 
                 hash = HASH_MULTIPLIER * hash + this.getNext(index);
                 hash = HASH_MULTIPLIER * hash + this.getPrevious(index);
-                hash = HASH_MULTIPLIER * hash + (bullet.sprite == null ? -1 : bullet.sprite.getPoolIndex());
+                hash = HASH_MULTIPLIER * hash + (bullet.sprite == null ? 0 : 1);
                 hash = HASH_MULTIPLIER * hash + (bullet.ownerUnit == null ? -1 : bullet.ownerUnit.getIndex());
                 hash = HASH_MULTIPLIER * hash + (bullet.targetUnit == null ? -1 : bullet.targetUnit.getIndex());
                 hash = HASH_MULTIPLIER * hash + bullet.owner;
@@ -939,10 +959,19 @@ public final class ProjectilePhase {
         }
 
         /**
-         * @return the generation the bullet took when it joined the active list, {@code 0} for a bullet of a saved game or an entry never used
+         * @return the generation the bullet took on joining the active list or the one set last, {@code 0} for a new or reset entry
          */
         public long getGeneration() {
             return this.generation;
+        }
+
+        /**
+         * Sets the generation of the bullet, as a restored game had it; the bullet's list links and fields stay as they are.
+         *
+         * @param generation the generation
+         */
+        public void setGeneration(long generation) {
+            this.generation = generation;
         }
 
         /**
@@ -1017,7 +1046,8 @@ public final class ProjectilePhase {
          * Sets whether the bullet is held. A held bullet runs neither its image script nor its order state (movement, remaining time, bounces,
          * hit, damage over time) from the next frame on; its sprite's tile visibility is still updated and it keeps its place in the active list.
          * The death of its target or source clears the reference as for every bullet, and the released bullet goes on without it. A created
-         * bullet starts released. A saved game does not keep the flag, so an extension that holds bullets refuses the saves that would release
+         * bullet starts released. The native parts of a saved game do not keep the flag: an extension that holds bullets keeps it in the parts its
+         * saved-game layout adds ({@link org.fogofwarlabs.sc4j.scr.game.save.SaveLayout#createModParts}) or refuses the saves that would release
          * them ({@link ScrSimulationPlugin#allowsSave()}).
          *
          * @param held {@code true} to hold the bullet, {@code false} to release it
@@ -1237,6 +1267,23 @@ public final class ProjectilePhase {
         @Override
         public void setDirectionTargetY(int directionTargetY) {
             FlingyEntity.super.setDirectionTargetY(directionTargetY & WORD_MASK);
+        }
+
+        /**
+         * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+         * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+         * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+         * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+         * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+         * every part before it and before every part after it, as a single writer writes it.
+         * <p>
+         * Writing reads only the fields of this entity.
+         *
+         * @return {@code true}
+         */
+        @Override
+        public boolean canCaptureConcurrently() {
+            return true;
         }
 
         /**

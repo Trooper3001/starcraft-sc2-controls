@@ -3,16 +3,17 @@ package org.fogofwarlabs.sc4j.scr.client;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.identity.SessionIdentity;
 import org.fogofwarlabs.sc4j.base.log.LogLevel;
-import org.fogofwarlabs.sc4j.base.log.LogSink;
 import org.fogofwarlabs.sc4j.base.log.Logging;
 import org.fogofwarlabs.sc4j.base.version.SemanticVersion;
 import org.fogofwarlabs.sc4j.beaconlink.api.LinkFailure;
+import org.fogofwarlabs.sc4j.engine.game.TickRate;
 import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.engine.net.game.NetworkGame;
 import org.fogofwarlabs.sc4j.engine.net.lobby.FolderLobbyMaps;
 import org.fogofwarlabs.sc4j.engine.net.lobby.LobbyHost;
 import org.fogofwarlabs.sc4j.engine.session.InputMode;
 import org.fogofwarlabs.sc4j.engine.session.SessionRules;
+import org.fogofwarlabs.sc4j.engine.session.SimulationPacer;
 import org.fogofwarlabs.sc4j.net.*;
 import org.fogofwarlabs.sc4j.net.discovery.*;
 import org.fogofwarlabs.sc4j.net.udp.DatagramEndpoint;
@@ -20,6 +21,7 @@ import org.fogofwarlabs.sc4j.net.udp.LanNetwork;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
@@ -32,6 +34,7 @@ import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.GameEnd;
+import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -59,20 +62,14 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 
 /**
- * Plays SC:R games from the room to the end on the engine rooms and network games, as the client does when a network extension gives session
- * rules: {@link EngineRoomClient}s over an in-memory network with latency, jitter and loss, each machine's game a headless {@link ClientSession}
- * on the room's network game ({@link ClientSession#startSession}). Every machine runs the same commands at the same frames with the same shared
- * state hashes and no desync; a chat line reaches the other machines; a machine that leaves ends its game and answers the others until they
- * took its departure, which they record as Leave Game; each machine's network game logs its statistics once a second. The native LAN game
- * ({@link LanReferenceGame}) of the same setups, seed and commands, each submitted to run at the frame the session game ran it, records the same
- * commands with the same shared state hashes of every frame, and the session game's replay plays back at its game speed with the same shared
- * state hashes of every frame.
+ * Plays SC:R games from the room to the end as headless {@link ClientSession}s on {@link EngineRoomClient}s over a lossy in-memory network
+ * and checks that every machine, the native {@link LanReferenceGame} and the replay run the same commands with the same shared state hashes,
+ * that chat and a leaving machine reach the others, and that a session game paces its frames by its speed table, one untimed frame per pass.
  */
 @RequiresInstallation
 final class ScrSessionGameTest {
     private static final @NotNull String MELEE_MAP = "(4)Blood Bath.scm";
     private static final @NotNull String MELEE_MAP_NAME = "Blood Bath";
-    private static final @NotNull String USE_MAP_SETTINGS_MAP = "zergling.scm";
     private static final @NotNull String USE_MAP_SETTINGS_MAP_NAME = "zergling";
     private static final @NotNull String ROOM_NAME = "session game";
     private static final @NotNull String PLAYER_NAME_PREFIX = "player";
@@ -96,6 +93,14 @@ final class ScrSessionGameTest {
     private static final long FRAME_MILLIS = GameSpeed.FASTEST_DURATION;
     private static final int ROUND_LIMIT = 50_000;
 
+    private static final long PACING_PASS_MILLIS = 10L;
+    private static final int PACING_PASSES = 840;
+    private static final int WRITTEN_DURATION = 2 * GameSpeed.FASTEST_DURATION;
+    private static final long NO_TABLE_WRITE_FRAME = -1L;
+    private static final int PACING_MINIMUM_PERCENT = 75;
+    private static final int UNTIMED_MINIMUM_PERCENT = 50;
+    private static final long PERCENT = 100L;
+
     private static final int FRAMES = 240;
     private static final int FIRST_MOVE_FRAME = 30;
     private static final int SECOND_MOVE_FRAME = 150;
@@ -117,8 +122,6 @@ final class ScrSessionGameTest {
      */
     private static final int LAN_COMMAND_DELAY = 3;
     private static final @NotNull String REPLAY_FILE_NAME = "session.rep";
-    private static final @NotNull String STATISTICS_LINE = "NETWORK GAME: ";
-    private static final long MILLIS_PER_SECOND = 1000L;
 
     /**
      * Lists no games and opens no sockets: the test joins the host's room directly.
@@ -324,31 +327,10 @@ final class ScrSessionGameTest {
         public @NotNull String getPassword() {
             return "";
         }
-    }
-
-    /**
-     * Collects the statistics lines of the network games.
-     */
-    private static final class StatisticsLines implements LogSink {
-        private final @NotNull List<@NotNull String> lines;
-
-        private StatisticsLines() {
-            this.lines = Collections.synchronizedList(new ArrayList<>());
-        }
 
         @Override
-        public void write(@NotNull LogLevel level, @NotNull String line) {
-            if (line.contains(STATISTICS_LINE)) {
-                this.lines.add(line);
-            }
-        }
-
-        private int count(@NotNull NativePeerIds peerIds) {
-            String prefix = STATISTICS_LINE + peerIds.getLocalPeer() + " at tick";
-
-            synchronized (this.lines) {
-                return (int) this.lines.stream().filter(line -> line.contains(prefix)).count();
-            }
+        public boolean isClosed() {
+            return false;
         }
     }
 
@@ -369,7 +351,6 @@ final class ScrSessionGameTest {
         private final @NotNull Set<@NotNull Long> commandedFrames;
         private final @NotNull List<@NotNull Integer> chatSenders;
 
-        private long firstFrameMillis;
         private long leaveMillis;
         private long closeMillis;
 
@@ -386,9 +367,8 @@ final class ScrSessionGameTest {
             this.commandedFrames = new HashSet<>();
             this.chatSenders     = new ArrayList<>();
 
-            this.firstFrameMillis = -1L;
-            this.leaveMillis      = -1L;
-            this.closeMillis      = -1L;
+            this.leaveMillis = -1L;
+            this.closeMillis = -1L;
         }
 
         private @NotNull ClientSession requireSession() {
@@ -478,17 +458,15 @@ final class ScrSessionGameTest {
 
     private final @NotNull InMemoryDatagramNetwork memory;
     private final @NotNull List<@NotNull Machine> machines;
-    private final @NotNull StatisticsLines statistics;
     private long millis;
 
     private @Nullable ScrInstallation installation;
     private @NotNull LogLevel previousLevel;
 
     ScrSessionGameTest() {
-        this.memory     = new InMemoryDatagramNetwork();
-        this.machines   = new ArrayList<>();
-        this.statistics = new StatisticsLines();
-        this.millis     = 0L;
+        this.memory   = new InMemoryDatagramNetwork();
+        this.machines = new ArrayList<>();
+        this.millis   = 0L;
 
         this.installation  = null;
         this.previousLevel = Logging.getLevel();
@@ -496,16 +474,14 @@ final class ScrSessionGameTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        this.installation  = ScrInstallation.open(ExternalInput.INSTALLATION.getPath());
+        this.installation  = ScrInstallation.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         this.previousLevel = Logging.getLevel();
 
         Logging.setLevel(LogLevel.INFO);
-        Logging.addSink(this.statistics);
     }
 
     @AfterEach
     void tearDown() {
-        Logging.removeSink(this.statistics);
         Logging.setLevel(this.previousLevel);
         this.leaveGames();
 
@@ -534,7 +510,6 @@ final class ScrSessionGameTest {
         this.play(null);
         this.assertSameGame(2);
         this.assertChat();
-        this.assertStatistics();
     }
 
     @Test
@@ -546,7 +521,7 @@ final class ScrSessionGameTest {
         this.play(null);
         this.assertSameGame(2);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LanReferenceGame reference = this.playLanReference(gameData, mapPath);
 
             for (int index = 0; index < this.machines.size(); index++) {
@@ -595,12 +570,66 @@ final class ScrSessionGameTest {
 
         this.assertSameGame(4);
         this.assertChat();
-        this.assertStatistics();
+    }
+
+    @Test
+    void a_session_game_runs_its_frames_at_the_frame_duration_of_its_speed_table_through_its_network_game(@TempDir @NotNull Path folder) throws IOException {
+        Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MELEE_MAP);
+
+        this.openRoom(folder, mapPath, MELEE_MAP_NAME, RoomGameOptions.MELEE, 2);
+        this.startGames();
+
+        int[] frames = this.runSessionPasses(NO_TABLE_WRITE_FRAME, WRITTEN_DURATION, new int[this.machines.size()]);
+        long[] noEarlierFrames = new long[frames.length];
+
+        this.assertPacing(frames, noEarlierFrames, GameSpeed.FASTEST_DURATION);
+
+        // Every machine writes the Fastest entry of its duration table before the same frame, as an EUD write of the trigger step would.
+        long writeFrame = this.machines.stream().mapToLong(Machine::getFrame).max().orElseThrow() + 1L;
+        int[] slowerFrames = this.runSessionPasses(writeFrame, WRITTEN_DURATION, new int[this.machines.size()]);
+        long[] fastestFrames = new long[frames.length];
+
+        for (int index = 0; index < frames.length; index++) {
+            fastestFrames[index] = writeFrame - frames[index];
+        }
+
+        this.assertPacing(slowerFrames, fastestFrames, WRITTEN_DURATION);
+        this.assertSameHashes();
+    }
+
+    @Test
+    void a_session_game_runs_a_frame_without_duration_at_once_one_per_pass_of_the_client_loop(@TempDir @NotNull Path folder) throws IOException {
+        Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MELEE_MAP);
+
+        this.openRoom(folder, mapPath, MELEE_MAP_NAME, RoomGameOptions.MELEE, 2);
+        this.startGames();
+
+        // Every machine writes 0 to the Fastest entry of its duration table before the same frame, as an EUD write of the trigger step would.
+        long writeFrame = this.machines.stream().mapToLong(Machine::getFrame).max().orElseThrow() + 1L;
+        int[] mostPerPass = new int[this.machines.size()];
+
+        this.runSessionPasses(writeFrame, 0, mostPerPass);
+
+        int[] mostUntimedPerPass = new int[this.machines.size()];
+        int[] frames = this.runSessionPasses(NO_TABLE_WRITE_FRAME, 0, mostUntimedPerPass);
+
+        for (int index = 0; index < this.machines.size(); index++) {
+            Machine machine = this.machines.get(index);
+            ClientSession session = machine.requireSession();
+
+            Assertions.assertEquals(0, session.getFrameDuration(), machine.name);
+            Assertions.assertEquals(GameSpeed.UNTIMED_LIVE_FRAMES_PER_PASS, mostUntimedPerPass[index],
+                                    machine.name + " runs one untimed frame a pass");
+            Assertions.assertTrue(frames[index] >= PACING_PASSES * UNTIMED_MINIMUM_PERCENT / PERCENT,
+                                  machine.name + ": " + frames[index] + " frames in " + PACING_PASSES + " passes");
+        }
+
+        this.assertSameHashes();
     }
 
     @Test
     void two_players_pass_the_ready_room_and_play_a_use_map_settings_game_alike(@TempDir @NotNull Path folder) throws IOException {
-        Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, USE_MAP_SETTINGS_MAP);
+        Path mapPath = GameTestResources.getPath(GameTestResources.MAP_ZERGLING_BLOOD);
 
         this.openRoom(folder, mapPath, USE_MAP_SETTINGS_MAP_NAME, RoomGameOptions.USE_MAP_SETTINGS, 2);
 
@@ -734,7 +763,7 @@ final class ScrSessionGameTest {
         DatagramLink<InetSocketAddress> link = new DelayedDatagramLink<>(endpoint, () -> this.millis, LINK_SEED + index,
                                                                          new LinkConditions(LATENCY_MILLIS, JITTER_MILLIS, LOSS_PERCENT));
         LanNetwork network = new LanNetwork(link, endpoint.getLocalAddress());
-        EngineRoomClient<InetSocketAddress> client = new EngineRoomClient<>(name, new TestProvider(),
+        EngineRoomClient<InetSocketAddress> client = new EngineRoomClient<>(TestWorkUtils.getScope(), name, new TestProvider(),
                                                                             new TestRoomNetwork(new AuthenticatedNetwork(network)),
                                                                             IDENTITY, RULES, ScrNetworkGameFactory.WAITING_TIMES,
                                                                             new ScrLobbyMaps(new MapFolders(List.of(maps), maps),
@@ -776,7 +805,8 @@ final class ScrSessionGameTest {
 
             setup.setMapArchive(mapArchive);
 
-            ClientSession session = ClientSession.startSession(ExternalInput.INSTALLATION.getPath(), opened, mapPath, setup, resolution.getSeed(),
+            ClientSession session = ClientSession.startSession(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), opened,
+                                                               mapPath, setup, resolution.getSeed(),
                                                                machine.client, peerIds, null);
 
             machine.session    = session;
@@ -880,10 +910,6 @@ final class ScrSessionGameTest {
         if (session.stepFrame(false)) {
             Game game = session.getGame();
 
-            if (machine.firstFrameMillis < 0L) {
-                machine.firstFrameMillis = this.millis;
-            }
-
             machine.sharedHashes.put((long) game.getCurrentFrame(), game.getEngineGame().computeSharedStateHash());
         }
 
@@ -893,6 +919,99 @@ final class ScrSessionGameTest {
         session.updateNetworkGame();
 
         return machine.getFrame() >= FRAMES;
+    }
+
+    /**
+     * Runs passes of every machine's client loop: the test's clock advances by {@value #PACING_PASS_MILLIS} ms, and each machine runs the frames
+     * of its session game due after that time ({@link ClientSession#runSessionFrames}).
+     *
+     * @param writeFrame      the frame before which each machine writes the Fastest duration, or {@value #NO_TABLE_WRITE_FRAME} for none
+     * @param writtenDuration the written duration in milliseconds
+     * @param mostPerPass     receives the most frames each machine ran in one pass, in the machines' order
+     * @return the frames each machine ran in {@value #PACING_PASSES} passes, in the machines' order
+     */
+    private int @NotNull [] runSessionPasses(long writeFrame, int writtenDuration, int @NotNull [] mostPerPass) {
+        int[] frames = new int[this.machines.size()];
+
+        for (int pass = 0; pass < PACING_PASSES; pass++) {
+            this.millis += PACING_PASS_MILLIS;
+
+            for (int index = 0; index < this.machines.size(); index++) {
+                Machine machine = this.machines.get(index);
+                ClientSession session = machine.requireSession();
+
+                machine.client.update();
+
+                int ran = session.runSessionFrames(PACING_PASS_MILLIS, false, () -> this.runSessionFrame(machine, writeFrame, writtenDuration));
+
+                frames[index] += ran;
+                mostPerPass[index] = Math.max(mostPerPass[index], ran);
+
+                session.updateNetworkGame();
+            }
+        }
+
+        return frames;
+    }
+
+    /**
+     * Asserts that every machine paced its session game of {@value #PACING_PASSES} passes through its network game's pacer at a frame duration,
+     * after some frames at the Fastest duration: the game's clock and the pacer hold the duration, and the frames a machine ran at it are at
+     * most those due in the time left and the most time owed before the passes (the lag limit and one frame), and not fewer than
+     * {@value #PACING_MINIMUM_PERCENT} percent of those due in the time left.
+     *
+     * @param frames        the frames each machine ran, in the machines' order
+     * @param fastestFrames the frames each machine ran at the Fastest duration before the frames at the duration, in the machines' order
+     * @param duration      the frame duration in milliseconds
+     */
+    private void assertPacing(int @NotNull [] frames, long @NotNull [] fastestFrames, int duration) {
+        TickRate tickRate = TickRate.ofMilliseconds(duration);
+
+        for (int index = 0; index < this.machines.size(); index++) {
+            Machine machine = this.machines.get(index);
+            ClientSession session = machine.requireSession();
+            SimulationPacer pacer = session.findSessionPacer();
+            long ran = frames[index] - fastestFrames[index];
+            long dueFrames = (PACING_PASSES * PACING_PASS_MILLIS - fastestFrames[index] * GameSpeed.FASTEST_DURATION) / duration;
+            long owedFrames = (GameSpeed.getLagLimit(GameSpeed.FASTEST) + GameSpeed.FASTEST_DURATION) / duration;
+
+            Assertions.assertTrue(session.isSessionGame());
+            Assertions.assertNull(session.getPacer(), "a session game has no replay player");
+            Assertions.assertNotNull(pacer, machine.name);
+            Assertions.assertEquals(duration, session.getFrameDuration(), machine.name);
+            Assertions.assertEquals(tickRate, session.getGame().getEngineGame().getClock().getTickRate(), machine.name);
+            Assertions.assertEquals(tickRate, pacer.getTickRate(), machine.name + " paces at the duration table's entry");
+            Assertions.assertTrue(ran <= dueFrames + owedFrames && ran >= dueFrames * PACING_MINIMUM_PERCENT / PERCENT,
+                                  machine.name + ": " + ran + " frames, " + dueFrames + " due at " + duration + " ms");
+            Assertions.assertEquals(machine.sharedHashes.size(), machine.getFrame(), machine.name);
+        }
+    }
+
+    /**
+     * Runs a machine's next frame as one frame of the client's pass and keeps its shared state hash; before a frame, writes a duration to the
+     * Fastest entry of the duration table.
+     *
+     * @param machine         the machine
+     * @param writeFrame      the frame before which the duration table is written, or {@value #NO_TABLE_WRITE_FRAME} for none
+     * @param writtenDuration the written duration in milliseconds
+     * @return {@code true} if the frame ran, {@code false} if the pass stops
+     */
+    private boolean runSessionFrame(@NotNull Machine machine, long writeFrame, int writtenDuration) {
+        ClientSession session = machine.requireSession();
+
+        if (machine.getFrame() + 1L == writeFrame) {
+            session.getFrameTiming().setTableDuration(GameSpeed.FASTEST, writtenDuration);
+        }
+
+        if (!session.stepFrame(false)) {
+            return false;
+        }
+
+        Game game = session.getGame();
+
+        machine.sharedHashes.put((long) game.getCurrentFrame(), game.getEngineGame().computeSharedStateHash());
+
+        return true;
     }
 
     /**
@@ -1011,7 +1130,7 @@ final class ScrSessionGameTest {
 
         Assertions.assertNotNull(opened);
 
-        try (ClientSession viewer = ClientSession.load(ExternalInput.INSTALLATION.getPath(), opened, replay, null)) {
+        try (ClientSession viewer = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), opened, replay, null)) {
             viewer.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             viewer.startReplay();
 
@@ -1033,20 +1152,6 @@ final class ScrSessionGameTest {
 
         for (Machine machine : this.machines.subList(1, this.machines.size())) {
             Assertions.assertEquals(List.of(sender), machine.chatSenders, machine.name);
-        }
-    }
-
-    /**
-     * Asserts that each machine's network game logged its statistics about once a second of its game's clock.
-     */
-    private void assertStatistics() {
-        for (Machine machine : this.machines) {
-            long seconds = (this.millis - machine.firstFrameMillis) / MILLIS_PER_SECOND;
-            int lines = this.statistics.count(machine.requirePeerIds());
-
-            Assertions.assertTrue(seconds > 1L, machine.name);
-            Assertions.assertTrue(lines >= seconds * MILLIS_PER_SECOND / (MILLIS_PER_SECOND + FRAME_MILLIS) - 1 && lines <= seconds + 1,
-                                  machine.name + ": " + lines + " lines in " + seconds + " s");
         }
     }
 

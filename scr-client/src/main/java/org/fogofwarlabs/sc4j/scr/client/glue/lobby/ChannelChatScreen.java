@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.beaconlink.api.*;
 import org.fogofwarlabs.sc4j.beaconlink.api.community.ChatChannel;
 import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
@@ -12,10 +13,7 @@ import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
 import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ComboBox;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.EditControl;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebScrollBar;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
@@ -387,9 +385,10 @@ public final class ChannelChatScreen extends GlueScreen {
 
         if (glueContext.getRoomClient() == null) {
             try {
+                WorkScope work = glueContext.getWork();
                 MapFolders mapFolders = glueContext.getFolders().getLanMapFolders();
 
-                glueContext.setRoomClient(ScrRoomClients.open(glueContext.getPlayerName(), glueContext.getBeaconLink().open(), mapFolders));
+                glueContext.setRoomClient(ScrRoomClients.open(work, glueContext.getPlayerName(), glueContext.getBeaconLink().open(), mapFolders));
             } catch (IOException | IllegalArgumentException exception) {
                 LOGGER.warning("BEACON.LINK UNAVAILABLE: " + exception.getMessage());
                 this.fail(text.get(NETWORK_ERROR_KEY));
@@ -1225,14 +1224,14 @@ public final class ChannelChatScreen extends GlueScreen {
     }
 
     /**
-     * Selects the chat message color for the chat input; other edit controls use the screen's color.
+     * Selects the chat input's look ({@link LobbyChatLog#INPUT_STYLE}) for the chat input; other edit controls use the screen's look.
      *
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
     @Override
-    protected int getEditColor(@NotNull ControlDefinition control) {
-        return control.getId() == CHAT_INPUT ? LobbyChatLog.MESSAGE_COLOR : super.getEditColor(control);
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return control.getId() == CHAT_INPUT ? LobbyChatLog.INPUT_STYLE : super.getEditStyle(control);
     }
 
     /**

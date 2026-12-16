@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -24,6 +25,7 @@ import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.GameEnd;
 import org.fogofwarlabs.sc4j.scr.game.state.RuntimeRandom;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
+import org.fogofwarlabs.sc4j.scr.game.test.InMemorySavedGameStart;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -34,9 +36,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
@@ -169,6 +173,13 @@ final class LiveGameTest {
      * The name buffer of a player record, terminator included.
      */
     private static final int PLAYER_RECORD_NAME_SIZE = 25;
+
+    /**
+     * The part and the map path of the saved game a loaded game starts from.
+     */
+    private static final @NotNull String SAVED_PART_TAG = "TSTP";
+    private static final byte @NotNull [] SAVED_PART = {1, 2, 3};
+    private static final @NotNull String SAVED_MAP_PATH = "maps/saved.scx";
 
     /**
      * The turns the game thread records while the replay is written from another thread.
@@ -342,18 +353,19 @@ final class LiveGameTest {
      * Creates a {@link MeleeGameSetup} instance of a single-player melee game loaded from a saved game whose header names the human with the given
      * bytes.
      *
-     * @param name the bytes of the human's record name, without terminator
+     * @param name  the bytes of the human's record name, without terminator
+     * @param start the saved game
      * @return the created {@link MeleeGameSetup} instance
      * @throws IOException if the map cannot be read
      */
-    private static @NotNull MeleeGameSetup createSavedSetup(byte @NotNull [] name) throws IOException {
+    private static @NotNull MeleeGameSetup createSavedSetup(byte @NotNull [] name, @NotNull SavedGameStart start) throws IOException {
         ReplayHeaderBuilder builder = new ReplayHeaderBuilder().setEngine(BROOD_WAR_ENGINE).setGameOptions(GameTemplate.MELEE.encode());
         byte[] header = builder.setPlayer(HOST_SLOT, HOST_SLOT, HOST_PLAYER, MeleeGameSetup.TYPE_HUMAN, ScrRaceIds.TERRAN, MELEE_FORCE, "").build();
 
         System.arraycopy(name, 0, header, ReplayHeaderBuilder.PLAYERS_OFFSET + ReplayHeaderBuilder.PLAYER_NAME_OFFSET, name.length);
 
         return MeleeGameSetup.createSaved(readMapData(), header, false, new byte[PlayerTable.PLAYER_SLOTS], new byte[PlayerTable.PLAYER_SLOTS],
-                                          false, null);
+                                          false, start);
     }
 
     /**
@@ -575,7 +587,7 @@ final class LiveGameTest {
             asked.add(peer);
 
             return ConnectionState.CONNECTING;
-        }), TURNS_IN_TRANSIT, false);
+        }), TURNS_IN_TRANSIT);
 
         List<WaitingPlayer> players = game.getWaitingPlayers(new RuntimeRandom(GAME_GENERATOR_STATE));
 
@@ -588,7 +600,7 @@ final class LiveGameTest {
         WaitingPeers standard = new WaitingPeers(new WaitingTimes(0L, 0L, WAIT_COUNTDOWN * MILLISECONDS_PER_SECOND));
 
         standard.update(List.of(NetworkPeerUtils.getPeer(JOINER_PLAYER)), 0L);
-        plain.attachNetwork(new AwaitingTransport(standard), TURNS_IN_TRANSIT, false);
+        plain.attachNetwork(new AwaitingTransport(standard), TURNS_IN_TRANSIT);
 
         Assertions.assertEquals(WAIT_COUNTDOWN, plain.getWaitCountdown(), "the engine waiting state counts down to its drop time");
         Assertions.assertEquals(ConnectionState.CONNECTED, plain.getWaitingPlayers(new RuntimeRandom(GAME_GENERATOR_STATE)).getFirst().getConnectionState(),
@@ -600,8 +612,8 @@ final class LiveGameTest {
         LiveGame counting = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
         LiveGame expired = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
 
-        counting.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
-        expired.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), 0), TURNS_IN_TRANSIT, false);
+        counting.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
+        expired.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), 0), TURNS_IN_TRANSIT);
 
         Assertions.assertFalse(counting.canDropWaitingPlayers(), "the native countdown still runs");
         Assertions.assertTrue(expired.canDropWaitingPlayers(), "the native countdown reached 0");
@@ -611,7 +623,7 @@ final class LiveGameTest {
         WaitingPeers standard = new WaitingPeers(WaitingTimes.STANDARD, peer -> ConnectionState.DISCONNECTED);
 
         standard.update(List.of(NetworkPeerUtils.getPeer(JOINER_PLAYER)), 0L, WaitingTimes.STANDARD_OVERDUE_MILLIS);
-        disconnected.attachNetwork(new AwaitingTransport(standard), TURNS_IN_TRANSIT, false);
+        disconnected.attachNetwork(new AwaitingTransport(standard), TURNS_IN_TRANSIT);
 
         Assertions.assertTrue(disconnected.canDropWaitingPlayers());
         Assertions.assertEquals(Math.ceilDiv(WaitingTimes.STANDARD_DISCONNECTED_DROP_MILLIS - WaitingTimes.STANDARD_OVERDUE_MILLIS,
@@ -620,7 +632,7 @@ final class LiveGameTest {
 
         LiveGame idle = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
 
-        idle.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
+        idle.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
 
         Assertions.assertFalse(idle.canDropWaitingPlayers(), "no player is overdue");
     }
@@ -629,7 +641,7 @@ final class LiveGameTest {
     void waiting_list_names_a_player_who_joined_again_once() throws IOException {
         LiveGame game = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
 
-        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
+        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
 
         Assertions.assertEquals(List.of(JOINER_NAME), game.getWaitingPlayerNames(new RuntimeRandom(GAME_GENERATOR_STATE)));
     }
@@ -644,7 +656,7 @@ final class LiveGameTest {
 
         LiveGame game = new LiveGame(createSetup(table), SEED, HOST_PLAYER);
 
-        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER, SECOND_PLAYER, THIRD_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
+        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER, SECOND_PLAYER, THIRD_PLAYER), WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
 
         RuntimeRandom runtimeRandom = new RuntimeRandom(GAME_GENERATOR_STATE);
 
@@ -658,7 +670,7 @@ final class LiveGameTest {
         LiveGame game = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
         RuntimeRandom runtimeRandom = new RuntimeRandom(GAME_GENERATOR_STATE);
 
-        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
+        game.attachNetwork(createWaitingTransport(List.of(JOINER_PLAYER), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
 
         Assertions.assertEquals(List.of(), game.getWaitingPlayerNames(runtimeRandom));
         Assertions.assertEquals(GAME_GENERATOR_STATE, runtimeRandom.getState(), "no dialog, no shuffle");
@@ -670,7 +682,7 @@ final class LiveGameTest {
         LiveGame game = new LiveGame(createSetup(createTable()), SEED, HOST_PLAYER);
         RuntimeRandom runtimeRandom = new RuntimeRandom(GAME_GENERATOR_STATE);
 
-        game.attachNetwork(createWaitingTransport(List.of(), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT, false);
+        game.attachNetwork(createWaitingTransport(List.of(), NO_WAIT_COUNTDOWN), TURNS_IN_TRANSIT);
         game.setLocalCheatsAllowed(true);
 
         Assertions.assertEquals(TEXT_CHEAT, game.submitText("power overwhelming", 0, true, runtimeRandom, TYPED_TIME));
@@ -694,7 +706,7 @@ final class LiveGameTest {
     void player_who_joined_again_issues_commands_from_the_slot_it_holds() throws IOException {
         LiveGame live = new LiveGame(createRepeatedJoinSetup(), SEED, HOST_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(live.getSetup().getMapData()), gameData,
                                                                  live.getLocalPlayer(),
                                                                  RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
@@ -721,7 +733,7 @@ final class LiveGameTest {
         MeleeGameSetup setup = new MeleeGameSetup(mapData, HOST_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
         LiveGame live = new LiveGame(setup, SEED);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                                  live.getLocalPlayer(),
                                                                  RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
@@ -802,8 +814,31 @@ final class LiveGameTest {
     }
 
     @Test
+    void a_game_loaded_from_a_saved_game_offers_the_saved_game_through_its_recording() throws IOException {
+        SavedGameStart start = new InMemorySavedGameStart(Map.of(SAVED_PART_TAG, SAVED_PART), Path.of(SAVED_MAP_PATH));
+        MeleeGameSetup setup = createSavedSetup(SPLIT_NAME, start);
+        LiveGame live = new LiveGame(setup, SEED);
+
+        Assertions.assertSame(start, setup.getSavedGameStart());
+        Assertions.assertTrue(live.getReplay().isSavedGameStart());
+        Assertions.assertSame(start, live.getReplay().getSavedGameStart());
+        Assertions.assertEquals(Path.of(SAVED_MAP_PATH), setup.getMapPath());
+        Assertions.assertArrayEquals(SAVED_PART, start.readModSection(SAVED_PART_TAG));
+    }
+
+    @Test
+    void a_game_of_a_lobby_offers_no_saved_game() throws IOException {
+        MeleeGameSetup setup = new MeleeGameSetup(readMapData(), HOST_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
+        LiveGame live = new LiveGame(setup, SEED);
+
+        Assertions.assertNull(setup.getSavedGameStart());
+        Assertions.assertFalse(live.getReplay().isSavedGameStart());
+        Assertions.assertNull(live.getReplay().getSavedGameStart());
+    }
+
+    @Test
     void write_replay_should_write_the_saved_header_name_bytes_into_the_name_section() throws IOException {
-        LiveGame live = new LiveGame(createSavedSetup(SPLIT_NAME), SEED);
+        LiveGame live = new LiveGame(createSavedSetup(SPLIT_NAME, new InMemorySavedGameStart()), SEED);
         byte[] names = readReplaySections(live).get(NAME_SECTION_INDEX);
 
         Assertions.assertArrayEquals(SPLIT_NAME, readNameRecord(names, HOST_SLOT));
@@ -1019,7 +1054,7 @@ final class LiveGameTest {
         List<byte[]> sent = new ArrayList<>();
         int queued = 0;
 
-        live.attachNetwork(createStalledTransport(sent), TURNS_IN_TRANSIT, false);
+        live.attachNetwork(createStalledTransport(sent), TURNS_IN_TRANSIT);
 
         while (live.submit(ReplayCommandIds.STOP, STOP_PAYLOAD)) {
             queued++;

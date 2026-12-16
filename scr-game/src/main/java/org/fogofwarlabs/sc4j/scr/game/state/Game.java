@@ -17,11 +17,9 @@ import org.fogofwarlabs.sc4j.engine.entity.Projectile;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityAllocator;
 import org.fogofwarlabs.sc4j.engine.game.GameDefinition;
 import org.fogofwarlabs.sc4j.engine.game.GameFactory;
-import org.fogofwarlabs.sc4j.engine.game.PoolScope;
 import org.fogofwarlabs.sc4j.engine.game.system.ColumnRegistrar;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
-import org.fogofwarlabs.sc4j.engine.game.system.SystemScope;
 import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.engine.order.OrderSystem;
 import org.fogofwarlabs.sc4j.engine.path.PathfindingSystem;
@@ -34,6 +32,7 @@ import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementSystem;
 import org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.*;
 import org.fogofwarlabs.sc4j.engine.trigger.TriggerSystem;
 import org.fogofwarlabs.sc4j.engine.visibility.VisibilitySystem;
@@ -158,11 +157,13 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
      * the state hash and the snapshot leave out.
      * <p>
      * The systems are the SC:R game system, which a setup's {@link GameSetup#OPTION} creates, the data-owning systems it creates, in the order of
-     * their parts in the state hash, the SC:R systems under the engine system keys ({@link ScrOrderSystem}, {@link ScrRequirementSystem},
-     * {@link ScrProjectileSystem}, {@link ScrTriggerSystem}, {@link ScrComputerPlayerSystem}, {@link UnitSounds} and the stateless views), the game
-     * plugin system ({@link ScrGamePluginSystem}) and the SC:R hooks ({@link ScrHooks#register}). The tick phases are the steps of the
-     * {@link FrameSequence} in native order, with the trigger system's phase between the foliage and the display clock steps. A setup with a world
-     * start runs the world initialization ({@link WorldStart#INITIALIZER}) and the map objects ({@link WorldStart#POPULATOR}).
+     * their parts in the state hash, with the trigger context system ({@link ScrTriggerContextSystem}) and the unit registry system
+     * ({@link ScrUnitRegistrySystem}) of the machine scope, as no game rule outside the triggers reads trigger state and none reads the unit
+     * registry, the SC:R systems under the engine system keys ({@link ScrOrderSystem}, {@link ScrRequirementSystem}, {@link ScrProjectileSystem},
+     * {@link ScrTriggerSystem}, {@link ScrComputerPlayerSystem}, {@link UnitSounds} and the stateless views), the game plugin system
+     * ({@link ScrGamePluginSystem}) and the SC:R hooks ({@link ScrHooks#register}). The tick phases are the steps of the {@link FrameSequence} in
+     * native order, with the trigger system's phase between the foliage and the display clock steps. A setup with a world start runs the world
+     * initialization ({@link WorldStart#INITIALIZER}) and the map objects ({@link WorldStart#POPULATOR}).
      *
      * @param definition the open definition builder
      * @return the definition builder
@@ -187,11 +188,11 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
                        .addEntityKind(SpriteImage.KIND)
                        .setPoolCapacity(SpriteImage.KIND, 0)
                        .setPoolLayout(SpriteImage.KIND, SpriteImagePoolLayout.INSTANCE)
-                       .setPoolScope(SpriteImage.KIND, PoolScope.MACHINE)
+                       .setPoolScope(SpriteImage.KIND, StateScope.MACHINE)
                        .addEntityKind(Sprite.KIND)
                        .setPoolCapacity(Sprite.KIND, 0)
                        .setPoolLayout(Sprite.KIND, SpritePoolLayout.INSTANCE)
-                       .setPoolScope(Sprite.KIND, PoolScope.MACHINE)
+                       .setPoolScope(Sprite.KIND, StateScope.MACHINE)
                        .addEntityKind(SpriteEffect.KIND)
                        .setPoolCapacity(SpriteEffect.KIND, 0)
                        .setPoolLayout(SpriteEffect.KIND, SpriteEffectPoolLayout.INSTANCE)
@@ -201,26 +202,28 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
                        .addEntityKind(SpriteEffect.SECONDARY_KIND)
                        .setPoolCapacity(SpriteEffect.SECONDARY_KIND, 0)
                        .setPoolLayout(SpriteEffect.SECONDARY_KIND, SpriteEffectPoolLayout.SECONDARY)
-                       .setPoolScope(SpriteEffect.SECONDARY_KIND, PoolScope.LOCAL)
+                       .setPoolScope(SpriteEffect.SECONDARY_KIND, StateScope.LOCAL)
                        .addEntityKind(SpriteImage.SELECTION_CIRCLE_KIND)
                        .setPoolCapacity(SpriteImage.SELECTION_CIRCLE_KIND, 0)
                        .setPoolLayout(SpriteImage.SELECTION_CIRCLE_KIND, SelectionImagePoolLayout.CIRCLES)
-                       .setPoolScope(SpriteImage.SELECTION_CIRCLE_KIND, PoolScope.LOCAL)
+                       .setPoolScope(SpriteImage.SELECTION_CIRCLE_KIND, StateScope.LOCAL)
                        .addEntityKind(SpriteImage.HEALTH_BAR_KIND)
                        .setPoolCapacity(SpriteImage.HEALTH_BAR_KIND, 0)
                        .setPoolLayout(SpriteImage.HEALTH_BAR_KIND, SelectionImagePoolLayout.HEALTH_BARS)
-                       .setPoolScope(SpriteImage.HEALTH_BAR_KIND, PoolScope.LOCAL)
+                       .setPoolScope(SpriteImage.HEALTH_BAR_KIND, StateScope.LOCAL)
                        .setUnitBounds(ScrGameUnitBounds.FACTORY)
                        .useSystem(SYSTEM_KEY, context -> new Game(context.getSetup().getOptions().get(GameSetup.OPTION)))
                        .useSystem(PlayerTable.KEY, context -> context.require(SYSTEM_KEY).playerTable)
                        .useSystem(PathSystem.KEY, context -> context.require(SYSTEM_KEY).pathSystem)
                        .useSystem(ScrTriggerContextSystem.KEY, context -> context.require(SYSTEM_KEY).triggerContextSystem)
+                       .setSystemScope(ScrTriggerContextSystem.KEY, StateScope.MACHINE)
                        .useSystem(ScrUnitRegistrySystem.KEY, context -> context.require(SYSTEM_KEY).unitRegistrySystem)
+                       .setSystemScope(ScrUnitRegistrySystem.KEY, StateScope.MACHINE)
                        .useSystem(UnitSystem.KEY, context -> context.require(SYSTEM_KEY).unitSystem)
                        .useSystem(GameContext.KEY, context -> context.require(SYSTEM_KEY).gameContext)
                        .useSystem(ScrResourceAreaSystem.KEY, context -> context.require(SYSTEM_KEY).resourceAreaSystem)
                        .useSystem(SpriteSystem.KEY, context -> context.require(SYSTEM_KEY).spriteSystem)
-                       .setSystemScope(SpriteSystem.KEY, SystemScope.MACHINE)
+                       .setSystemScope(SpriteSystem.KEY, StateScope.MACHINE)
                        .useSystem(ScrCreepSystem.KEY, context -> context.require(SYSTEM_KEY).creepSystem)
                        .useSystem(ScrSightSystem.KEY, context -> context.require(SYSTEM_KEY).sightSystem)
                        .useSystem(OrderSystem.KEY, context -> new ScrOrderSystem())
@@ -1893,6 +1896,15 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
     }
 
     /**
+     * Checks whether the replay of this live game is recorded: every simulation plugin allows it ({@link ScrSimulationPlugin#allowsReplay()}).
+     *
+     * @return {@code true} if the replay is recorded, {@code false} otherwise
+     */
+    public boolean isReplayAllowed() {
+        return this.simulationPlugins == null || this.simulationPlugins.allowsReplay();
+    }
+
+    /**
      * Closes the simulation plugins of this game ({@link ScrSimulationPlugins#close()}) when its owner is done with it; the game has no simulation
      * plugins afterwards ({@link #getSimulationPlugins()}), so a second call does nothing. A game without simulation plugins is left as it is.
      *
@@ -2750,18 +2762,23 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes the state this game system keeps itself, without the values that follow the local player: the counters, the frame
-     * ({@link GameFrame#computeStateHash}), the registered map strings, the execution scope, the foliage ({@link Foliage#computeStateHash}), the
-     * random generator with its call counts, the map's tiles as every client shares them ({@link GameMap#getSharedTileId}) and their flags without
-     * the temporary creep flag, the unit strength tables, the order pool and the selection ({@link UnitSelection#computeStateHash}). It mixes no
-     * state of the simulation plugins ({@link ScrSimulationPlugin}).
+     * ({@link GameFrame#computeStateHash}), the execution scope, the foliage ({@link Foliage#computeStateHash}), the random generator, the map's
+     * tiles as every client shares them ({@link GameMap#getSharedTileId}) and their flags without the temporary creep flag, whether the order pool
+     * is initialized, the unit strength tables and the selection ({@link UnitSelection#computeStateHash}). The orders are mixed with the engine
+     * order pool ({@link OrderPool.Order#contributeStateHash}). It mixes no state of the simulation plugins ({@link ScrSimulationPlugin}).
+     * <p>
+     * The command dispatch marker count, the call counts of the random generator and the registered map strings
+     * ({@link MapStringSection#computeRegisteredStringHash}) are machine state: the full pass mixes them, the shared pass leaves them out. The
+     * frame and the selection leave out their machine state in the shared pass as well.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         hash.mix(this.getCurrentFrame());
         hash.mix(this.turnCount);
         hash.mixBoolean(this.cheatsEnabled);
@@ -2775,13 +2792,7 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
         hash.mixBoolean(this.frame != null);
 
         if (this.frame != null) {
-            hash.mix(this.frame.computeStateHash(0));
-        }
-
-        MapStringSection mapStrings = this.interfaceLink.getMessageLines().getMapStringSection();
-
-        if (mapStrings != null && mapStrings.getRegisteredStringCount() != 0) {
-            hash.mix(mapStrings.computeRegisteredStringHash(0));
+            hash.mix(this.frame.computeStateHash(0, scope));
         }
 
         hash.mixBoolean(this.executionScope != null);
@@ -2799,14 +2810,23 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
 
         LcgRandom generator = this.getRandom();
 
-        hash.mix(this.commandDispatchMarkerCount);
         hash.mix(generator.getState());
         hash.mix(generator.getEnabled());
-        hash.mix(generator.getTotalRandomCounts());
         hash.mix(this.updateTilesCountdown);
 
-        for (int sourceIndex = 0; sourceIndex < LcgRandom.SOURCE_COUNT; sourceIndex++) {
-            hash.mix(generator.getCallCount(sourceIndex));
+        if (scope == StateScope.MACHINE) {
+            hash.mix(this.commandDispatchMarkerCount);
+            hash.mix(generator.getTotalRandomCounts());
+
+            for (int sourceIndex = 0; sourceIndex < LcgRandom.SOURCE_COUNT; sourceIndex++) {
+                hash.mix(generator.getCallCount(sourceIndex));
+            }
+
+            MapStringSection mapStrings = this.interfaceLink.getMessageLines().getMapStringSection();
+
+            if (mapStrings != null && mapStrings.getRegisteredStringCount() != 0) {
+                hash.mix(mapStrings.computeRegisteredStringHash(0));
+            }
         }
 
         this.contributeMapHash(hash);
@@ -2815,13 +2835,26 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
         hash.mix(this.buildingPowerRefresh == null ? -1 : this.buildingPowerRefresh);
 
         this.contributeUnitStrengthHash(hash);
-        this.contributeOrderPoolHash(hash);
 
         hash.mixBoolean(this.selection != null);
 
         if (this.selection != null) {
-            hash.mixLong(this.selection.computeStateHash());
+            hash.mixLong(this.selection.computeStateHash(scope));
         }
+    }
+
+    /**
+     * Checks whether this part holds state its shared pass leaves out. The game asks its content, pools and systems once, after its systems are
+     * attached ({@link org.fogofwarlabs.sc4j.engine.game.Game#hasMachineState()}). A part made of other contributors answers for them too.
+     * <p>
+     * The machine state is the command dispatch marker count, the call counts of the random generator, the registered map strings, and the machine
+     * state of the frame and the selection ({@link #contributeStateHash}).
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean hasMachineState() {
+        return true;
     }
 
     /**
@@ -2835,6 +2868,24 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
     public boolean canSnapshot() {
         return (this.simulationPlugins == null || this.simulationPlugins.canSnapshot()) &&
                (this.replaySession == null || this.replaySession.canSnapshot());
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * The simulation plugins and the replay session, when present, must be ready; the other parts this part writes only read.
+     *
+     * @return {@code true} if this part can write its state concurrently with other parts, {@code false} otherwise
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return (this.simulationPlugins == null || this.simulationPlugins.canCaptureConcurrently()) &&
+               (this.replaySession == null || this.replaySession.canCaptureConcurrently());
     }
 
     /**
@@ -3135,40 +3186,6 @@ public final class Game implements GameSystem, StateHashContributor, SnapshotCon
             for (int added = 0; added < strengths.getAddedCount(); added++) {
                 hash.mix(strengths.getStrength(ScrAddedUnitTypes.FIRST_ID + added, direction));
             }
-        }
-    }
-
-    private void contributeOrderPoolHash(@NotNull StateHash hash) {
-        OrderPool orders = this.orderPool;
-
-        if (orders == null) {
-            return;
-        }
-
-        OrderPool.Order firstFreeOrder = orders.getFirstFreeOrder();
-        OrderPool.Order lastFreeOrder = orders.getLastFreeOrder();
-
-        hash.mix(orders.getCapacity());
-        hash.mix(orders.getAllocatedCount());
-        hash.mix(firstFreeOrder == null ? -1 : firstFreeOrder.getPoolIndex());
-        hash.mix(lastFreeOrder == null ? -1 : lastFreeOrder.getPoolIndex());
-
-        for (int poolIndex = 0; poolIndex < orders.getCapacity(); poolIndex++) {
-            OrderPool.Order order = orders.getOrder(poolIndex);
-            OrderPool.Order previousOrder = order.getPrevious();
-            OrderPool.Order nextOrder = order.getNext();
-            Unit owner = order.getOwner();
-            Unit targetUnit = order.getTargetUnit();
-
-            hash.mix(previousOrder == null ? -1 : previousOrder.getPoolIndex());
-            hash.mix(nextOrder == null ? -1 : nextOrder.getPoolIndex());
-            hash.mixBoolean(order.isAllocated());
-            hash.mix(owner == null ? 0 : owner.getIndex());
-            hash.mix(order.getOrderId());
-            hash.mix(order.getUnitType());
-            hash.mix(order.getTargetX());
-            hash.mix(order.getTargetY());
-            hash.mix(targetUnit == null ? 0 : targetUnit.getIndex());
         }
     }
 

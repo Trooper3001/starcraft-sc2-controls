@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.engine.column.IntColumn;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
@@ -592,6 +593,38 @@ public final class Sprite extends Entity {
     }
 
     /**
+     * Links the images of the sprite that belong to an image pool in list order from the head to the tail, as a state snapshot holds them: the
+     * entry of each linked image but the last takes the pool index of the next linked image.
+     *
+     * @param images           the image pool whose images are linked, or {@code null} for none
+     * @param nextImageIndices the pool index of the next linked image, by pool index of the image pool
+     * @return the first linked image, or {@code null} if no image of the sprite belongs to the image pool
+     */
+    @Nullable SpriteImage linkSavedImages(@Nullable SpriteImagePool images, int @NotNull [] nextImageIndices) {
+        List<SpriteImage> spriteImages = this.images;
+        SpriteImage firstImage = null;
+        SpriteImage previousImage = null;
+
+        for (int index = 0; index < spriteImages.size(); index++) {
+            SpriteImage image = spriteImages.get(index);
+
+            if (image.getPool() != images) {
+                continue;
+            }
+
+            if (previousImage == null) {
+                firstImage = image;
+            } else {
+                nextImageIndices[previousImage.getIndex()] = image.getIndex();
+            }
+
+            previousImage = image;
+        }
+
+        return firstImage;
+    }
+
+    /**
      * Attaches a saved sprite's images, read from the image pool section or a state snapshot, in list order from the head to the tail, with the
      * primary image.
      *
@@ -653,15 +686,16 @@ public final class Sprite extends Entity {
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes the sprite type, the position, the dimensions, the elevation, the owner, the visibility, the flags field ({@link #getSharedFlags()}) and
      * the reserved WORD.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         hash.mix(this.spriteTypeId);
 
         hash.mix(this.x);
@@ -674,6 +708,24 @@ public final class Sprite extends Entity {
         hash.mix(this.visibilityFlags);
         hash.mix(this.flags);
         hash.mix(this.reservedWord);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link org.fogofwarlabs.sc4j.engine.state.StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**

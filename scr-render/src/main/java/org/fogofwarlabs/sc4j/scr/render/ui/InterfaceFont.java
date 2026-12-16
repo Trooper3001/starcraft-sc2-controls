@@ -305,7 +305,7 @@ public final class InterfaceFont implements Font {
             return 0;
         }
 
-        float minimumTop = this.trueType.getMinimumTop(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+        float minimumTop = this.trueType.getMinimumTop(this.getTrueTypeSlot(text), text, this.getRenderScale());
 
         return minimumTop < TrueTypeText.NO_GLYPH_TOP ? minimumTop : 0;
     }
@@ -319,7 +319,7 @@ public final class InterfaceFont implements Font {
      */
     public int getMeasuredHeight(@NotNull String text) {
         if (this.shouldUseTrueType(text)) {
-            return (int) this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+            return (int) this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getRenderScale());
         }
 
         int bottom = 0;
@@ -363,47 +363,16 @@ public final class InterfaceFont implements Font {
      */
     public float getLineBottom(@NotNull String text) {
         if (this.shouldUseTrueType(text)) {
-            return this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+            return this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getRenderScale());
         }
 
         return this.getMeasuredHeight(text);
     }
 
     /**
-     * Returns the ink extent of a line below its top (diagnostics): bitmap {@code min(yoff)} and {@code max(yoff + h)}; TrueType the outline extent
-     * under the shared baseline.
-     *
-     * @param text the text
-     * @return {@code {top, bottom}} in interface pixels, or {@code null} when no glyph is drawn
+     * @return the render scale {@code k} of the TrueType glyphs: the mode's render scale in TrueType mode, otherwise {@code 1}
      */
-    public float @Nullable [] getInkBounds(@NotNull String text) {
-        if (this.shouldUseTrueType(text)) {
-            return this.trueType.getInkBounds(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
-        }
-
-        int top = Integer.MAX_VALUE;
-        int bottom = Integer.MIN_VALUE;
-
-        for (int index = 0; index < text.length(); index++) {
-            char character = text.charAt(index);
-            FontGlyph glyph = this.findGlyph(character);
-
-            if (character <= SPACE || glyph == null) {
-                continue;
-            }
-
-            if (glyph.getHeight() == 0) {
-                continue;
-            }
-
-            top    = Math.min(top, glyph.getOffsetY());
-            bottom = Math.max(bottom, glyph.getOffsetY() + glyph.getHeight());
-        }
-
-        return top == Integer.MAX_VALUE ? null : new float[]{top, bottom};
-    }
-
-    private int getEffectiveRenderScale() {
+    public int getRenderScale() {
         return this.trueTypeMode ? this.renderScale : 1;
     }
 
@@ -481,14 +450,28 @@ public final class InterfaceFont implements Font {
      * @return the width in font pixels
      */
     public float measure(@NotNull String text, boolean kerning) {
-        if (this.shouldUseTrueType(text)) {
-            return this.trueType.measure(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+        return this.measure(text, text.length(), kerning);
+    }
+
+    /**
+     * Measures the first characters of a line as the line draws them: the line selects the glyph path and face, and on the TrueType path the
+     * last measured glyph is kerned with the glyph after it in the line.
+     *
+     * @param line    the line
+     * @param end     the UTF-16 index after the measured characters
+     * @param kerning whether the one-pixel kerning is added (not for {@code RC_NO_TEXTKERN} controls)
+     * @return the width in font pixels
+     */
+    public float measure(@NotNull String line, int end, boolean kerning) {
+        if (this.shouldUseTrueType(line)) {
+            return this.trueType.measure(this.getTrueTypeSlot(line), line, end, this.getRenderScale());
         }
 
         int width = 0;
+        int count = Math.clamp(end, 0, line.length());
 
-        for (int index = 0; index < text.length(); index++) {
-            width += this.calculateAdvance(text.charAt(index), kerning);
+        for (int index = 0; index < count; index++) {
+            width += this.calculateAdvance(line.charAt(index), kerning);
         }
 
         return width;
@@ -596,7 +579,11 @@ public final class InterfaceFont implements Font {
             throw Exceptions.newIllegalArgumentException("An interface font draws on its interface renderer, not on {0}.", canvas);
         }
 
-        return x + this.drawStyled(renderer, text.toString(), x, y, style.getScale(), color, style.getColors(), style.isKerning(), style.isPixelSnapped());
+        return x + this.drawStyled(renderer, text.toString(),
+                                   x, y,
+                                   style.getScale(),
+                                   color, style.getColors(),
+                                   style.isKerning(), style.isPixelSnapped());
     }
 
     private float drawStyled(@NotNull InterfaceRenderer renderer,
@@ -608,7 +595,7 @@ public final class InterfaceFont implements Font {
         if (this.shouldUseTrueType(text)) {
             return this.trueType.drawColored(this.getTrueTypeSlot(text), text,
                                              x, y,
-                                             scale, this.getEffectiveRenderScale(),
+                                             scale, this.getRenderScale(),
                                              color, colors,
                                              !this.trueTypeOnly, pixelSnapped);
         }

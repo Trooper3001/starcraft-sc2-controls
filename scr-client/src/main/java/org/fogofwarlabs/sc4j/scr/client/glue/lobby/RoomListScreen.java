@@ -467,7 +467,7 @@ public final class RoomListScreen extends GlueScreen {
             return;
         }
 
-        GameListScreen.setSaveDirectory(glueContext, client);
+        GameListScreen.setSaveGameKind(glueContext, client);
 
         ChannelChat opened = glueContext.getChannelChat();
 
@@ -807,7 +807,7 @@ public final class RoomListScreen extends GlueScreen {
             client.join(game, GameProxySocket.GAME_PORT);
             this.joining = true;
             this.updateJoin();
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             LOGGER.warning("BEACON.LINK JOIN FAILED: " + exception.getMessage());
             this.showError(glueContext.getNetworkText().get(GameListScreen.JOIN_ERROR_KEY));
         }
@@ -1334,14 +1334,14 @@ public final class RoomListScreen extends GlueScreen {
     }
 
     /**
-     * Selects the chat message color for the chat input; other edit controls use the screen's color.
+     * Selects the chat input's look ({@link LobbyChatLog#INPUT_STYLE}) for the chat input; other edit controls use the screen's look.
      *
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
     @Override
-    protected int getEditColor(@NotNull ControlDefinition control) {
-        return control.getId() == CHAT_INPUT ? LobbyChatLog.MESSAGE_COLOR : super.getEditColor(control);
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return control.getId() == CHAT_INPUT ? LobbyChatLog.INPUT_STYLE : super.getEditStyle(control);
     }
 
     /**

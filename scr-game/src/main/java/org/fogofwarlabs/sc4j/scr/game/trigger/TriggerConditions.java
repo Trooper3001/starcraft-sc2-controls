@@ -515,13 +515,17 @@ public final class TriggerConditions {
             return 0;
         }
 
-        return kind == COUNTER_KILLS ? scores.getKills(player, value) : scores.getDeaths(player, value);
+        if (kind == COUNTER_KILLS) {
+            return scores.getKills(player, value);
+        }
+
+        return scores.getDeaths(player, value);
     }
 
     /**
-     * Fills the count cache from a location: when the cache does not already hold this location, it is cleared and
-     * filled from the units of the rectangle query over the location's low WORD bounds that pass the elevation filter
-     * and are neither hallucinations nor subunits; completed units also count their contents.
+     * Fills the count cache from a location: when the cache does not already hold this location, it is cleared and filled from the units of the
+     * rectangle query over the location's low WORD bounds that pass the elevation filter and are neither hallucinations nor subunits; completed units
+     * also count their contents. The leaderboard calculation and the location counts of the context also call it outside any execution.
      *
      * @param context  the trigger context
      * @param location the location index
@@ -727,7 +731,8 @@ public final class TriggerConditions {
     }
 
     /**
-     * Copies the command counts of the pass into the count cache once, until the cache mode changes.
+     * Copies the command counts of the pass into the count cache once, until the cache mode changes. The leaderboard calculation and the command
+     * counts of the context also call it outside any execution.
      *
      * @param context the trigger context
      */

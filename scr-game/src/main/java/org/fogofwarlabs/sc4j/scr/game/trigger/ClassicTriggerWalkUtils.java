@@ -87,7 +87,9 @@ final class ClassicTriggerWalkUtils {
                 long recordOffset = region == null ? -1 : (link & DWORD_MASK) - (region.getBase() & DWORD_MASK) + ClassicTriggerMirror.RECORD_OFFSET;
 
                 if (region == null || recordOffset + TriggerRecordCodec.RECORD_SIZE > region.getSize()) {
-                    ScrTriggerSystem.runRecord(context, context.requireFallbackTrigger(), player, recordIndex, null);
+                    ScrRunningTrigger fallback = context.requireFallbackTrigger();
+
+                    ScrTriggerSystem.runRecord(context, fallback, player, recordIndex, null);
                 } else {
                     if (cacheable) {
                         cache.storeRecord(recordIndex, link, region);

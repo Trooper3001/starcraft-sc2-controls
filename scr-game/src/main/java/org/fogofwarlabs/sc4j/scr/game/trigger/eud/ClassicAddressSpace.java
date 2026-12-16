@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateHashParts;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
@@ -31,6 +33,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.*;
 import java.util.function.IntConsumer;
 
@@ -42,7 +47,8 @@ import java.util.function.IntConsumer;
  * <p>
  * The state snapshot of the address space holds the state of its regions ({@link ClassicRegion#writeSnapshot}); the domain owners write the
  * state the other regions show. The state hash of the address space ({@link #computeStateHash}) holds the same state of the regions and the bytes
- * of the memory sources' regions.
+ * of the memory sources' regions, except the state of the regions that follows the machine, which the machine state hash holds
+ * ({@link #computeMachineStateHash}).
  */
 public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeathsOperations, SnapshotContributor {
     /**
@@ -70,6 +76,11 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * The mask of an unsigned DWORD widened to a QWORD.
      */
     private static final long DWORD_MASK = 0xFFFFFFFFL;
+    /**
+     * Little-endian DWORD access to the arrays that regions' reads give ({@link ClassicRegion#getPlainBytes()}).
+     */
+    private static final @NotNull VarHandle DWORD = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+
     /**
      * The damage multiplier table.
      */
@@ -167,10 +178,110 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     private static final int MESSAGE_CURSOR = 0x640B58;
 
     /**
+     * The log2 of the address span that shares one lookup slot ({@link #findEntry}).
+     */
+    private static final int HIT_PAGE_SHIFT = 16;
+    /**
+     * The number of lookup slots, a power of two.
+     */
+    private static final int HIT_SLOT_COUNT = 256;
+
+    /**
      * The multiplier that combines the provided regions into the state hash ({@link #computeProvidedStateHash}) and the region layout into its
      * digest in the state snapshot ({@link #writeSnapshot}).
      */
     private static final int HASH_MULTIPLIER = 31;
+    /**
+     * The name of a region in a state hash breakdown ({@link #contributeStateHashParts}), before its base and kind.
+     */
+    private static final @NotNull String REGION_HASH_PART = "region";
+    /**
+     * The name of a memory source's region in a state hash breakdown, before its base and kind.
+     */
+    private static final @NotNull String PROVIDED_HASH_PART = "provided";
+    /**
+     * The name of a region that follows the machine ({@link ClassicRegion#isMachineState()}) in a full state hash breakdown, before its base and
+     * kind.
+     */
+    private static final @NotNull String MACHINE_REGION_HASH_PART = "machine region";
+    /**
+     * The name of a memory source's region that follows the machine in a full state hash breakdown, before its base and kind.
+     */
+    private static final @NotNull String MACHINE_PROVIDED_HASH_PART = "machine provided";
+
+    /**
+     * One region of the address space with what its accesses read on every call, read when the region is added: its unsigned range, whether it
+     * ignores writes ({@link ClassicRegion#isWriteIgnored()}) and the array its reads give ({@link ClassicRegion#getPlainBytes()}). The entry
+     * also keeps the region's name in a state hash breakdown once a breakdown names it.
+     */
+    private static final class RegionEntry {
+        private final @NotNull ClassicRegion region;
+
+        private final long base;
+        private final long end;
+
+        private final boolean writeIgnored;
+        private final byte @Nullable [] plainBytes;
+
+        /**
+         * The name of the region in a state hash breakdown ({@link #getPartName}), or {@code null} until a breakdown names it.
+         */
+        private @Nullable String partName;
+
+        /**
+         * Creates a {@link RegionEntry} instance.
+         *
+         * @param region the region
+         */
+        RegionEntry(@NotNull ClassicRegion region) {
+            this.region = region;
+
+            this.base = region.getBase() & DWORD_MASK;
+            this.end  = this.base + region.getSize();
+
+            this.writeIgnored = region.isWriteIgnored();
+            this.plainBytes   = region.getPlainBytes();
+
+            this.partName = null;
+        }
+
+        /**
+         * Returns the name of the region in a state hash breakdown ({@link ClassicAddressSpace#contributeStateHashParts}), created the first time
+         * it is asked for.
+         *
+         * @return the name
+         */
+        @NotNull String getPartName() {
+            String name = this.partName;
+
+            if (name == null) {
+                name          = createPartName(this.region.isMachineState() ? MACHINE_REGION_HASH_PART : REGION_HASH_PART, this.region);
+                this.partName = name;
+            }
+
+            return name;
+        }
+
+        /**
+         * Tells whether the region holds an address.
+         *
+         * @param target the unsigned classic address
+         * @return {@code true} if the address lies in the region's range, {@code false} otherwise
+         */
+        boolean contains(long target) {
+            return target >= this.base && target < this.end;
+        }
+
+        /**
+         * Reads an aligned DWORD of the region: from the array the region's reads give, else through the region ({@link ClassicRegion#readDword}).
+         *
+         * @param offset the byte offset of the DWORD, with four bytes inside the region
+         * @return the DWORD
+         */
+        int readDword(int offset) {
+            return this.plainBytes != null ? (int) DWORD.get(this.plainBytes, offset) : this.region.readDword(offset);
+        }
+    }
 
     /**
      * The game-data block (region type {@code 0x0C}, {@link #GAME_DATA_SIZE} bytes). Represented offsets: the minerals, gas,
@@ -1042,13 +1153,16 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
             }
 
             // The type-7 regions wider than a DWORD serve their 1.16 records, the emulation's own copies, unless a domain region shows them.
+            // The console area tables follow the machine: the local console race fills one of them.
             for (int index = 0; index < NativeCodeConstants.SNAPSHOT_REGIONS.length; index += NativeRegionLayout.REGION_ROW_SIZE) {
                 int base = NativeCodeConstants.SNAPSHOT_REGIONS[index];
                 int size = NativeCodeConstants.SNAPSHOT_REGIONS[index + 1];
                 byte[] bytes = world.getGameContext().getCodeConstants().getSnapshot(base, size);
 
                 if (bytes != null && space.isFree(base, size)) {
-                    space.add(ClassicStorageRegion.createEmulatorStorageRegion(base, bytes));
+                    space.add(ClassicConsoleAreasUtils.isTable(base)
+                              ? ClassicStorageRegion.createMachineEmulatorStorageRegion(base, bytes)
+                              : ClassicStorageRegion.createEmulatorStorageRegion(base, bytes));
                 }
             }
         }
@@ -1144,12 +1258,29 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
         return Integer.compareUnsigned(start - base, size) < 0 || Integer.compareUnsigned(base - start, span) < 0;
     }
 
+    /**
+     * Creates the name of a region in a state hash breakdown: the prefix, the base as eight hexadecimal digits and the simple name of the
+     * region's class, or its binary name for an anonymous class.
+     *
+     * @param prefix the name before the base
+     * @param region the region
+     * @return the name
+     */
+    private static @NotNull String createPartName(@NotNull String prefix, @NotNull ClassicRegion region) {
+        String kind = region.getClass().getSimpleName();
+
+        return prefix + " " + String.format("%08X", region.getBase()) + " " + (kind.isEmpty() ? region.getClass().getName() : kind);
+    }
+
 
     private final @NotNull List<ClassicRegion> regions;
-    private @NotNull ClassicRegion @NotNull [] sorted;
     /**
-     * The unsigned bases and ends of {@link #sorted}, in the same order. A region's base and size are fixed once it is
-     * added (the overlap check of {@link #addAll} relies on it as well).
+     * The entries of the regions in address order.
+     */
+    private @NotNull RegionEntry @NotNull [] sortedEntries;
+    /**
+     * The unsigned bases and ends of {@link #sortedEntries}, in the same order, which mirror the entries for the binary search of
+     * {@link #findEntry}. A region's base and size are fixed once it is added (the overlap check of {@link #addAll} relies on it as well).
      */
     private long @NotNull [] sortedBases;
     private long @NotNull [] sortedEnds;
@@ -1180,13 +1311,10 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     private long overlayEnd;
 
     /**
-     * The index in {@link #sorted} of the last successful lookup, tried first by the next one, or {@code -1}.
+     * Per lookup slot, which the address bits above the low {@link #HIT_PAGE_SHIFT} bits select modulo {@link #HIT_SLOT_COUNT}, the entry of
+     * the region the last successful lookup of the slot found, tried first by the next lookup of the slot, or {@code null}.
      */
-    private int lastHitIndex;
-    /**
-     * The index of the successful lookup before {@link #lastHitIndex}, tried second, or {@code -1}.
-     */
-    private int previousHitIndex;
+    private final @Nullable RegionEntry @NotNull [] hitEntries;
 
     /**
      * Counts the region additions ({@link #getLayoutVersion}).
@@ -1194,11 +1322,9 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     private int layoutVersion;
 
     /**
-     * The write observers ({@link #addWriteObserver}) and the unsigned bases and ends of their ranges, in the order they were added.
+     * The write observers ({@link #addWriteObserver}).
      */
-    private @NotNull ClassicWriteObserver @NotNull [] writeObservers;
-    private long @NotNull [] observedBases;
-    private long @NotNull [] observedEnds;
+    private final @NotNull ClassicWriteObservers writeObservers;
 
     /**
      * The regions of the memory sources ({@link #provide}) in the order they were added, with the state hash digest of each and the change count
@@ -1212,10 +1338,10 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * Creates an empty {@link ClassicAddressSpace} instance.
      */
     public ClassicAddressSpace() {
-        this.regions     = new ArrayList<>();
-        this.sorted      = new ClassicRegion[0];
-        this.sortedBases = new long[0];
-        this.sortedEnds  = new long[0];
+        this.regions       = new ArrayList<>();
+        this.sortedEntries = new RegionEntry[0];
+        this.sortedBases   = new long[0];
+        this.sortedEnds    = new long[0];
 
         this.failureListener = null;
 
@@ -1230,14 +1356,11 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
         this.overlayBase = 0L;
         this.overlayEnd  = 0L;
 
-        this.lastHitIndex     = -1;
-        this.previousHitIndex = -1;
+        this.hitEntries = new RegionEntry[HIT_SLOT_COUNT];
 
         this.layoutVersion = 0;
 
-        this.writeObservers = new ClassicWriteObserver[0];
-        this.observedBases  = new long[0];
-        this.observedEnds   = new long[0];
+        this.writeObservers = new ClassicWriteObservers();
 
         this.provided             = new ClassicRegion[0];
         this.providedDigests      = new int[0];
@@ -1333,12 +1456,12 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
             throw Exceptions.newIllegalArgumentException("Classic region 0x{0} was not added.", String.format("%08X", region.getBase()));
         }
 
-        ClassicRegion[] sortedAll = new ClassicRegion[this.sorted.length - 1];
+        ClassicRegion[] sortedAll = new ClassicRegion[this.sortedEntries.length - 1];
         int count = 0;
 
-        for (ClassicRegion entry : this.sorted) {
-            if (entry != region) {
-                sortedAll[count++] = entry;
+        for (RegionEntry entry : this.sortedEntries) {
+            if (entry.region != region) {
+                sortedAll[count++] = entry.region;
             }
         }
 
@@ -1346,17 +1469,20 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     }
 
     private void setSorted(@NotNull ClassicRegion @NotNull [] sortedAll) {
-        this.sorted      = sortedAll;
-        this.sortedBases = new long[sortedAll.length];
-        this.sortedEnds  = new long[sortedAll.length];
+        this.sortedEntries = new RegionEntry[sortedAll.length];
+        this.sortedBases   = new long[sortedAll.length];
+        this.sortedEnds    = new long[sortedAll.length];
 
         for (int index = 0; index < sortedAll.length; index++) {
-            this.sortedBases[index] = sortedAll[index].getBase() & DWORD_MASK;
-            this.sortedEnds[index]  = this.sortedBases[index] + sortedAll[index].getSize();
+            RegionEntry entry = new RegionEntry(sortedAll[index]);
+
+            this.sortedEntries[index] = entry;
+            this.sortedBases[index]   = entry.base;
+            this.sortedEnds[index]    = entry.end;
         }
 
-        this.lastHitIndex     = -1;
-        this.previousHitIndex = -1;
+        Arrays.fill(this.hitEntries, null);
+
         this.layoutVersion++;
     }
 
@@ -1373,15 +1499,7 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
             throw Exceptions.newIllegalArgumentException("The observed range size must be positive: {0}", size);
         }
 
-        int count = this.writeObservers.length;
-
-        this.writeObservers = Arrays.copyOf(this.writeObservers, count + 1);
-        this.observedBases  = Arrays.copyOf(this.observedBases, count + 1);
-        this.observedEnds   = Arrays.copyOf(this.observedEnds, count + 1);
-
-        this.writeObservers[count] = observer;
-        this.observedBases[count]  = base & DWORD_MASK;
-        this.observedEnds[count]   = (base & DWORD_MASK) + size;
+        this.writeObservers.add(base, size, observer);
     }
 
     /**
@@ -1402,22 +1520,22 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
         List<ClassicRegion> replaced = new ArrayList<>();
         long next = base;
 
-        for (int index = 0; index < this.sorted.length; index++) {
-            if (this.sortedEnds[index] <= base || this.sortedBases[index] >= end) {
+        for (RegionEntry entry : this.sortedEntries) {
+            if (entry.end <= base || entry.base >= end) {
                 continue;
             }
 
-            ClassicRegion existing = this.sorted[index];
+            ClassicRegion existing = entry.region;
 
-            if (!existing.isEmulatorStorage() || this.sortedBases[index] < base || this.sortedEnds[index] > end) {
+            if (!existing.isEmulatorStorage() || entry.base < base || entry.end > end) {
                 throw Exceptions.newIllegalArgumentException("Provided region 0x{0} overlaps region 0x{1}, which is not emulation storage it covers.",
                                                              String.format("%08X", region.getBase()),
                                                              String.format("%08X", existing.getBase()));
             }
 
-            requireNativeGap(region, next, this.sortedBases[index]);
+            requireNativeGap(region, next, entry.base);
             replaced.add(existing);
-            next = this.sortedEnds[index];
+            next = entry.end;
         }
 
         requireNativeGap(region, next, end);
@@ -1447,51 +1565,164 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     }
 
     /**
-     * Mixes the state of the address space into a state hash: the region count, then the base, size and own state of every region in address
-     * order ({@link ClassicRegion#computeStateHash}), which the state snapshot holds ({@link #writeSnapshot}), then the bytes of the memory
-     * sources' regions ({@link #computeProvidedStateHash}).
+     * Mixes the state of the address space into a state hash: the base, size and own state of every region that does not follow the machine
+     * ({@link ClassicRegion#isMachineState()}) in address order ({@link ClassicRegion#computeStateHash}), which the state snapshot holds
+     * ({@link #writeSnapshot}), and their count, then the bytes of the memory sources' regions that do not follow the machine
+     * ({@link #computeProvidedStateHash}).
      *
      * @param hash the hash so far
      * @return the hash with the regions mixed in
      */
     public int computeStateHash(int hash) {
-        hash = HASH_MULTIPLIER * hash + this.sorted.length;
+        int count = 0;
 
-        for (ClassicRegion region : this.sorted) {
+        for (RegionEntry entry : this.sortedEntries) {
+            ClassicRegion region = entry.region;
+
+            if (region.isMachineState()) {
+                continue;
+            }
+
             hash = HASH_MULTIPLIER * hash + region.getBase();
             hash = HASH_MULTIPLIER * hash + region.getSize();
             hash = region.computeStateHash(hash);
+
+            count++;
         }
+
+        hash = HASH_MULTIPLIER * hash + count;
 
         return this.computeProvidedStateHash(hash);
     }
 
     /**
-     * Mixes the bytes of the memory sources' regions ({@link #provide}) into a state hash; without provided regions it returns the hash
-     * unchanged. A region that tracks its changes ({@link ClassicRegion#getChangeCount()}) is read again only after a change.
+     * Mixes the state of the address space that follows the machine into a state hash, which {@link #computeStateHash} leaves out and the state
+     * snapshot holds ({@link #writeSnapshot}): in address order, the base, size and own state of every region that follows the machine
+     * ({@link ClassicRegion#isMachineState()}) and each region's own state that follows the machine
+     * ({@link ClassicRegion#computeMachineStateHash}), then the bytes of the memory sources' regions that follow the machine.
+     *
+     * @param hash the hash so far
+     * @return the hash with the machine state of the regions mixed in
+     */
+    public int computeMachineStateHash(int hash) {
+        for (RegionEntry entry : this.sortedEntries) {
+            ClassicRegion region = entry.region;
+
+            if (region.isMachineState()) {
+                hash = HASH_MULTIPLIER * hash + region.getBase();
+                hash = HASH_MULTIPLIER * hash + region.getSize();
+                hash = region.computeStateHash(hash);
+            }
+
+            hash = region.computeMachineStateHash(hash);
+        }
+
+        return this.computeProvidedStateHash(hash, StateScope.MACHINE);
+    }
+
+    /**
+     * Mixes the bytes of the memory sources' regions ({@link #provide}) that do not follow the machine ({@link ClassicRegion#isMachineState()})
+     * into a state hash; without such regions it returns the hash unchanged. A region that tracks its changes
+     * ({@link ClassicRegion#getChangeCount()}) is read again only after a change.
      *
      * @param hash the hash so far
      * @return the hash with the provided regions mixed in
      */
     public int computeProvidedStateHash(int hash) {
+        return this.computeProvidedStateHash(hash, StateScope.SHARED);
+    }
+
+    /**
+     * Mixes the bytes of the memory sources' regions of a scope into a state hash: the regions that follow the machine
+     * ({@link ClassicRegion#isMachineState()}) are of the machine's scope, the others of the shared one.
+     *
+     * @param hash  the hash so far
+     * @param scope the scope of the regions, {@link StateScope#SHARED} or {@link StateScope#MACHINE}
+     * @return the hash with the provided regions mixed in
+     */
+    private int computeProvidedStateHash(int hash, @NotNull StateScope scope) {
+        boolean machineState = scope == StateScope.MACHINE;
+
         for (int index = 0; index < this.provided.length; index++) {
             ClassicRegion region = this.provided[index];
-            long changeCount = region.getChangeCount();
 
-            if (changeCount < 0 || changeCount != this.providedChangeCounts[index]) {
-                byte[] bytes = new byte[region.getSize()];
-
-                region.read(0, bytes, 0, bytes.length);
-
-                this.providedDigests[index]      = Arrays.hashCode(bytes);
-                this.providedChangeCounts[index] = changeCount;
+            if (region.isMachineState() != machineState) {
+                continue;
             }
 
             hash = HASH_MULTIPLIER * hash + region.getBase();
-            hash = HASH_MULTIPLIER * hash + this.providedDigests[index];
+            hash = HASH_MULTIPLIER * hash + this.findProvidedDigest(index);
         }
 
         return hash;
+    }
+
+    /**
+     * Finds the digest of the bytes of a memory source's region, read again only after a change of a region that tracks its changes.
+     *
+     * @param index the index of the region in the order the regions were provided
+     * @return the digest of the region's bytes
+     */
+    private int findProvidedDigest(int index) {
+        ClassicRegion region = this.provided[index];
+        long changeCount = region.getChangeCount();
+
+        if (changeCount < 0 || changeCount != this.providedChangeCounts[index]) {
+            byte[] bytes = new byte[region.getSize()];
+
+            region.read(0, bytes, 0, bytes.length);
+
+            this.providedDigests[index]      = Arrays.hashCode(bytes);
+            this.providedChangeCounts[index] = changeCount;
+        }
+
+        return this.providedDigests[index];
+    }
+
+    /**
+     * Adds the parts of the state hash of the address space to a breakdown under construction, each hashed alone, in the pass of the breakdown's
+     * scope ({@link StateHashParts#getScope()}).
+     * <p>
+     * The shared pass ({@link #computeStateHash}) adds per region that does not follow the machine ({@link ClassicRegion#isMachineState()}), in
+     * address order, its base, size and own state ({@link ClassicRegion#computeStateHash}) as {@code region <base> <kind>}, then per memory
+     * source region that does not follow the machine, in the order the regions were provided, its base and the digest of its bytes as
+     * {@code provided <base> <kind>}.
+     * <p>
+     * The full pass, which also holds the machine state hash ({@link #computeMachineStateHash}), adds every region and every memory source region
+     * the same way, each region with its own state that follows the machine ({@link ClassicRegion#computeMachineStateHash}) as well; the regions
+     * that follow the machine are named {@code machine region <base> <kind>} and {@code machine provided <base> <kind>}.
+     * <p>
+     * The base is eight hexadecimal digits and the kind is the simple name of the region's class.
+     *
+     * @param parts the parts of the breakdown
+     */
+    public void contributeStateHashParts(@NotNull StateHashParts parts) {
+        boolean machineState = parts.getScope() == StateScope.MACHINE;
+
+        for (RegionEntry entry : this.sortedEntries) {
+            ClassicRegion region = entry.region;
+
+            if (machineState || !region.isMachineState()) {
+                parts.add(entry.getPartName(), (hash, scope) -> {
+                    hash.mix(region.getBase()).mix(region.getSize()).mix(region.computeStateHash(0));
+
+                    if (scope == StateScope.MACHINE) {
+                        hash.mix(region.computeMachineStateHash(0));
+                    }
+                });
+            }
+        }
+
+        for (int index = 0; index < this.provided.length; index++) {
+            ClassicRegion region = this.provided[index];
+
+            if (machineState || !region.isMachineState()) {
+                int digest = this.findProvidedDigest(index);
+                String name = createPartName(region.isMachineState() ? MACHINE_PROVIDED_HASH_PART : PROVIDED_HASH_PART, region);
+
+                parts.add(name, (hash, scope) -> hash.mix(region.getBase()).mix(digest));
+            }
+        }
     }
 
     /**
@@ -1505,11 +1736,11 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      */
     @Override
     public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
-        writer.writeInt(this.sorted.length);
+        writer.writeInt(this.sortedEntries.length);
         writer.writeInt(this.computeLayoutDigest());
 
-        for (ClassicRegion region : this.sorted) {
-            region.writeSnapshot(writer);
+        for (RegionEntry entry : this.sortedEntries) {
+            entry.region.writeSnapshot(writer);
         }
     }
 
@@ -1524,16 +1755,16 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
         int count = reader.readInt();
         int digest = reader.readInt();
 
-        if (count != this.sorted.length || digest != this.computeLayoutDigest()) {
+        if (count != this.sortedEntries.length || digest != this.computeLayoutDigest()) {
             throw Exceptions.newIOException(
                     "The state snapshot holds an EUD address space of {0} regions whose layout differs from the {1} regions " +
                     "of the game.",
-                    count, this.sorted.length
+                    count, this.sortedEntries.length
             );
         }
 
-        for (ClassicRegion region : this.sorted) {
-            region.readSnapshot(reader);
+        for (RegionEntry entry : this.sortedEntries) {
+            entry.region.readSnapshot(reader);
         }
 
         Arrays.fill(this.providedChangeCounts, -1);
@@ -1545,48 +1776,14 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * @return the digest
      */
     private int computeLayoutDigest() {
-        int digest = this.sorted.length;
+        int digest = this.sortedEntries.length;
 
-        for (ClassicRegion region : this.sorted) {
-            digest = HASH_MULTIPLIER * digest + region.getBase();
-            digest = HASH_MULTIPLIER * digest + region.getSize();
+        for (RegionEntry entry : this.sortedEntries) {
+            digest = HASH_MULTIPLIER * digest + entry.region.getBase();
+            digest = HASH_MULTIPLIER * digest + entry.region.getSize();
         }
 
         return digest;
-    }
-
-    /**
-     * Tells whether an observer's range holds a byte of an aligned DWORD.
-     *
-     * @param address the aligned classic address
-     * @return {@code true} if a write to the DWORD calls an observer, {@code false} otherwise
-     */
-    private boolean isObserved(int address) {
-        long target = address & DWORD_MASK;
-
-        for (int index = 0; index < this.writeObservers.length; index++) {
-            if (target + Integer.BYTES > this.observedBases[index] && target < this.observedEnds[index]) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Calls the observers whose range holds an aligned DWORD write.
-     *
-     * @param address the aligned classic address
-     * @param value   the DWORD the write stores
-     */
-    private void notifyWrite(int address, int value) {
-        long target = address & DWORD_MASK;
-
-        for (int index = 0; index < this.writeObservers.length; index++) {
-            if (target + Integer.BYTES > this.observedBases[index] && target < this.observedEnds[index]) {
-                this.writeObservers[index].onWrite(address, value);
-            }
-        }
     }
 
     /**
@@ -1617,35 +1814,29 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * @return the region, or {@code null}
      */
     public @Nullable ClassicRegion findRegion(int address) {
-        int index = this.findRegionIndex(address);
+        RegionEntry entry = this.findEntry(address);
 
-        return index < 0 ? null : this.sorted[index];
+        return entry == null ? null : entry.region;
     }
 
     /**
-     * Finds the index in {@link #sorted} of the region holding an address.
+     * Finds the entry of the region holding an address: the entry its lookup slot holds when the region holds the address, else the
+     * entry a binary search of {@link #sortedBases} finds, which the slot then holds.
      *
      * @param address the classic address
-     * @return the index, or {@code -1}
+     * @return the entry, or {@code null}
      */
-    private int findRegionIndex(int address) {
+    private @Nullable RegionEntry findEntry(int address) {
         long target = address & DWORD_MASK;
+        int slot = (int) (target >>> HIT_PAGE_SHIFT) & (HIT_SLOT_COUNT - 1);
+        RegionEntry hit = this.hitEntries[slot];
+
+        if (hit != null && hit.contains(target)) {
+            return hit;
+        }
+
         long[] bases = this.sortedBases;
         long[] ends = this.sortedEnds;
-        int last = this.lastHitIndex;
-
-        if (last >= 0 && target >= bases[last] && target < ends[last]) {
-            return last;
-        }
-
-        int previous = this.previousHitIndex;
-
-        if (previous >= 0 && target >= bases[previous] && target < ends[previous]) {
-            this.previousHitIndex = last;
-            this.lastHitIndex     = previous;
-
-            return previous;
-        }
 
         int low = 0;
         int high = bases.length - 1;
@@ -1658,14 +1849,15 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
             } else if (target >= ends[middle]) {
                 low = middle + 1;
             } else {
-                this.previousHitIndex = last;
-                this.lastHitIndex     = middle;
+                RegionEntry entry = this.sortedEntries[middle];
 
-                return middle;
+                this.hitEntries[slot] = entry;
+
+                return entry;
             }
         }
 
-        return -1;
+        return null;
     }
 
     /**
@@ -1702,14 +1894,14 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
 
         while (count < length) {
             int current = address + count;
-            int regionIndex = this.findRegionIndex(current);
+            RegionEntry entry = this.findEntry(current);
 
-            if (regionIndex >= 0 && this.sorted[regionIndex].isPlainMemory()) {
+            if (entry != null && entry.region.isPlainMemory()) {
                 long start = current & DWORD_MASK;
-                int chunk = (int) Math.min(length - count, this.sortedEnds[regionIndex] - start);
+                int chunk = (int) Math.min(length - count, entry.end - start);
 
                 if (this.overlay == null || start >= this.overlayEnd || start + chunk <= this.overlayBase) {
-                    this.sorted[regionIndex].read((int) (start - this.sortedBases[regionIndex]), destination, offset + count, chunk);
+                    entry.region.read((int) (start - entry.base), destination, offset + count, chunk);
                     count += chunk;
 
                     continue;
@@ -1765,15 +1957,15 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * @throws UnsupportedOperationException if the access is not represented
      */
     private int readAligned(int address) {
-        int regionIndex = this.requireRegionIndex(address);
-        ClassicRegion region = this.sorted[regionIndex];
-        int offset = (int) ((address & DWORD_MASK) - this.sortedBases[regionIndex]);
-        int available = (int) (this.sortedEnds[regionIndex] - (address & DWORD_MASK));
+        RegionEntry entry = this.requireEntry(address);
+        int offset = (int) ((address & DWORD_MASK) - entry.base);
+        int available = (int) (entry.end - (address & DWORD_MASK));
 
         if (available >= Integer.BYTES && !this.overlapsOverlay(address)) {
-            return region.readDword(offset);
+            return entry.readDword(offset);
         }
 
+        ClassicRegion region = entry.region;
         int value = 0;
 
         for (int index = 0; index < Math.min(available, Integer.BYTES); index++) {
@@ -1823,19 +2015,19 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
      * @throws UnsupportedOperationException if the access is not represented
      */
     private void writeAligned(int address, int value) {
-        int regionIndex = this.requireRegionIndex(address);
-        ClassicRegion region = this.sorted[regionIndex];
+        RegionEntry entry = this.requireEntry(address);
+        ClassicRegion region = entry.region;
 
-        if (this.writeObservers.length != 0) {
-            this.notifyWrite(address, value);
+        if (!this.writeObservers.isEmpty()) {
+            this.writeObservers.notifyWrite(address, value);
         }
 
-        if (region.isWriteIgnored() && !this.overlapsOverlay(address)) {
+        if (entry.writeIgnored && !this.overlapsOverlay(address)) {
             return;
         }
 
-        int offset = (int) ((address & DWORD_MASK) - this.sortedBases[regionIndex]);
-        int available = (int) (this.sortedEnds[regionIndex] - (address & DWORD_MASK));
+        int offset = (int) ((address & DWORD_MASK) - entry.base);
+        int available = (int) (entry.end - (address & DWORD_MASK));
 
         if (available >= Integer.BYTES && !this.overlapsOverlay(address)) {
             region.writeDword(offset, value);
@@ -1857,7 +2049,7 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
 
             if (overlayOffset >= 0) {
                 this.overlay.writeByte(overlayOffset, value >>> (index * Byte.SIZE));
-            } else if (!region.isWriteIgnored()) {
+            } else if (!entry.writeIgnored) {
                 region.writeByte(offset + index, value >>> (index * Byte.SIZE));
             }
         }
@@ -1973,18 +2165,17 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
 
         try {
             if ((address & ClassicRegion.DWORD_OFFSET_MASK) == 0 && !this.overlapsOverlay(address)) {
-                int regionIndex = this.requireRegionIndex(address);
-                ClassicRegion region = this.sorted[regionIndex];
-                int offset = (int) ((address & DWORD_MASK) - this.sortedBases[regionIndex]);
+                RegionEntry entry = this.requireEntry(address);
+                int offset = (int) ((address & DWORD_MASK) - entry.base);
 
-                if (this.sortedEnds[regionIndex] - (address & DWORD_MASK) >= Integer.BYTES && !region.isWriteIgnored()) {
-                    if (this.writeObservers.length != 0 && this.isObserved(address)) {
-                        int stored = modifier == TriggerModifiers.SET_TO ? amount : PlayerScores.modify(region.readDword(offset), modifier, amount);
+                if (entry.end - (address & DWORD_MASK) >= Integer.BYTES && !entry.writeIgnored) {
+                    if (!this.writeObservers.isEmpty() && this.writeObservers.isObserved(address)) {
+                        int stored = modifier == TriggerModifiers.SET_TO ? amount : PlayerScores.modify(entry.readDword(offset), modifier, amount);
 
-                        this.notifyWrite(address, stored);
+                        this.writeObservers.notifyWrite(address, stored);
                     }
 
-                    region.writeModified(offset, modifier, amount);
+                    entry.region.writeModified(offset, modifier, amount);
 
                     return;
                 }
@@ -1999,18 +2190,18 @@ public final class ClassicAddressSpace implements ScrTriggerSystem.ExtendedDeath
     }
 
     /**
-     * Finds the index in {@link #sorted} of the region holding an address.
+     * Finds the entry of the region holding an address.
      *
      * @param address the classic address
-     * @return the index of the region holding the address
+     * @return the entry of the region holding the address
      * @throws ClassicAccessFailure          if no mapped region holds the address
      * @throws UnsupportedOperationException if the access is not represented
      */
-    private int requireRegionIndex(int address) {
-        int index = this.findRegionIndex(address);
+    private @NotNull RegionEntry requireEntry(int address) {
+        RegionEntry entry = this.findEntry(address);
 
-        if (index >= 0) {
-            return index;
+        if (entry != null) {
+            return entry;
         }
 
         if (NativeRegionLayout.isUnmapped(address) ||

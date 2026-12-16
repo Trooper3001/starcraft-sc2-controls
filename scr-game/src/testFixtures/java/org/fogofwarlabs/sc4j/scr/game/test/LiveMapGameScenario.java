@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.test;
 
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
@@ -70,11 +71,26 @@ public final class LiveMapGameScenario {
      * @throws IOException if the map, its source file or the installed text files cannot be read
      */
     public static @NotNull ReplayRuntime startLive(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath) throws IOException {
+        return startLive(gameData, live, mapPath, false);
+    }
+
+    /**
+     * Creates a {@link ReplayRuntime} instance and starts the supplied live session, attached to the runtime's session as the client
+     * attaches it, with the game started as a network game when {@code networkGame} is {@code true}.
+     *
+     * @param gameData    the installed game data
+     * @param live        the live session
+     * @param mapPath     the map file the game is loaded from
+     * @param networkGame whether the runtime starts the game as a network game
+     * @return the created {@link ReplayRuntime} instance after startup
+     * @throws IOException if the map, its source file or the installed text files cannot be read
+     */
+    public static @NotNull ReplayRuntime startLive(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath, boolean networkGame) throws IOException {
         ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(),
                                                              ChkFile.parseTolerant(live.getSetup().getMapData()),
                                                              gameData,
                                                              live.getLocalPlayer(),
-                                                             false,
+                                                             networkGame,
                                                              live.getTeamSlotRaces(),
                                                              RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                              RunningGameScenario.INSTRUCTION_LIMIT);
@@ -92,6 +108,47 @@ public final class LiveMapGameScenario {
         Assertions.assertNotNull(session);
 
         live.attachReplaySession(session);
+
+        return runtime;
+    }
+
+    /**
+     * Creates a {@link ReplayRuntime} instance that runs a recorded network game live as the client of one player runs it, and starts it: the
+     * runtime plays the recorded commands, with the local interface state a client supplies before session startup and its own unit finder
+     * search counter ({@link #separateSearchCounter}), so several runtimes of one process stand for several machines. The game start keeps the
+     * file the client loads the game from ({@link ReplayRuntime#setSourceFile}).
+     *
+     * @param gameData    the installed game data
+     * @param replay      the recording, which holds its map
+     * @param localPlayer the local player of the client
+     * @param sourceFile  the file the client loads the game from (the map file of a live game), or {@code null} for none
+     * @return the created {@link ReplayRuntime} instance after startup
+     * @throws IOException if a required installed resource or the installed text files cannot be read
+     */
+    public static @NotNull ReplayRuntime startRecorded(@NotNull GameData gameData, @NotNull ReplayFile replay, int localPlayer,
+                                                       @Nullable GameSourceFile sourceFile) throws IOException {
+        byte[] mapData = replay.getMapData();
+
+        Assertions.assertNotNull(mapData);
+
+        ReplayRuntime runtime = ReplayRuntime.createLiveGame(replay,
+                                                             ChkFile.parseTolerant(mapData),
+                                                             gameData,
+                                                             localPlayer,
+                                                             true,
+                                                             RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
+                                                             RunningGameScenario.INSTRUCTION_LIMIT);
+
+        prepareInterface(runtime.getGame());
+        separateSearchCounter(runtime.getGame());
+
+        if (sourceFile != null) {
+            runtime.setSourceFile(sourceFile);
+        }
+
+        runtime.start(0);
+
+        Assertions.assertNull(runtime.getFailure());
 
         return runtime;
     }

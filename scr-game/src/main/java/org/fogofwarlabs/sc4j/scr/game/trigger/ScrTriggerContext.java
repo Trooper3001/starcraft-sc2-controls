@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.collection.FrozenSlotTable;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateHashParts;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.engine.trigger.*;
@@ -16,7 +17,6 @@ import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAddressSpace;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
-import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicShadowedHostRegion;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Retains the trigger scheduling, records and map trigger state of one game.
@@ -211,6 +212,21 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * The multiplier of the state hash.
      */
     private static final int HASH_MULTIPLIER = 31;
+
+    /**
+     * The names of the parts of the state hash ({@link #contributeStateHashParts}).
+     */
+    private static final @NotNull String SCHEDULING_HASH_PART = "scheduling";
+    private static final @NotNull String LEADERBOARD_HASH_PART = "leaderboard";
+    private static final @NotNull String EVALUATION_HASH_PART = "evaluation";
+    private static final @NotNull String PLAYERS_HASH_PART = "players";
+    private static final @NotNull String RECORDS_HASH_PART_PREFIX = "records ";
+    private static final @NotNull String CONTROLS_HASH_PART = "controls";
+    private static final @NotNull String OBJECTIVES_HASH_PART = "objectives";
+    private static final @NotNull String LOCATIONS_HASH_PART = "locations";
+    private static final @NotNull String EXTENDED_DEATHS_HASH_PART = "extended deaths";
+    private static final @NotNull String MIRROR_HASH_PART = "mirror";
+    private static final @NotNull String EMPTY_TRIGGER_HASH_PART = "empty trigger";
 
     /*
      * Trigger state in the game context, which the EUD game-data block shows at the same offsets.
@@ -432,6 +448,199 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             } else {
                 context.endWait(this.player);
             }
+        }
+    }
+
+    /**
+     * A part of the state hash of the trigger context: its step of the folded hash ({@link ScrTriggerContext#computeStateHash}) and its entries
+     * of a breakdown ({@link ScrTriggerContext#contributeStateHashParts}). Both walk the same parts in the same order
+     * ({@link ScrTriggerContext#stateHashParts}).
+     */
+    private abstract static class StateHashPart {
+        /**
+         * Adds the part to a diagnostic hash.
+         *
+         * @param hash the preceding diagnostic hash
+         * @return the hash including the part
+         */
+        abstract int computeStateHash(int hash);
+
+        /**
+         * Adds the entries of the part to a breakdown under construction, each hashed alone.
+         *
+         * @param parts the parts of the breakdown
+         */
+        abstract void contributeStateHashParts(@NotNull StateHashParts parts);
+    }
+
+    /**
+     * A part of the state hash that a breakdown holds as one entry: the step of the part folded from {@code 0}.
+     */
+    private static final class SingleStateHashPart extends StateHashPart {
+        private final @NotNull String name;
+        private final @NotNull IntUnaryOperator step;
+
+        /**
+         * Creates a {@link SingleStateHashPart} instance.
+         *
+         * @param name the name of the entry in a breakdown
+         * @param step the step that adds the part to a diagnostic hash
+         */
+        private SingleStateHashPart(@NotNull String name, @NotNull IntUnaryOperator step) {
+            this.name = name;
+            this.step = step;
+        }
+
+        /**
+         * Adds the part to a diagnostic hash.
+         *
+         * @param hash the preceding diagnostic hash
+         * @return the hash including the part
+         */
+        @Override
+        int computeStateHash(int hash) {
+            return this.step.applyAsInt(hash);
+        }
+
+        /**
+         * Adds the entries of the part to a breakdown under construction, each hashed alone.
+         *
+         * @param parts the parts of the breakdown
+         */
+        @Override
+        void contributeStateHashParts(@NotNull StateHashParts parts) {
+            parts.add(this.name, (hash, scope) -> hash.mix(this.step.applyAsInt(0)));
+        }
+    }
+
+    /**
+     * The running records of the trigger players: one entry per record list, {@code records <player>}, none without record lists.
+     */
+    private final class RecordsStateHashPart extends StateHashPart {
+        /**
+         * Adds the part to a diagnostic hash.
+         *
+         * @param hash the preceding diagnostic hash
+         * @return the hash including the part
+         */
+        @Override
+        int computeStateHash(int hash) {
+            ScrTriggerContext context = ScrTriggerContext.this;
+
+            if (context.playerRecords != null) {
+                for (int player = 0; player < context.playerRecords.length; player++) {
+                    hash = context.computeRecordStateHash(hash, player);
+                }
+            }
+
+            return hash;
+        }
+
+        /**
+         * Adds the entries of the part to a breakdown under construction, each hashed alone.
+         *
+         * @param parts the parts of the breakdown
+         */
+        @Override
+        void contributeStateHashParts(@NotNull StateHashParts parts) {
+            ScrTriggerContext context = ScrTriggerContext.this;
+
+            if (context.playerRecords != null) {
+                for (int index = 0; index < context.playerRecords.length; index++) {
+                    int player = index;
+
+                    parts.add(RECORDS_HASH_PART_PREFIX + player, (hash, scope) -> hash.mix(context.computeRecordStateHash(0, player)));
+                }
+            }
+        }
+    }
+
+    /**
+     * The state of the EUD emulation that {@link ScrTriggerContext#writeEmulationSnapshot} writes before the fallback record: whether the
+     * context has the classic address space, then its trigger lists ({@link ClassicTriggerMirror#computeStateHash}) and its regions
+     * ({@link ClassicAddressSpace#computeStateHash}). A breakdown holds the trigger lists as {@code mirror} and the parts of the address space
+     * ({@link ClassicAddressSpace#contributeStateHashParts}), and nothing without the classic address space.
+     */
+    private final class EmulationStateHashPart extends StateHashPart {
+        /**
+         * Adds the part to a diagnostic hash.
+         *
+         * @param hash the preceding diagnostic hash
+         * @return the hash including the part
+         */
+        @Override
+        int computeStateHash(int hash) {
+            ScrTriggerContext context = ScrTriggerContext.this;
+            ClassicAddressSpace space = context.extendedDeathsOperations instanceof ClassicAddressSpace classic ? classic : null;
+
+            hash = HASH_MULTIPLIER * hash + (space == null ? 0 : 1);
+
+            if (space != null) {
+                hash = HASH_MULTIPLIER * hash + (context.triggerMirror == null ? 0 : 1);
+
+                if (context.triggerMirror != null) {
+                    hash = context.triggerMirror.computeStateHash(hash, context);
+                }
+
+                hash = space.computeStateHash(hash);
+            }
+
+            return hash;
+        }
+
+        /**
+         * Adds the entries of the part to a breakdown under construction, each hashed alone.
+         *
+         * @param parts the parts of the breakdown
+         */
+        @Override
+        void contributeStateHashParts(@NotNull StateHashParts parts) {
+            ScrTriggerContext context = ScrTriggerContext.this;
+
+            if (context.extendedDeathsOperations instanceof ClassicAddressSpace space) {
+                ClassicTriggerMirror mirror = context.triggerMirror;
+
+                parts.add(MIRROR_HASH_PART,
+                          (hash, scope) -> hash.mixBoolean(mirror != null).mix(mirror == null ? 0 : mirror.computeStateHash(0, context)));
+                space.contributeStateHashParts(parts);
+            }
+        }
+    }
+
+    /**
+     * The fallback record of the classic trigger walk: whether it has an execution, and its state ({@link ScrRunningTrigger#computeStateHash}).
+     * A breakdown holds it as {@code empty trigger}.
+     */
+    private final class EmptyTriggerStateHashPart extends StateHashPart {
+        /**
+         * Adds the part to a diagnostic hash.
+         *
+         * @param hash the preceding diagnostic hash
+         * @return the hash including the part
+         */
+        @Override
+        int computeStateHash(int hash) {
+            ScrRunningTrigger empty = ScrTriggerContext.this.emptyTrigger;
+
+            hash = HASH_MULTIPLIER * hash + (empty == null ? 0 : 1);
+
+            if (empty != null) {
+                hash = empty.computeStateHash(hash);
+            }
+
+            return hash;
+        }
+
+        /**
+         * Adds the entries of the part to a breakdown under construction, each hashed alone.
+         *
+         * @param parts the parts of the breakdown
+         */
+        @Override
+        void contributeStateHashParts(@NotNull StateHashParts parts) {
+            ScrRunningTrigger empty = ScrTriggerContext.this.emptyTrigger;
+
+            parts.add(EMPTY_TRIGGER_HASH_PART, (hash, scope) -> hash.mixBoolean(empty != null).mix(empty == null ? 0 : empty.computeStateHash(0)));
         }
     }
 
@@ -755,6 +964,11 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
     private final @NotNull TriggerMessages messages;
 
     /**
+     * The parts of the state hash in fold order, which {@link #computeStateHash} and {@link #contributeStateHashParts} both walk.
+     */
+    private final @NotNull StateHashPart @NotNull [] stateHashParts;
+
+    /**
      * Creates a {@link ScrTriggerContext} instance with the wait and countdown values of a new game.
      */
     public ScrTriggerContext() {
@@ -854,6 +1068,20 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
 
         this.timers   = new ScrTriggerTimers(this);
         this.messages = this::displayMessage;
+
+        this.stateHashParts = new StateHashPart[]{
+                new SingleStateHashPart(SCHEDULING_HASH_PART, this::computeSchedulingStateHash),
+                new SingleStateHashPart(LEADERBOARD_HASH_PART, this::computeLeaderboardStateHash),
+                new SingleStateHashPart(EVALUATION_HASH_PART, this::computeEvaluationStateHash),
+                new SingleStateHashPart(PLAYERS_HASH_PART, this::computePlayerStateHash),
+                new RecordsStateHashPart(),
+                new SingleStateHashPart(CONTROLS_HASH_PART, this::computeControlStateHash),
+                new SingleStateHashPart(OBJECTIVES_HASH_PART, this::computeObjectiveStateHash),
+                new SingleStateHashPart(LOCATIONS_HASH_PART, this::computeLocationStateHash),
+                new SingleStateHashPart(EXTENDED_DEATHS_HASH_PART, this::computeExtendedDeathsStateHash),
+                new EmulationStateHashPart(),
+                new EmptyTriggerStateHashPart()
+        };
     }
 
     /**
@@ -1974,7 +2202,7 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * <p>
      * The counts come from the count cache. During the walk of a trigger pass the cache holds the pass's counts, as for the walk's own
      * conditions; outside the walk the cache is reset first, so the count is the current one. Every reset copies all counts again, and the
-     * cache is part of the state hash.
+     * cache is part of the full state hash, not of the shared one.
      *
      * @param player    the player index; {@code 12} and above count {@code 0}
      * @param unitType  the unit type or unit group (its low WORD is used); above the unit groups counts {@code 0}
@@ -2180,6 +2408,13 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
         }
 
         return properties;
+    }
+
+    /**
+     * @return a copy of the initially-active bytes of players {@code 0}-{@code 7}, which a saved game keeps
+     */
+    public byte @NotNull [] getSavedInitiallyActive() {
+        return this.initiallyActive.clone();
     }
 
     /**
@@ -2772,20 +3007,25 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
         for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
             int count = buffer.getShort(SAVED_RECORD_COUNTS + player * Short.BYTES) & WORD_MASK;
 
-            this.playerRecords[player] = new ScrRunningTrigger[count];
+            this.playerRecords[player] = this.decodeSavedRecords(player, section, offset, count);
 
-            for (int index = 0; index < count; index++) {
-                this.extendedDeathsMode |= TriggerRecordCodec.scanExtendedDeaths(section, offset);
-
-                ScrRunningTrigger execution = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(section, offset), section, offset);
-
-                execution.bind(this, player);
-
-                this.playerRecords[player][index] = execution;
-
-                offset += TriggerRecordCodec.RECORD_SIZE;
-            }
+            offset += count * TriggerRecordCodec.RECORD_SIZE;
         }
+    }
+
+    /**
+     * Replaces the initially-active bytes of players {@code 0}-{@code 7} with those of a saved game ({@link #getSavedInitiallyActive}).
+     *
+     * @param initiallyActive the eight initially-active bytes
+     * @throws IllegalArgumentException if the bytes are not eight
+     */
+    public void restoreSavedInitiallyActive(byte @NotNull [] initiallyActive) {
+        if (initiallyActive.length != PlayerTable.PLAYABLE_PLAYER_SLOTS) {
+            throw Exceptions.newIllegalArgumentException("The {0} saved initially-active bytes are not {1}.",
+                                                         initiallyActive.length, PlayerTable.PLAYABLE_PLAYER_SLOTS);
+        }
+
+        System.arraycopy(initiallyActive, 0, this.initiallyActive, 0, PlayerTable.PLAYABLE_PLAYER_SLOTS);
     }
 
     /**
@@ -2795,6 +3035,59 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      */
     public void restoreSavedUnitProperties(byte @NotNull [] properties) {
         this.unitProperties = properties.clone();
+    }
+
+    /**
+     * Appends saved running records to a trigger player's running records, each complete {@link TriggerRecordCodec#RECORD_SIZE}-byte record a
+     * new execution of its own decoded definition, bound to this context and the player ({@link ScrRunningTrigger#bind}).
+     *
+     * @param player  the trigger player
+     * @param records the classic bytes of the records in evaluation order ({@link #getPlayerRecord})
+     * @throws IllegalArgumentException if the player is not {@code 0} through {@code 7}
+     * @throws IllegalStateException    if the classic players have not been bound
+     */
+    public void appendSavedPlayerRecords(int player, byte @NotNull [] records) {
+        requireTriggerPlayer(player);
+
+        if (this.players == null || this.playerRecords == null) {
+            throw Exceptions.newIllegalStateException("Classic trigger players have not been initialized.");
+        }
+
+        ScrRunningTrigger[] current = this.playerRecords[player];
+        ScrRunningTrigger[] appended = this.decodeSavedRecords(player, records, 0, records.length / TriggerRecordCodec.RECORD_SIZE);
+        ScrRunningTrigger[] combined = Arrays.copyOf(current, current.length + appended.length);
+
+        System.arraycopy(appended, 0, combined, current.length, appended.length);
+
+        this.playerRecords[player] = combined;
+    }
+
+    /**
+     * Decodes saved running records, each a new execution of its own decoded definition, bound to this context and a trigger player.
+     *
+     * @param player  the trigger player
+     * @param records the bytes holding the records
+     * @param offset  the offset of the first record
+     * @param count   the number of records
+     * @return the executions in record order
+     */
+    private @NotNull ScrRunningTrigger @NotNull [] decodeSavedRecords(int player, byte @NotNull [] records, int offset, int count) {
+        ScrRunningTrigger[] executions = new ScrRunningTrigger[count];
+
+        for (int index = 0; index < count; index++) {
+            int recordOffset = offset + index * TriggerRecordCodec.RECORD_SIZE;
+
+            this.extendedDeathsMode |= TriggerRecordCodec.scanExtendedDeaths(records, recordOffset);
+
+            ScrRunningTrigger execution = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(records, recordOffset),
+                                                                             records, recordOffset);
+
+            execution.bind(this, player);
+
+            executions[index] = execution;
+        }
+
+        return executions;
     }
 
     /**
@@ -2834,10 +3127,10 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
     /**
      * Writes the trigger state a later update reads: the waits and the countdowns, the evaluation state, the running records of every trigger
      * player ({@link ScrRunningTrigger#writeSnapshot}), the evaluation controls, the switches, the mission objectives, the unit properties, the
-     * locations ({@link TriggerLocation#writeSnapshot}), the count cache ({@link UnitAccounting.TriggerSnapshot#writeSnapshot}), the EUD state,
-     * the leaderboard and the EUD emulation ({@link #writeEmulationSnapshot}); the values that follow the local player are in the local section
-     * ({@link #writeLocalSnapshot}). The bound players and tables are the game's; the decoded record and walk caches, the condition operands and
-     * the trigger events are rebuilt or filled by each update.
+     * locations ({@link TriggerLocation#writeSnapshot}), the count cache ({@link UnitAccounting.TriggerSnapshot#writeSnapshot}), the EUD state, the
+     * leaderboard and the EUD emulation ({@link #writeEmulationSnapshot}); the values that follow the local player are in the local section
+     * ({@link #writeLocalSnapshot}). The bound players and tables are the game's; the decoded record and walk caches, the condition operands and the
+     * trigger events are rebuilt or filled by each update.
      *
      * @param writer the writer of the snapshot
      */
@@ -3064,6 +3357,8 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             this.playerRecords = createEmptyPlayerRecords();
         }
 
+        byte[] scratch = new byte[TriggerRecordCodec.RECORD_SIZE];
+
         for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
             int count = reader.readInt();
 
@@ -3084,7 +3379,7 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             }
 
             for (ScrRunningTrigger record : playerList) {
-                record.readSnapshot(reader);
+                record.readSnapshot(reader, scratch);
             }
         }
     }
@@ -3189,7 +3484,7 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
         }
 
         if (reader.readBoolean()) {
-            this.requireFallbackTrigger().readSnapshot(reader);
+            this.requireFallbackTrigger().readSnapshot(reader, new byte[TriggerRecordCodec.RECORD_SIZE]);
         } else {
             this.emptyTrigger = null;
         }
@@ -3228,27 +3523,78 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
     }
 
     /**
-     * Adds the retained scheduling, evaluation, map trigger and EUD state and the state of the EUD emulation ({@link #computeEmulationStateHash})
-     * to a diagnostic hash.
+     * Adds the retained scheduling, evaluation, map trigger and EUD state, the state of the EUD emulation and the fallback record of the classic
+     * trigger walk to a diagnostic hash, one part after the other in the order of the parts of {@link #contributeStateHashParts}.
      * <p>
      * The hash leaves out the state that follows the local player or the playback, so peers and a replay of the game hash equal games: the local
-     * player, the replay observation, the multiplayer session flag, which a network game sets and its replay playback clears, the victory
-     * countdown, the outcome display, the pending Center View and the shadows of the local player's identity in the address space
-     * ({@link ClassicShadowedHostRegion#computeStateHash}). It also leaves out the wait frame duration and the instruction limit, which the
-     * caller of an update supplies, the pass flag, which is {@code false} between updates, the pause request, which an update takes, and the
-     * countdown display, which is presentation.
+     * player, the replay observation, the multiplayer session flag, which a network game sets and its replay playback clears, the victory countdown,
+     * the outcome display, the pending Center View and the state of the address space that follows the machine ({@link #computeMachineStateHash}). It
+     * also leaves out the wait frame duration and the instruction limit, which the caller of an update supplies, the pass flag, which is
+     * {@code false} between updates, the pause request, which an update takes, and the countdown display, which is presentation.
      *
      * @param hash the preceding diagnostic hash
      * @return the hash including retained scheduling effects
      * @throws NullPointerException if the bound trigger players have no record lists
      */
     public int computeStateHash(int hash) {
+        for (StateHashPart part : this.stateHashParts) {
+            hash = part.computeStateHash(hash);
+        }
+
+        return hash;
+    }
+
+    /**
+     * Adds the state of the EUD emulation that follows the machine to a diagnostic hash: the state of the classic address space's regions that
+     * each machine fills from its own local player or game information ({@link ClassicAddressSpace#computeMachineStateHash}), which
+     * {@link #computeStateHash} leaves out. A context without the classic address space adds nothing.
+     *
+     * @param hash the preceding diagnostic hash
+     * @return the hash including the machine state of the EUD emulation
+     */
+    public int computeMachineStateHash(int hash) {
+        return this.extendedDeathsOperations instanceof ClassicAddressSpace space ? space.computeMachineStateHash(hash) : hash;
+    }
+
+    /**
+     * Adds the parts of the state {@link #computeStateHash} adds to a breakdown under construction, each hashed alone: {@code scheduling},
+     * {@code leaderboard}, {@code evaluation}, {@code players}, {@code records <player>} per record list, {@code controls}, {@code objectives},
+     * {@code locations} and {@code extended deaths}, then with the classic address space {@code mirror} and its parts
+     * ({@link ClassicAddressSpace#contributeStateHashParts}), then {@code empty trigger}. In a full breakdown the parts of the address space
+     * also hold its state that follows the machine ({@link #computeMachineStateHash}). Hashing the {@code players} part throws a
+     * {@link NullPointerException} if the bound trigger players have no record lists.
+     *
+     * @param parts the parts of the breakdown
+     */
+    public void contributeStateHashParts(@NotNull StateHashParts parts) {
+        for (StateHashPart part : this.stateHashParts) {
+            part.contributeStateHashParts(parts);
+        }
+    }
+
+    /**
+     * Adds the countdowns to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the countdowns
+     */
+    private int computeSchedulingStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + this.cycleCountdown;
         hash = HASH_MULTIPLIER * hash + this.periodicCountdown;
         hash = HASH_MULTIPLIER * hash + this.clockCountdown;
         hash = HASH_MULTIPLIER * hash + this.elapsedClockTicks;
         hash = HASH_MULTIPLIER * hash + this.countdownTimer;
-        hash = HASH_MULTIPLIER * hash + this.countdownPaused;
+
+        return HASH_MULTIPLIER * hash + this.countdownPaused;
+    }
+
+    /**
+     * Adds the leaderboard state to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the leaderboard state
+     */
+    private int computeLeaderboardStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + this.leaderboardType;
         hash = HASH_MULTIPLIER * hash + this.leaderboardLocation;
         hash = HASH_MULTIPLIER * hash + this.leaderboardUnitType;
@@ -3264,6 +3610,16 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             hash = HASH_MULTIPLIER * hash + value;
         }
 
+        return hash;
+    }
+
+    /**
+     * Adds the evaluation state to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the evaluation state
+     */
+    private int computeEvaluationStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + (this.evaluationStateInitialized ? 1 : 0);
 
         if (this.evaluationStateInitialized) {
@@ -3286,6 +3642,17 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             }
         }
 
+        return hash;
+    }
+
+    /**
+     * Adds the bound players and the record counts of their lists to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the players
+     * @throws NullPointerException if the bound trigger players have no record lists
+     */
+    private int computePlayerStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + (this.players == null ? 0 : 1);
 
         if (this.players != null) {
@@ -3302,16 +3669,37 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             }
         }
 
-        hash = HASH_MULTIPLIER * hash + (this.playerRecords == null ? 0 : 1);
+        return HASH_MULTIPLIER * hash + (this.playerRecords == null ? 0 : 1);
+    }
 
-        if (this.playerRecords != null) {
-            for (ScrRunningTrigger[] records : this.playerRecords) {
-                for (ScrRunningTrigger record : records) {
-                    hash = record.computeStateHash(hash);
-                }
-            }
+    /**
+     * Adds the running records of one trigger player to a hash.
+     *
+     * @param hash   the preceding hash
+     * @param player the trigger player
+     * @return the hash including the running records of the player
+     */
+    private int computeRecordStateHash(int hash, int player) {
+        ScrRunningTrigger[][] records = this.playerRecords;
+
+        if (records == null) {
+            return hash;
         }
 
+        for (ScrRunningTrigger record : records[player]) {
+            hash = record.computeStateHash(hash);
+        }
+
+        return hash;
+    }
+
+    /**
+     * Adds the evaluation controls, the count cache, the current record and the waits to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the evaluation controls
+     */
+    private int computeControlStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + (this.evaluationControlsInitialized ? 1 : 0);
 
         if (this.evaluationControlsInitialized) {
@@ -3348,16 +3736,22 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             hash = HASH_MULTIPLIER * hash + (this.initiallyActive[player] & BYTE_MASK);
         }
 
+        return hash;
+    }
+
+    /**
+     * Adds the switches, mission objectives, next scenario and unit properties to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the objectives
+     */
+    private int computeObjectiveStateHash(int hash) {
         for (int value : this.switches) {
             hash = HASH_MULTIPLIER * hash + value;
         }
 
-        for (int value : this.missionObjectives) {
-            hash = HASH_MULTIPLIER * hash + value;
-        }
-
-        for (int value : this.upperMissionObjectives) {
-            hash = HASH_MULTIPLIER * hash + value;
+        for (int player = 0; player < PlayerTable.PLAYER_SLOTS; player++) {
+            hash = HASH_MULTIPLIER * hash + this.getMissionObjectivesStringIndex(player);
         }
 
         hash = HASH_MULTIPLIER * hash + this.nextScenarioString;
@@ -3367,6 +3761,16 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             hash = HASH_MULTIPLIER * hash + Arrays.hashCode(this.unitProperties);
         }
 
+        return hash;
+    }
+
+    /**
+     * Adds the locations to a hash.
+     *
+     * @param hash the preceding hash
+     * @return the hash including the locations
+     */
+    private int computeLocationStateHash(int hash) {
         for (TriggerLocation location : this.locations) {
             hash = HASH_MULTIPLIER * hash + location.getLeft();
             hash = HASH_MULTIPLIER * hash + location.getTop();
@@ -3379,42 +3783,19 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
             hash = HASH_MULTIPLIER * hash + location.getElevationFlags();
         }
 
-        hash = HASH_MULTIPLIER * hash + this.extendedDeathsMode;
-        hash = HASH_MULTIPLIER * hash + (this.eudFailed ? 1 : 0);
-        hash = HASH_MULTIPLIER * hash + this.eudFailureAddress;
-
-        return this.computeEmulationStateHash(hash);
+        return hash;
     }
 
     /**
-     * Adds the state {@link #writeEmulationSnapshot} writes to a diagnostic hash: whether the context has the classic address space, then its
-     * trigger lists ({@link ClassicTriggerMirror#computeStateHash}) and its regions ({@link ClassicAddressSpace#computeStateHash}), then whether
-     * the fallback record of the classic trigger walk has an execution, and its state ({@link ScrRunningTrigger#computeStateHash}).
+     * Adds the extended Deaths mode and the EUD failure state to a hash.
      *
-     * @param hash the preceding diagnostic hash
-     * @return the hash including the EUD emulation
+     * @param hash the preceding hash
+     * @return the hash including the extended Deaths state
      */
-    private int computeEmulationStateHash(int hash) {
-        ClassicAddressSpace space = this.extendedDeathsOperations instanceof ClassicAddressSpace classic ? classic : null;
+    private int computeExtendedDeathsStateHash(int hash) {
+        hash = HASH_MULTIPLIER * hash + this.extendedDeathsMode;
+        hash = HASH_MULTIPLIER * hash + (this.eudFailed ? 1 : 0);
 
-        hash = HASH_MULTIPLIER * hash + (space == null ? 0 : 1);
-
-        if (space != null) {
-            hash = HASH_MULTIPLIER * hash + (this.triggerMirror == null ? 0 : 1);
-
-            if (this.triggerMirror != null) {
-                hash = this.triggerMirror.computeStateHash(hash, this);
-            }
-
-            hash = space.computeStateHash(hash);
-        }
-
-        hash = HASH_MULTIPLIER * hash + (this.emptyTrigger == null ? 0 : 1);
-
-        if (this.emptyTrigger != null) {
-            hash = this.emptyTrigger.computeStateHash(hash);
-        }
-
-        return hash;
+        return HASH_MULTIPLIER * hash + this.eudFailureAddress;
     }
 }

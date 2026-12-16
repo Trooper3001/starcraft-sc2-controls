@@ -1,11 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
+import org.fogofwarlabs.sc4j.base.text.TextBoundaryUtils;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceFonts;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
+import org.fogofwarlabs.sc4j.scr.render.ui.LineMeasure;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -241,36 +243,8 @@ public final class ControlPainterUtils {
     }
 
     /**
-     * Draws the input-language mark and visible edit text, then fills the selection and IME target clause. The scroll room reserves the caret glyph
-     * and language mark. A nonzero explicit color uses the web-panel text style.
-     *
-     * @param painter     the painter
-     * @param fontSlot    the control's font slot
-     * @param edit        the edit text
-     * @param mode        the scroll mode of the loaded resource set
-     * @param left        the padded text left
-     * @param top         the padded text top
-     * @param right       the control's inclusive right edge less its pad
-     * @param height      the control height
-     * @param screenRight the inclusive right edge of the screen (the mark's clip)
-     * @param focused     whether the control has the keyboard focus
-     * @param code        the color code
-     */
-    public static void drawEditText(@NotNull DialogPainter painter,
-                                    int fontSlot,
-                                    @NotNull EditText edit,
-                                    @NotNull EditText.ScrollMode mode,
-                                    float left, float top,
-                                    float right, float height,
-                                    float screenRight,
-                                    boolean focused,
-                                    int code) {
-        drawEditText(painter, fontSlot, edit, mode, left, top, right, height, screenRight, focused, code, 0);
-    }
-
-    /**
-     * Draws the input-language mark and visible edit text, then fills the selection and IME target clause. The scroll room reserves the caret glyph
-     * and language mark. A nonzero explicit color uses the web-panel text style.
+     * Draws the input-language mark and visible edit text in a look ({@link EditTextStyle}), fills the selection and IME target clause, then draws
+     * the look's caret after the text. The scroll room reserves the caret glyph and language mark.
      *
      * @param painter     the painter
      * @param fontSlot    the control's font slot
@@ -282,8 +256,7 @@ public final class ControlPainterUtils {
      * @param height      the control height
      * @param screenRight the inclusive right edge of the screen (the mark's clip)
      * @param focused     whether the control has the keyboard focus
-     * @param code        the color code
-     * @param color       the packed {@code 0xRRGGBBAA} color, or {@code 0} for the code
+     * @param style       the look of the edit text
      */
     public static void drawEditText(@NotNull DialogPainter painter,
                                     int fontSlot,
@@ -293,45 +266,35 @@ public final class ControlPainterUtils {
                                     float right, float height,
                                     float screenRight,
                                     boolean focused,
-                                    int code,
-                                    int color) {
+                                    @NotNull EditTextStyle style) {
         // The text, the mark and the composition share one line box of the font's family and so one baseline.
         int slot = InterfaceFonts.toInputLineBox(fontSlot);
         String mark = getInputLanguageMark(InputMethod.getInputLanguage());
         float markWidth = painter.measure(slot, mark);
         float markLeft = right - INPUT_LANGUAGE_MARK_GAP - markWidth;
 
-        if (color == 0) {
-            painter.drawCodeText(slot, mark, markLeft, top, screenRight - markLeft + 1, height, InterfaceText.LEFT | InterfaceText.TOP, code);
-        } else {
-            WebPanelStyleUtils.drawText(painter, slot, mark, markLeft, top, screenRight - markLeft + 1, height,
-                                        InterfaceText.LEFT | InterfaceText.TOP, color);
-        }
+        style.drawText(painter, slot, mark, markLeft, top, screenRight - markLeft + 1, height, InterfaceText.LEFT | InterfaceText.TOP);
 
         float room = right - left + 1 - painter.measure(slot, EDIT_CARET_GLYPH) - markWidth;
+        LineMeasure measure = painter.getLineMeasure(slot);
 
-        edit.updateScroll(mode, room, character -> painter.measure(slot, character));
-        edit.setTextLeft(left);
+        edit.setTextBox(left, right - left + 1);
+        edit.updateScroll(mode, room, measure);
 
-        String text = edit.getDrawnText(focused);
+        String text = style.getDrawnText(edit, focused);
 
         if (!text.isEmpty()) {
-            if (color == 0) {
-                painter.drawCodeText(slot, text, left, top, right - left + 1, height,
-                                     InterfaceText.LEFT | InterfaceText.TOP | InterfaceText.CHARACTER_WRAP, code);
-            } else {
-                WebPanelStyleUtils.drawText(painter, slot, text, left, top, right - left + 1, height,
-                                            InterfaceText.LEFT | InterfaceText.TOP | InterfaceText.CHARACTER_WRAP, color);
-            }
+            style.drawText(painter, slot, text, left, top, right - left + 1, height,
+                           InterfaceText.LEFT | InterfaceText.TOP | InterfaceText.CHARACTER_WRAP);
         }
 
-        String visible = edit.getText().substring(Math.min(edit.getScroll(), edit.getText().length()));
+        // The selection and the composition clause are filled alike, measured within the first line of the drawn text.
+        String line = edit.getDrawnLine(measure);
 
-        // The selection is filled as the composition clause is.
         if (focused) {
             fillTextRange(painter,
                           slot,
-                          visible,
+                          line,
                           edit.getSelectionStart() - edit.getScroll(),
                           edit.getSelectionEnd() - edit.getScroll(),
                           left,
@@ -340,25 +303,26 @@ public final class ControlPainterUtils {
 
         int[] clause = InputMethod.getCompositionClause();
 
-        if (clause == null) {
-            return;
+        if (clause != null) {
+            // The composition starts at the caret less the IME cursor.
+            int compositionStart = edit.getCaret() - edit.getScroll() - clause[CLAUSE_CURSOR_INDEX];
+
+            fillTextRange(painter,
+                          slot,
+                          line,
+                          compositionStart + clause[CLAUSE_START_INDEX],
+                          compositionStart + clause[CLAUSE_END_INDEX],
+                          left,
+                          top);
         }
 
-        // The composition starts at the caret less the IME cursor.
-        int compositionStart = edit.getCaret() - edit.getScroll() - clause[CLAUSE_CURSOR_INDEX];
-
-        fillTextRange(painter,
-                      slot,
-                      visible,
-                      compositionStart + clause[CLAUSE_START_INDEX],
-                      compositionStart + clause[CLAUSE_END_INDEX],
-                      left,
-                      top);
+        style.drawCaret(painter, slot, edit, line, left, top, focused);
     }
 
     /**
-     * Fills the selected characters {@code [start, end)} of a drawn line, clamped to it: from the floor of the width before them over the
-     * ceiling of their own width, one line of the font tall. The text inputs and the read-only logs mark their selection with this one fill.
+     * Fills the selected characters {@code [start, end)} of a drawn line, clamped to it: from the floor of the advance before them over the
+     * ceiling of their own advance, both measured within the line ({@link DialogPainter#measure(int, String, int)}), one line of the font tall.
+     * The text inputs and the read-only logs mark their selection with this one fill.
      *
      * @param painter the painter
      * @param slot    the line's font slot
@@ -376,10 +340,24 @@ public final class ControlPainterUtils {
             return;
         }
 
-        float x = left + (float) Math.floor(painter.measure(slot, line.substring(0, from)));
-        float width = (float) Math.ceil(painter.measure(slot, line.substring(from, to)));
+        float before = painter.measure(slot, line, from);
+        float x = left + (float) Math.floor(before);
+        float width = (float) Math.ceil(painter.measure(slot, line, to) - before);
 
         painter.fillRectangle(x, top, width, painter.getLineHeight(slot) - InterfaceText.LINE_GAP, COMPOSITION_FILL);
+    }
+
+    /**
+     * Finds the code point boundary of a drawn line nearest a horizontal position ({@link TextBoundaryUtils#findIndexAt}), with each leading part
+     * of the line measured within the line. The text inputs and the read-only logs map a pointer to an index with it.
+     *
+     * @param line    the drawn line
+     * @param x       the position from the line's left edge
+     * @param measure the advance of a line's characters before an index as the line is drawn ({@link DialogPainter#measure(int, String, int)})
+     * @return the UTF-16 index of the boundary, from {@code 0} to the line's length
+     */
+    public static int findIndexAt(@NotNull String line, float x, @NotNull LineMeasure measure) {
+        return TextBoundaryUtils.findIndexAt(line, x, part -> measure.measure(line, part.length()));
     }
 
     /**

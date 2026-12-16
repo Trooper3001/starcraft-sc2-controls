@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.configuration;
 
-import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.render.hd.HdImageSet;
 import org.fogofwarlabs.sc4j.scr.render.hd.HdRenderAssets;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -8,8 +8,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Locale;
 
 /**
- * The graphics choices of {@code /graphics} and the option {@code graphics.renderer}, the set F5 cycles in this order: classic, HD2 and HD.
- * HD is the default.
+ * The graphics choices of {@code /graphics}, {@code --renderer} and the option {@code graphics.renderer}. The option keeps the user's choice of
+ * classic or HD graphics, which F5 and the options popup toggle; HD graphics of the option show the quality the graphics device takes
+ * ({@link #selectHdQuality}), and a kept {@code hd2} reads as HD. {@code /graphics} and {@code --renderer} name an exact quality. HD is the
+ * default.
  */
 public enum GraphicsChoice {
     /**
@@ -26,20 +28,21 @@ public enum GraphicsChoice {
     HD(HdRenderAssets.Quality.HD, "the remastered graphics at full resolution");
 
     /**
-     * Returns the choice of an HD quality.
-     *
-     * @param quality the HD quality, or {@code null} for the classic graphics
-     * @return the choice that shows the quality
+     * The least video memory a graphics device reports to take the full resolution HD quality: 1500 MiB.
      */
-    public static @NotNull GraphicsChoice of(HdRenderAssets.@Nullable Quality quality) {
-        for (GraphicsChoice choice : values()) {
-            if (choice.quality == quality) {
-                return choice;
-            }
-        }
+    public static final long HD_VIDEO_MEMORY = 1500L << HdImageSet.MEBIBYTE_SHIFT;
 
-        throw Exceptions.newIllegalStateException("No graphics choice shows {0}.", quality);
+    /**
+     * Selects the HD quality of a graphics device: {@link HdRenderAssets.Quality#HD} with at least {@link #HD_VIDEO_MEMORY} of reported video
+     * memory, {@link HdRenderAssets.Quality#HD2} with less and when the device reports none.
+     *
+     * @param videoMemory the video memory the device reports in bytes, {@code 0} if it reports none
+     * @return the HD quality the device takes
+     */
+    public static HdRenderAssets.@NotNull Quality selectHdQuality(long videoMemory) {
+        return videoMemory >= HD_VIDEO_MEMORY ? HdRenderAssets.Quality.HD : HdRenderAssets.Quality.HD2;
     }
+
 
     private final HdRenderAssets.@Nullable Quality quality;
     private final @NotNull String description;
@@ -67,15 +70,6 @@ public enum GraphicsChoice {
      */
     public @NotNull String getName() {
         return this.name().toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * @return the choice F5 selects after this one: classic, HD2, HD, then classic again
-     */
-    public @NotNull GraphicsChoice getNext() {
-        GraphicsChoice[] choices = values();
-
-        return choices[(this.ordinal() + 1) % choices.length];
     }
 
     /**

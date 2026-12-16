@@ -282,6 +282,15 @@ final class ConsoleDialogPainter implements Canvas, DialogPainter {
     }
 
     /**
+     * @return the screen pixels per interface pixel of the selected layout
+     * @throws IllegalStateException if no layout is selected ({@link #begin(InterfaceTransform, InterfaceAssets)})
+     */
+    @Override
+    public float getScale() {
+        return this.requireTransform().getScale();
+    }
+
+    /**
      * Sets the rectangle the following drawing is limited to, or lifts the limit. Within a drawing begun with a clip of its own
      * ({@link #begin(org.fogofwarlabs.sc4j.engine.client.render.RenderTarget, int, int, int, int, int, int)}) the rectangle is limited to that clip, and lifting the limit returns to it.
      *
@@ -644,15 +653,17 @@ final class ConsoleDialogPainter implements Canvas, DialogPainter {
     }
 
     /**
-     * Measures the rendered text.
+     * Measures the first characters of a line as the line is drawn: the whole line selects the glyph path and face, and the last measured
+     * glyph is kerned with the glyph after it in the line. Text ranges, pointer indexes and edit scrolling measure through it.
      *
      * @param slot the font slot
-     * @param text one line
-     * @return its width in interface pixels
+     * @param line one line
+     * @param end  the UTF-16 index after the measured characters
+     * @return the advance of the characters in interface pixels
      */
     @Override
-    public float measure(int slot, @NotNull String text) {
-        return this.fonts.getFont(slot).measure(text, true);
+    public float measure(int slot, @NotNull String line, int end) {
+        return this.fonts.getFont(slot).measure(line, end, true);
     }
 
 

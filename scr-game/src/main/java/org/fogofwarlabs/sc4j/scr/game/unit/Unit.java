@@ -6,6 +6,10 @@ import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.UnitLifecycleState;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -3459,22 +3463,42 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+     * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+     * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+     * every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Mixes this part of the simulation state into the hash: the position, the owner, the type
      * ({@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#hashOf}), the lifecycle state and the release time.
      * <p>
      * After them, mixes the SC:R unit hash of {@link #computeStateHash(long)}, started from {@code 0}.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
-        super.contributeStateHash(hash);
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        super.contributeStateHash(hash, scope);
 
         hash.mixLong(this.computeStateHash(0L));
     }
 
     /**
-     * Mixes the simulation fields and links of the unit into a state hash.
+     * Mixes the simulation fields and links of the unit into a state hash. A sprite link mixes only whether it names a sprite, as the sprite pool is
+     * of the machine's scope. The unit pool columns of the machine's scope stay out ({@link StateScope#MACHINE}): the button set, the wireframe
+     * randomizer, the secondary-order position and the classic event bytes; the full state hash holds them through the unit pool.
      *
      * @param hash the preceding state hash
      * @return the hash including the unit state
@@ -3482,7 +3506,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     public long computeStateHash(long hash) {
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getPreviousPsiProviders().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextPsiProviders().get(this.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getPsiFieldSprites().get(this.getIndex()) + 1);
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getPsiFieldSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
         hash = STATE_HASH_MULTIPLIER * hash + this.getUnitId();
         hash = STATE_HASH_MULTIPLIER * hash + this.getOwnerIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPositionX();
@@ -3556,15 +3580,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getThirdLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getFourthLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrderState();
-
-        if (this.getSecondaryOrderPosition() != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrderPosition();
-        }
-
-        if (this.getClassicEventBytes() != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.getClassicEventBytes();
-        }
-
         hash = STATE_HASH_MULTIPLIER * hash + this.getMovementDestinationCountdown();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPathRecalculationCountdown();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPathCollisionFlags();
@@ -3580,7 +3595,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getCreepTimer();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCarryingFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getLastAttackingPlayer();
-        hash = STATE_HASH_MULTIPLIER * hash + this.getWireframeRandomizer();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCloakCounter();
         hash = STATE_HASH_MULTIPLIER * hash + this.getParasiteFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getBlindnessState();
@@ -3594,7 +3608,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionDirection();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellY();
-        hash = STATE_HASH_MULTIPLIER * hash + this.getCurrentButtonSet();
         hash = STATE_HASH_MULTIPLIER * hash + this.getHighlightedOrderCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getUserActionFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSpellTargetFlags();
@@ -3640,7 +3653,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
             hash = STATE_HASH_MULTIPLIER * hash + this.getAcidSporeTimer(index);
         }
 
-        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSprites().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSubunits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getOrderTargetUnits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getParentUnits().get(this.getIndex());

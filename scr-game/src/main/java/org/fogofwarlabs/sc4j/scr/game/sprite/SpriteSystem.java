@@ -2,12 +2,11 @@ package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityAllocator;
-import org.fogofwarlabs.sc4j.engine.game.PoolScope;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
-import org.fogofwarlabs.sc4j.engine.game.system.SystemScope;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
@@ -35,15 +34,15 @@ import java.io.IOException;
  * ({@link SpriteEffectPoolLayout#SECONDARY}), which the state hash and the shared part of the snapshot leave out; the local section of the
  * snapshot holds them ({@link #writeLocalSnapshot}), and a restore that leaves the local section unread rebuilds them
  * ({@link #rebuildSecondarySpriteEffects}); the setup's limits establish it when the engine pool is created. The view marks of the sprites,
- * which also follow the local player, are local columns of the engine sprite pool ({@link SpriteViewMarks}); they exist before the pool,
+ * which also follow the local player, are machine columns of the engine sprite pool ({@link SpriteViewMarks}); they exist before the pool,
  * because its sprites name them, and are bound to it when it is created ({@link #setSpriteAllocator}).
  * <p>
  * The SC:R game creates its sprite system with itself, and the engine game registers that instance under {@link #KEY}, so the engine state hash
  * mixes the sprite state through this system. The fog sprites of the local vision take sprites and images from the shared pools in local order,
- * so the image and sprite pools and this system are of the machine's scope ({@link PoolScope#MACHINE}, {@link SystemScope#MACHINE}): the full
- * state hash and the snapshot hold them, the shared state hash leaves them out. The engine game snapshots the slots and columns of the pools;
- * this system's snapshot writes the rest of the sprite state, the startup sprite effect and the snapshot sides of the pools
- * ({@link #writeSnapshot}), and reads it after the pools.
+ * so the image and sprite pools and this system are of the machine's scope ({@link StateScope#MACHINE}): the full state hash and the snapshot
+ * hold them, the shared state hash leaves them out. The engine game snapshots the slots and columns of the pools; this system's snapshot writes
+ * the rest of the sprite state, the startup sprite effect and the snapshot sides of the pools ({@link #writeSnapshot}), and reads it after the
+ * pools.
  */
 public final class SpriteSystem implements GameSystem, StateHashContributor, SnapshotContributor, LocalSnapshotContributor {
     /**
@@ -388,6 +387,23 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     }
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same
+     * values on any thread. It never runs while the game runs a tick or while the same part writes its state for another capture. A part made of
+     * other contributors answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written
+     * alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads this part's state and the sprites and images, and changes only a scratch array of the sprite pool that nothing else reads.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the startup sprite effect ({@link SpriteEffectPool#writeSpriteEffect}), then for the sprite effect, sprite and image pools whether each
@@ -488,16 +504,17 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes the slot of the startup sprite effect ({@code -1} for none), then for the sprite effect, sprite and image pools whether each is
      * created, its free list and slot state and the hashed fields of every slot. The secondary sprite effects and the selection images stay
      * out. The shared state hash leaves this system out: its sprite and image sections follow the fog sprites of the local vision.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         SpriteEffect startup = this.startupSpriteEffect;
 
         hash.mix(startup == null ? -1 : startup.getPoolIndex());

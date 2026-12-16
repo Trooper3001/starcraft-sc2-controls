@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.engine.game.TickRate;
 import org.fogofwarlabs.sc4j.engine.session.OwedTimePolicy;
 import org.fogofwarlabs.sc4j.engine.session.SimulationPacer;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
+import org.fogofwarlabs.sc4j.scr.game.replay.LivePacing;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,7 +24,10 @@ import java.util.function.LongToIntFunction;
  * ({@link ClientSession#requestSeek}).
  * <p>
  * A live game keeps the native frame schedule ({@link #runLiveFrames}): owed time is carried across passes up to the lag limit, a pass runs at
- * most {@value #MAXIMUM_LIVE_FRAMES_PER_PASS} frames, and a frame that waits for a missing turn keeps its time.
+ * most {@value GameSpeed#MAXIMUM_LIVE_FRAMES_PER_PASS} frames, and a frame that waits for a missing turn keeps its time. A game on an engine
+ * network game runs the same schedule through the network game's pacer ({@link ClientSession#runSessionFrames}).
+ * <p>
+ * Every pass needs the pacer; a pass without one fails.
  */
 public final class ReplayPlayback {
     /**
@@ -52,17 +56,9 @@ public final class ReplayPlayback {
     private static final long NO_PENDING_SEEK_TARGET = -1;
 
     /**
-     * The most live frames one pass runs: the due frame and the three owed frames that the lag limit lets a game without a speed override owe.
-     */
-    private static final int MAXIMUM_LIVE_FRAMES_PER_PASS = 4;
-    /**
      * The game loops of a paused replay one pass runs at the unlimited speed.
      */
     private static final int UNLIMITED_PAUSED_LOOPS_PER_PASS = 1;
-    /**
-     * The live frames one pass runs when the frame has no duration.
-     */
-    private static final int UNTIMED_LIVE_FRAMES_PER_PASS = 1;
 
     /**
      * @return the normal speed index, one game frame per recorded frame duration
@@ -110,12 +106,6 @@ public final class ReplayPlayback {
      */
     private @Nullable SimulationPacer pacer;
 
-    /**
-     * The owed time policy of the live frame schedule and its lag limit, or {@code null} before the first live pass.
-     */
-    private @Nullable OwedTimePolicy livePolicy;
-    private int liveLagLimit;
-
     private long seekTarget;
     private boolean seekStartPending;
 
@@ -128,9 +118,6 @@ public final class ReplayPlayback {
         this.speedIndex = Math.clamp(speedIndex, 0, SPEEDS.length - 1);
 
         this.pacer = null;
-
-        this.livePolicy   = null;
-        this.liveLagLimit = 0;
 
         this.seekTarget       = NO_PENDING_SEEK_TARGET;
         this.seekStartPending = false;
@@ -158,9 +145,16 @@ public final class ReplayPlayback {
     }
 
     /**
+     * @return {@code true} if the running game's replay player has a pacer ({@link #setPacer}), {@code false} otherwise
+     */
+    boolean hasPacer() {
+        return this.pacer != null;
+    }
+
+    /**
      * Sets the pacer of the running game's replay player ({@link ClientSession#getPacer()}), which paces its frames from the next pass on.
      *
-     * @param pacer the pacer, or {@code null} while no game started successfully
+     * @param pacer the pacer, or {@code null} while no game with a replay player started successfully
      */
     void setPacer(@Nullable SimulationPacer pacer) {
         this.pacer = pacer;
@@ -187,24 +181,20 @@ public final class ReplayPlayback {
      * Runs the game frames of replay playback due at the current speed after some client time through the pacer: its tick duration is the
      * game's frame duration times the speed's slowdown, its speed multiplier the speed's. The frame stops the pass when it cannot run (the budget
      * is spent, the game stopped), and the pacer drops the time a pass could not use down to one frame. The unlimited speed is not paced
-     * ({@link #runUnpacedFrames}). Without a pacer (the game did not start) one frame runs.
+     * ({@link #runUnpacedFrames}).
      *
      * @param elapsedMilliseconds       the client time since the previous call
      * @param frameDurationMilliseconds the game's frame duration
      * @param frame                     runs one frame: {@code true} if it ran, {@code false} if the pass stops
      * @return the frames that ran
-     * @throws IllegalStateException if the speed is unlimited
+     * @throws IllegalStateException if the speed is unlimited or there is no pacer
      */
     int runDueFrames(long elapsedMilliseconds, int frameDurationMilliseconds, @NotNull BooleanSupplier frame) {
         if (this.isUnlimited()) {
             throw Exceptions.newIllegalStateException("The unlimited speed runs its frames without pacing.");
         }
 
-        SimulationPacer current = this.pacer;
-
-        if (current == null) {
-            return frame.getAsBoolean() ? 1 : 0;
-        }
+        SimulationPacer current = this.requirePacer();
 
         this.configureSpeed(current, frameDurationMilliseconds);
 
@@ -214,20 +204,16 @@ public final class ReplayPlayback {
     /**
      * Runs the game loops of a paused replay through the update of its replay player, which paces them by the pacer: at the playback speed as
      * frames run ({@link #runDueFrames}), at the unlimited speed {@value #UNLIMITED_PAUSED_LOOPS_PER_PASS} per pass. The update gets the client
-     * time, none at the unlimited speed; without a pacer it gets none.
+     * time, none at the unlimited speed.
      *
      * @param elapsedMilliseconds       the client time since the previous call
      * @param frameDurationMilliseconds the game's frame duration
-     * @param update                    updates the paused replay player ({@link ClientSession#updatePausedReplay}) with client time in
-     *                                  milliseconds and returns the loops that ran
+     * @param update                    updates the paused replay player ({@link ClientSession#updatePausedReplay}) with client time in milliseconds and returns the loops that ran
      * @return the loops that ran
+     * @throws IllegalStateException if there is no pacer
      */
     int runPausedLoops(long elapsedMilliseconds, int frameDurationMilliseconds, @NotNull LongToIntFunction update) {
-        SimulationPacer current = this.pacer;
-
-        if (current == null) {
-            return update.applyAsInt(0);
-        }
+        SimulationPacer current = this.requirePacer();
 
         if (this.isUnlimited()) {
             this.configure(current, current.getOwedTimePolicy(), UNLIMITED_PAUSED_LOOPS_PER_PASS, true);
@@ -242,61 +228,35 @@ public final class ReplayPlayback {
     }
 
     /**
-     * Runs the frames of a live game due by its native frame schedule through the pacer: the owed time is carried across passes until the lag
-     * exceeds the lag limit, then the schedule restarts with one frame due ({@link OwedTimePolicy#withinLagLimit}). A pass runs at most
-     * {@value #MAXIMUM_LIVE_FRAMES_PER_PASS} frames, and the time of further owed frames stays for the next passes. A frame that does not run, for
-     * example for a missing turn, keeps its time. A frame without duration is due {@value #UNTIMED_LIVE_FRAMES_PER_PASS} per pass. Without a
-     * pacer one frame runs.
+     * Runs the frames of a live game due by its native frame schedule through the pacer, which takes the game's live frame schedule
+     * ({@link LivePacing#configure}): the owed time is carried across passes until the lag exceeds the lag limit of the live speed, then the
+     * schedule restarts with one frame due. A pass runs at most {@value GameSpeed#MAXIMUM_LIVE_FRAMES_PER_PASS} frames, and the time of further
+     * owed frames stays for the next passes. A frame that does not run, for example for a missing turn, keeps its time. A frame without duration
+     * is due {@value GameSpeed#UNTIMED_LIVE_FRAMES_PER_PASS} per pass.
      *
-     * @param elapsedMilliseconds       the client time since the previous pass
-     * @param frameDurationMilliseconds the game frame duration
-     * @param lagLimitMilliseconds      the lag above which the schedule restarts
-     * @param frame                     runs one frame: {@code true} if it ran, {@code false} if the pass stops
-     * @return the frames that ran, {@code 0} through {@value #MAXIMUM_LIVE_FRAMES_PER_PASS}
+     * @param elapsedMilliseconds the client time since the previous pass
+     * @param pacing              the live frame schedule of the game
+     * @param frame               runs one frame: {@code true} if it ran, {@code false} if the pass stops
+     * @return the frames that ran, {@code 0} through {@value GameSpeed#MAXIMUM_LIVE_FRAMES_PER_PASS}
+     * @throws IllegalStateException if there is no pacer
      */
-    int runLiveFrames(long elapsedMilliseconds, int frameDurationMilliseconds, int lagLimitMilliseconds, @NotNull BooleanSupplier frame) {
-        SimulationPacer current = this.pacer;
+    int runLiveFrames(long elapsedMilliseconds, @NotNull LivePacing pacing, @NotNull BooleanSupplier frame) {
+        SimulationPacer current = this.requirePacer();
 
-        if (current == null) {
-            return frame.getAsBoolean() ? 1 : 0;
-        }
-
-        OwedTimePolicy policy = this.livePolicy;
-
-        if (policy == null || this.liveLagLimit != lagLimitMilliseconds) {
-            policy = OwedTimePolicy.withinLagLimit(lagLimitMilliseconds);
-
-            this.livePolicy   = policy;
-            this.liveLagLimit = lagLimitMilliseconds;
-        }
-
-        current.setSpeed(SimulationPacer.NORMAL_SPEED);
-
-        if (frameDurationMilliseconds <= 0) {
-            this.configure(current, policy, UNTIMED_LIVE_FRAMES_PER_PASS, true);
-
-            return current.update(0, frame);
-        }
-
-        this.configure(current, policy, MAXIMUM_LIVE_FRAMES_PER_PASS, false);
-        this.setTickDuration(current, frameDurationMilliseconds, SLOWDOWNS[NORMAL_SPEED_INDEX]);
+        pacing.configure(current);
 
         return current.update(elapsedMilliseconds, frame);
     }
 
     /**
-     * Runs frames without host-clock pacing through the pacer (the unlimited playback speed, a live game's fast forward), until a frame cannot
-     * run. Without a pacer one frame runs.
+     * Runs frames without host-clock pacing through the pacer (the unlimited playback speed), until a frame cannot run.
      *
      * @param frame runs one frame: {@code true} if it ran, {@code false} if the pass stops
      * @return the frames that ran
+     * @throws IllegalStateException if there is no pacer
      */
     int runUnpacedFrames(@NotNull BooleanSupplier frame) {
-        SimulationPacer current = this.pacer;
-
-        if (current == null) {
-            return frame.getAsBoolean() ? 1 : 0;
-        }
+        SimulationPacer current = this.requirePacer();
 
         this.configure(current, current.getOwedTimePolicy(), Integer.MAX_VALUE, true);
         current.setSpeed(SimulationPacer.NORMAL_SPEED);
@@ -314,7 +274,22 @@ public final class ReplayPlayback {
     }
 
     /**
-     * Sets the pacing of a pass on the pacer, changing only what differs: a change between paced and unpaced runs discards the owed time.
+     * @return the pacer of the running game's replay player
+     * @throws IllegalStateException if there is no pacer
+     */
+    private @NotNull SimulationPacer requirePacer() {
+        SimulationPacer current = this.pacer;
+
+        if (current == null) {
+            throw Exceptions.newIllegalStateException("The game has no replay player whose pacer paces its frames.");
+        }
+
+        return current;
+    }
+
+    /**
+     * Sets the pacing of a pass on the pacer, changing only what differs: every frame takes the time of the tick rate, and a change between
+     * paced and unpaced runs discards the owed time.
      *
      * @param current               the pacer
      * @param policy                the owed time policy
@@ -328,6 +303,10 @@ public final class ReplayPlayback {
 
         if (current.getMaximumTicksPerUpdate() != maximumTicksPerUpdate) {
             current.setMaximumTicksPerUpdate(maximumTicksPerUpdate);
+        }
+
+        if (current.getUntimedTicks() != null) {
+            current.setUntimedTicks(null);
         }
 
         if (current.isUnpaced() != unpaced) {

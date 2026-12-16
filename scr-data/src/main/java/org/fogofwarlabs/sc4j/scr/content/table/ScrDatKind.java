@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.content.property.IntProperty;
 import org.fogofwarlabs.sc4j.engine.content.property.TypeProperty;
 import org.fogofwarlabs.sc4j.engine.content.type.*;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrSpriteType;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrSpriteTypeView;
@@ -21,6 +22,13 @@ import java.util.*;
  * Element {@code e} of a field is the value of type {@code e + getFirstType(field)}: most fields start at type {@code 0}, the infestation and
  * add-on fields of units.dat and the selection fields of sprites.dat start later. The SC:R properties of a kind are registered in the field
  * order of its DAT file, after the engine properties of the kind.
+ * <p>
+ * The requirement index fields of units.dat, orders.dat, techdata.dat and upgrades.dat are machine columns ({@link StateScope#MACHINE}): a
+ * requirement test builds the index of its table when it first reads it, also a test of the local player's buttons, so each machine builds it
+ * at its own time. The fields that only the display, the sounds, the scores or EUD read are machine columns too: labels, icons, portraits,
+ * sounds, map string indexes, the unused and Brood War fields, the build and destroy scores, the selection circle and health bar fields of
+ * sprites.dat, the color shift of images.dat and every field of sfxdata.dat. The shared state hash leaves the machine columns out; the full
+ * state hash and the snapshot hold them.
  */
 public enum ScrDatKind {
     /**
@@ -35,7 +43,10 @@ public enum ScrDatKind {
           Map.of(UnitsDat.INFESTED_TYPE, ScrUnitTypeView.FIRST_INFESTATION_TYPE,
                  UnitsDat.ADDON_HORIZONTAL_OFFSET, ScrUnitTypeView.FIRST_INFESTATION_TYPE,
                  UnitsDat.ADDON_VERTICAL_OFFSET, ScrUnitTypeView.FIRST_INFESTATION_TYPE),
-          Map.of()),
+          Map.of(),
+          Set.of(UnitsDat.SUBLABEL, UnitsDat.READY_SOUND, UnitsDat.WHAT_SOUND_START, UnitsDat.WHAT_SOUND_END, UnitsDat.ANNOYED_SOUND_START,
+                 UnitsDat.ANNOYED_SOUND_END, UnitsDat.YES_SOUND_START, UnitsDat.YES_SOUND_END, UnitsDat.PORTRAIT, UnitsDat.REQUIREMENT_INDEX,
+                 UnitsDat.BUILD_SCORE, UnitsDat.DESTROY_SCORE, UnitsDat.MAP_STRING_INDEX, UnitsDat.BROOD_WAR_FLAG)),
     /**
      * {@code weapons.dat}, the weapon types.
      */
@@ -43,14 +54,16 @@ public enum ScrDatKind {
             Set.of(WeaponsDat.FLINGY_TYPE, WeaponsDat.MINIMUM_RANGE, WeaponsDat.MAXIMUM_RANGE, WeaponsDat.DAMAGE_TYPE, WeaponsDat.DAMAGE_AMOUNT,
                    WeaponsDat.COOLDOWN, WeaponsDat.DAMAGE_FACTOR),
             Map.of(),
-            Map.of()),
+            Map.of(),
+            Set.of(WeaponsDat.LABEL, WeaponsDat.TARGET_ERROR_MESSAGE, WeaponsDat.ICON)),
     /**
      * {@code flingy.dat}, the motion profiles.
      */
     FLINGY(MotionProfile.KIND, FlingyDat.createSchema(), FlingyDat.FLINGY_COUNT,
            Set.of(FlingyDat.TOP_SPEED, FlingyDat.ACCELERATION, FlingyDat.HALT_DISTANCE, FlingyDat.TURN_RATE),
            Map.of(),
-           Map.of(FlingyDat.SPRITE, ScrContentProperties.FLINGY_SPRITE)),
+           Map.of(FlingyDat.SPRITE, ScrContentProperties.FLINGY_SPRITE),
+           Set.of(FlingyDat.UNUSED)),
     /**
      * {@code sprites.dat}, the SC:R sprite types.
      */
@@ -59,42 +72,49 @@ public enum ScrDatKind {
             Map.of(SpritesDat.HEALTH_BAR_WIDTH, ScrSpriteTypeView.FIRST_SELECTABLE_SPRITE,
                    SpritesDat.SELECTION_CIRCLE, ScrSpriteTypeView.FIRST_SELECTABLE_SPRITE,
                    SpritesDat.SELECTION_CIRCLE_OFFSET, ScrSpriteTypeView.FIRST_SELECTABLE_SPRITE),
-            Map.of(SpritesDat.IMAGE, ScrContentProperties.SPRITE_IMAGE)),
+            Map.of(SpritesDat.IMAGE, ScrContentProperties.SPRITE_IMAGE),
+            Set.of(SpritesDat.HEALTH_BAR_WIDTH, SpritesDat.UNUSED, SpritesDat.SELECTION_CIRCLE, SpritesDat.SELECTION_CIRCLE_OFFSET)),
     /**
      * {@code images.dat}, the visual types.
      */
     IMAGES(VisualType.KIND, ImagesDat.createSchema(), ImagesDat.IMAGE_COUNT,
            Set.of(ImagesDat.ISCRIPT),
            Map.of(),
-           Map.of()),
+           Map.of(),
+           Set.of(ImagesDat.COLOR_SHIFT)),
     /**
      * {@code upgrades.dat}, the upgrade types.
      */
     UPGRADES(UpgradeType.KIND, UpgradesDat.createSchema(), UpgradesDat.UPGRADE_COUNT,
              Set.of(UpgradesDat.MAXIMUM_LEVEL),
              Map.of(),
-             Map.of()),
+             Map.of(),
+             Set.of(UpgradesDat.REQUIREMENT_INDEX, UpgradesDat.ICON, UpgradesDat.LABEL, UpgradesDat.BROOD_WAR_FLAG)),
     /**
      * {@code techdata.dat}, the tech types.
      */
     TECHDATA(TechType.KIND, TechdataDat.createSchema(), TechdataDat.TECH_COUNT,
              Set.of(TechdataDat.MINERAL_COST, TechdataDat.GAS_COST, TechdataDat.RESEARCH_TIME),
              Map.of(),
-             Map.of()),
+             Map.of(),
+             Set.of(TechdataDat.RESEARCH_REQUIREMENT_INDEX, TechdataDat.USE_REQUIREMENT_INDEX, TechdataDat.ICON, TechdataDat.LABEL,
+                    TechdataDat.RESEARCHED_FLAG, TechdataDat.BROOD_WAR_FLAG)),
     /**
      * {@code orders.dat}, the order types.
      */
     ORDERS(OrderType.KIND, OrdersDat.createSchema(), OrdersDat.ORDER_COUNT,
            Set.of(),
            Map.of(),
-           Map.of()),
+           Map.of(),
+           Set.of(OrdersDat.LABEL, OrdersDat.UNUSED1, OrdersDat.UNUSED2, OrdersDat.UNUSED3, OrdersDat.UNUSED4, OrdersDat.REQUIREMENT_INDEX)),
     /**
      * {@code sfxdata.dat}, the sound types.
      */
     SOUNDS(SoundType.KIND, SfxdataDat.createSchema(), SfxdataDat.SOUND_COUNT,
            Set.of(),
            Map.of(),
-           Map.of());
+           Map.of(),
+           Set.of(SfxdataDat.FILE, SfxdataDat.PRIORITY, SfxdataDat.FLAGS, SfxdataDat.PORTRAIT_DURATION, SfxdataDat.VOLUME));
 
     /**
      * The prefix of the SC:R property names: {@code scr.<field>}, the field name in lower camel case.
@@ -143,7 +163,8 @@ public enum ScrDatKind {
     private final @NotNull Map<String, @NotNull TypeProperty<?>> properties;
 
     ScrDatKind(@NotNull ContentKind<?> contentKind, @NotNull DatSchema schema, int typeCount, @NotNull Set<String> engineFields,
-               @NotNull Map<String, Integer> firstTypes, @NotNull Map<String, @NotNull TypeProperty<?>> typedProperties) {
+               @NotNull Map<String, Integer> firstTypes, @NotNull Map<String, @NotNull TypeProperty<?>> typedProperties,
+               @NotNull Set<String> machineFields) {
         Map<String, TypeProperty<?>> properties = new LinkedHashMap<>();
         List<String> names = new ArrayList<>();
 
@@ -157,8 +178,9 @@ public enum ScrDatKind {
             }
 
             TypeProperty<?> typedProperty = typedProperties.get(fieldName);
+            StateScope scope = machineFields.contains(fieldName) ? StateScope.MACHINE : StateScope.SHARED;
 
-            properties.put(fieldName, typedProperty != null ? typedProperty : new IntProperty(createPropertyName(fieldName)));
+            properties.put(fieldName, typedProperty != null ? typedProperty : new IntProperty(createPropertyName(fieldName), 0, scope));
         }
 
         this.contentKind = contentKind;

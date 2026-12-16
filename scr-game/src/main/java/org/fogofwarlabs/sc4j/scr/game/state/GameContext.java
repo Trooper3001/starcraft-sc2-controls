@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
@@ -59,13 +60,17 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      */
     private static final int MAP_PATH_OFFSET = 0xC4C;
     /**
-     * The game context offset of the local relation table: one byte per player.
+     * The game context offset of the local relation table: one byte per player ({@link #getLocalRelation}).
      */
     private static final int LOCAL_RELATIONS_OFFSET = 0x2C7A;
     /**
      * The end of the local relation table in the game context.
      */
     private static final int LOCAL_RELATIONS_END = LOCAL_RELATIONS_OFFSET + PlayerTable.PLAYER_SLOTS;
+    /**
+     * The zeros the shared state snapshot holds in place of the local relation table; never changed.
+     */
+    private static final byte @NotNull [] NO_LOCAL_RELATIONS = new byte[PlayerTable.PLAYER_SLOTS];
     /**
      * The default fog level of visible tiles.
      */
@@ -184,7 +189,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     private byte @Nullable [] lastErrorBytes;
 
     /**
-     * The local relation table while the snapshot writes or reads the context storage without it.
+     * The local relation table while a snapshot read replaces the context storage ({@link #readSnapshot}).
      */
     private final byte @NotNull [] localRelations;
 
@@ -525,7 +530,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      * terminating zero); the EUD emulation builds its Storm archive list from it.
      *
      * @param path the path bytes, retained
-     * @param file the file bytes, retained
+     * @param file the file bytes, retained and not changed afterwards
      */
     public void setMapArchive(byte @Nullable [] path, byte @Nullable [] file) {
         this.mapArchivePath = path;
@@ -604,17 +609,22 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
-     * Mixes the context tileset an EUD write replaced, if one did, then the length of the last error string ({@code -1} while its value is
-     * unknown) and its bytes.
+     * Mixes the context tileset an EUD write replaced, if one did. The full pass then mixes the length of the last error string ({@code -1} while
+     * its value is unknown) and its bytes; the shared pass leaves it out, as only the status line reads it.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         if (this.hasContextTilesetOverride()) {
             hash.mix(this.contextTileset);
+        }
+
+        if (scope != StateScope.MACHINE) {
+            return;
         }
 
         byte[] error = this.lastErrorBytes;
@@ -629,12 +639,43 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     }
 
     /**
+     * Checks whether this part holds state its shared pass leaves out. The game asks its content, pools and systems once, after its systems are
+     * attached ({@link org.fogofwarlabs.sc4j.engine.game.Game#hasMachineState()}). A part made of other contributors answers for them too.
+     * <p>
+     * The machine state is the last error string ({@link #contributeStateHash}).
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean hasMachineState() {
+        return true;
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same
+     * values on any thread. It never runs while the game runs a tick or while the same part writes its state for another capture. A part made of
+     * other contributors answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written
+     * alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the values of the context in field order: the context tileset, the game seed, the game header section, the force snapshot, the
      * pool limits, the elapsed-time base, the lobby, the lobby colors, the pauses, the context storage with zeros in the local relation table,
-     * the committed {@code stat_txt} table, the map file, the button sets and the last error string. The local relation table and the
-     * visible fog level are written in the local section ({@link #writeLocalSnapshot}).
+     * the committed {@code stat_txt} table, the map file, the button sets and the last error string. Writing changes no state. The local
+     * relation table and the visible fog level are written in the local section ({@link #writeLocalSnapshot}). The {@code stat_txt} table and
+     * the map file do not change once set and are written as constant arrays ({@link StateSnapshotWriter#writeConstantBytes}).
      *
      * @param writer the writer of the snapshot
      */
@@ -671,17 +712,15 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
         writer.writeBytes(this.contextLobbyColors);
         writer.writeBytes(this.contextPauses);
 
-        System.arraycopy(this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations, 0, this.localRelations.length);
-        Arrays.fill(this.contextStorage, LOCAL_RELATIONS_OFFSET, LOCAL_RELATIONS_END, (byte) 0);
-
-        writer.writeBytes(this.contextStorage);
-
-        System.arraycopy(this.localRelations, 0, this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations.length);
+        writer.writeInt(this.contextStorage.length);
+        writer.writeByteRange(this.contextStorage, 0, LOCAL_RELATIONS_OFFSET);
+        writer.writeByteRange(NO_LOCAL_RELATIONS, 0, NO_LOCAL_RELATIONS.length);
+        writer.writeByteRange(this.contextStorage, LOCAL_RELATIONS_END, this.contextStorage.length - LOCAL_RELATIONS_END);
 
         writer.writeBoolean(this.contextSnapshotsTaken);
 
         if (writer.writePresence(this.statTextTable)) {
-            writer.writeBytes(this.statTextTable);
+            writer.writeConstantBytes(this.statTextTable);
         }
 
         if (writer.writePresence(this.mapArchivePath)) {
@@ -689,7 +728,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
         }
 
         if (writer.writePresence(this.mapArchiveFile)) {
-            writer.writeBytes(this.mapArchiveFile);
+            writer.writeConstantBytes(this.mapArchiveFile);
         }
 
         this.hostButtonSets.writeSnapshot(writer);
@@ -728,16 +767,17 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
 
         System.arraycopy(this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations, 0, this.localRelations.length);
 
-        reader.readBytes(this.contextStorage);
+        reader.readLength(this.contextStorage.length);
+        reader.readByteRange(this.contextStorage, 0, this.contextStorage.length);
 
         System.arraycopy(this.localRelations, 0, this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations.length);
 
         this.contextSnapshotsTaken = reader.readBoolean();
 
-        this.statTextTable = reader.readBoolean() ? reader.readByteArray() : null;
+        this.statTextTable = reader.readBoolean() ? reader.readConstantBytes() : null;
 
         this.mapArchivePath = reader.readBoolean() ? reader.readByteArray() : null;
-        this.mapArchiveFile = reader.readBoolean() ? reader.readByteArray() : null;
+        this.mapArchiveFile = reader.readBoolean() ? reader.readConstantBytes() : null;
 
         this.hostButtonSets.readSnapshot(reader);
 
@@ -753,9 +793,8 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      */
     @Override
     public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
-        System.arraycopy(this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations, 0, this.localRelations.length);
-
-        writer.writeBytes(this.localRelations);
+        writer.writeInt(PlayerTable.PLAYER_SLOTS);
+        writer.writeByteRange(this.contextStorage, LOCAL_RELATIONS_OFFSET, PlayerTable.PLAYER_SLOTS);
         writer.writeInt(this.visibleFogLevel);
     }
 
@@ -767,9 +806,8 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      */
     @Override
     public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
-        reader.readBytes(this.localRelations);
-
-        System.arraycopy(this.localRelations, 0, this.contextStorage, LOCAL_RELATIONS_OFFSET, this.localRelations.length);
+        reader.readLength(PlayerTable.PLAYER_SLOTS);
+        reader.readByteRange(this.contextStorage, LOCAL_RELATIONS_OFFSET, PlayerTable.PLAYER_SLOTS);
 
         this.visibleFogLevel = reader.readInt();
     }

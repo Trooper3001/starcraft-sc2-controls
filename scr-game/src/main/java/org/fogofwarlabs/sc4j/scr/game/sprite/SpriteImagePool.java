@@ -52,6 +52,10 @@ public final class SpriteImagePool {
      * The entity index of the first image: the native table index.
      */
     static final int INDEX_BASE = 0;
+    /**
+     * The state snapshot value of a reference to no image ({@link #writeImage}).
+     */
+    static final int NO_IMAGE = -1;
 
     /**
      * The visual columns of the image kind: one call stack entry, the return address, kept when a slot is allocated again.
@@ -65,10 +69,6 @@ public final class SpriteImagePool {
      * The visual types of the visual state: the {@code images.dat} entries in their native order, so the registry index of a type is its entry.
      */
     private static final @NotNull TypeRegistry<VisualType> VISUAL_TYPES = TypeRegistry.of(VISUAL_TYPE_REGISTRY_NAME, ScrImages.getTypes());
-    /**
-     * The state snapshot value of a reference to no image ({@link #writeImage}).
-     */
-    private static final int NO_IMAGE = -1;
 
     /**
      * The slots of a pool on its engine allocator: the allocator, the read view of its pool and its free list.
@@ -245,6 +245,16 @@ public final class SpriteImagePool {
     }
 
     /**
+     * Sets the number of allocations of a slot, for a restore; the free list and the slot's image stay as they are.
+     *
+     * @param poolIndex  the zero-based storage index
+     * @param generation the number of allocations
+     */
+    public void setGeneration(int poolIndex, int generation) {
+        this.requireSlots().allocator.setGeneration(poolIndex, generation);
+    }
+
+    /**
      * @param poolIndex the zero-based storage index
      * @return the following free index, or {@code -1} at the end
      */
@@ -388,8 +398,10 @@ public final class SpriteImagePool {
     }
 
     /**
-     * Reads the references written by {@link #writeSnapshot} into the slots, after the slots and the sprites were read. The snapshot fits the pool
-     * when its capacity is the pool's, the references name sprites the game has and the game data loads the graphics.
+     * Reads the references written by {@link #writeSnapshot} into the slots, after the slots and the sprites were read. An image that has
+     * graphics keeps the graphics it holds, which are the frames of its {@code images.dat} ID ({@link SpriteImage#readSnapshot}); an image
+     * without graphics loads them. The snapshot fits the pool when its capacity is the pool's, the references name sprites the game has and the
+     * game data loads the graphics.
      *
      * @param reader   the reader of the snapshot
      * @param sprites  the sprite pool of the game, or {@code null} if the game has none
@@ -407,7 +419,12 @@ public final class SpriteImagePool {
             boolean graphics = reader.readBoolean();
 
             image.setSprite(SpritePool.readSprite(reader, sprites));
-            image.setGraphics(graphics ? loadGraphics(gameData, image.getImageTypeId()) : null);
+
+            if (!graphics) {
+                image.setGraphics(null);
+            } else if (image.getGraphics() == null) {
+                image.setGraphics(loadGraphics(gameData, image.getImageTypeId()));
+            }
         }
     }
 

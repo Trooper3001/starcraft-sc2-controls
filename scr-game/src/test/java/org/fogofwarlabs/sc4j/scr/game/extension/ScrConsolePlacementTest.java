@@ -59,6 +59,36 @@ final class ScrConsolePlacementTest {
     }
 
     @Test
+    void a_covered_dialog_keeps_its_place_and_stays_apart_from_hiding() {
+        ScrConsolePlacement placement = new ScrConsolePlacement(WIDTH, HEIGHT);
+
+        placement.moveDialog(ScrConsolePlacement.Dialog.COMMAND_CARD, LEFT, TOP);
+        placement.coverDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+        placement.coverDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+
+        Assertions.assertTrue(placement.isDialogCovered(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertFalse(placement.isDialogHidden(ScrConsolePlacement.Dialog.COMMAND_CARD), "a covered dialog is still hit");
+        Assertions.assertEquals(LEFT, placement.getDialogLeft(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertEquals(TOP, placement.getDialogTop(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertFalse(placement.isDialogCovered(ScrConsolePlacement.Dialog.MENU));
+        Assertions.assertEquals(2, placement.getChangeCount());
+
+        placement.hideDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+        placement.restoreDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+
+        Assertions.assertTrue(placement.isDialogCovered(ScrConsolePlacement.Dialog.COMMAND_CARD), "a hide and a restore keep the cover");
+        Assertions.assertFalse(placement.isDialogMoved(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertEquals(4, placement.getChangeCount());
+
+        placement.uncoverDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+        placement.uncoverDialog(ScrConsolePlacement.Dialog.COMMAND_CARD);
+        placement.uncoverDialog(ScrConsolePlacement.Dialog.MENU);
+
+        Assertions.assertFalse(placement.isDialogCovered(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertEquals(5, placement.getChangeCount());
+    }
+
+    @Test
     void anchors_place_the_classic_screen_at_an_interface_edge() {
         Assertions.assertEquals(0, ScrConsolePlacement.Anchor.LEFT.computeClassicLeft(WIDE_INTERFACE));
         Assertions.assertEquals(106, ScrConsolePlacement.Anchor.CENTER.computeClassicLeft(WIDE_INTERFACE));
@@ -89,10 +119,25 @@ final class ScrConsolePlacementTest {
     }
 
     @Test
+    void a_hidden_control_keeps_its_moved_place() {
+        ScrConsolePlacement placement = new ScrConsolePlacement(WIDTH, HEIGHT);
+
+        placement.moveControl(ScrConsolePlacement.Dialog.MINIMAP, CONTROL, LEFT, TOP);
+        placement.hideControl(ScrConsolePlacement.Dialog.MINIMAP, CONTROL);
+
+        Assertions.assertTrue(placement.isControlHidden(ScrConsolePlacement.Dialog.MINIMAP, CONTROL));
+        Assertions.assertTrue(placement.isControlMoved(ScrConsolePlacement.Dialog.MINIMAP, CONTROL));
+        Assertions.assertEquals(LEFT, placement.getControlLeft(ScrConsolePlacement.Dialog.MINIMAP, CONTROL));
+        Assertions.assertEquals(TOP, placement.getControlTop(ScrConsolePlacement.Dialog.MINIMAP, CONTROL));
+        Assertions.assertEquals(2, placement.getChangeCount());
+    }
+
+    @Test
     void controls_move_and_hide_in_their_dialog_and_count_their_changes() {
         ScrConsolePlacement placement = new ScrConsolePlacement(WIDTH, HEIGHT);
 
         Assertions.assertEquals(0, placement.getPlacedControls(ScrConsolePlacement.Dialog.COMMAND_CARD).length);
+        Assertions.assertFalse(placement.hasPlacedControls(ScrConsolePlacement.Dialog.COMMAND_CARD));
         Assertions.assertThrows(IllegalStateException.class, () -> placement.getControlLeft(ScrConsolePlacement.Dialog.COMMAND_CARD, CONTROL));
 
         placement.moveControl(ScrConsolePlacement.Dialog.COMMAND_CARD, CONTROL, LEFT, TOP);
@@ -105,6 +150,7 @@ final class ScrConsolePlacementTest {
         Assertions.assertEquals(LEFT, placement.getControlLeft(ScrConsolePlacement.Dialog.COMMAND_CARD, CONTROL));
         Assertions.assertEquals(TOP, placement.getControlTop(ScrConsolePlacement.Dialog.COMMAND_CARD, CONTROL));
         Assertions.assertArrayEquals(new int[]{CONTROL}, placement.getPlacedControls(ScrConsolePlacement.Dialog.COMMAND_CARD));
+        Assertions.assertTrue(placement.hasPlacedControls(ScrConsolePlacement.Dialog.COMMAND_CARD));
         Assertions.assertTrue(placement.isControlHidden(ScrConsolePlacement.Dialog.TEXT_BOX, OTHER_CONTROL));
         Assertions.assertFalse(placement.isControlMoved(ScrConsolePlacement.Dialog.TEXT_BOX, OTHER_CONTROL));
         Assertions.assertFalse(placement.isControlMoved(ScrConsolePlacement.Dialog.COMMAND_CARD, OTHER_CONTROL));
@@ -122,6 +168,7 @@ final class ScrConsolePlacementTest {
 
         Assertions.assertFalse(placement.isControlMoved(ScrConsolePlacement.Dialog.TEXT_BOX, OTHER_CONTROL));
         Assertions.assertEquals(0, placement.getPlacedControls(ScrConsolePlacement.Dialog.TEXT_BOX).length);
+        Assertions.assertFalse(placement.hasPlacedControls(ScrConsolePlacement.Dialog.TEXT_BOX));
         Assertions.assertArrayEquals(new int[]{CONTROL}, placement.getPlacedControls(ScrConsolePlacement.Dialog.COMMAND_CARD));
         Assertions.assertEquals(4, placement.getChangeCount());
     }

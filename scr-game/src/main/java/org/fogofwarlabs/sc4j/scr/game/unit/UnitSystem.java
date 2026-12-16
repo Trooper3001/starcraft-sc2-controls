@@ -8,10 +8,8 @@ import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
@@ -341,16 +339,17 @@ public final class UnitSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the unit finder is created, its query bounds, its sorted edges and its flying unit counts, then whether the unit pool is
      * initialized, its lists and the slot state, hashed fields ({@link Unit#computeStateHash}) and links of every slot, then whether the creation
      * inputs of the current phase are established and their state ({@link UnitCreationContext#computeStateHash}).
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         this.contributeSpatialIndexHash(hash);
         this.contributeUnitPoolHash(hash);
 
@@ -361,6 +360,23 @@ public final class UnitSystem implements GameSystem, StateHashContributor, Snaps
         if (creationContext != null) {
             hash.mix(creationContext.computeStateHash(0));
         }
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+     * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+     * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+     * every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**
@@ -518,7 +534,7 @@ public final class UnitSystem implements GameSystem, StateHashContributor, Snaps
             Sprite sprite = unit.getSpriteOrNull();
             Unit subunit = unit.getSubunit();
 
-            hash.mix(sprite == null ? -1 : sprite.getPoolIndex());
+            hash.mixBoolean(sprite != null);
             hash.mix(subunit == null ? 0 : subunit.getIndex());
 
             Unit targetUnit = unit.getOrderTargetUnit();

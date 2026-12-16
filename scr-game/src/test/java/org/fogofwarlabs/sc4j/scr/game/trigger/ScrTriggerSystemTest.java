@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.game.NetworkReplayScenario;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -221,7 +222,7 @@ final class ScrTriggerSystemTest {
     void matches_native_melee_trigger_evaluation_cases() throws Exception {
         byte[] resource;
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             resource = storage.readFile(MELEE_TRIGGERS_PATH);
         }
 
@@ -291,7 +292,7 @@ final class ScrTriggerSystemTest {
     void matches_native_all_players_record_registration_cases() throws Exception {
         byte[] resource;
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             resource = storage.readFile(MELEE_TRIGGERS_PATH);
         }
 
@@ -647,7 +648,7 @@ final class ScrTriggerSystemTest {
     @RequiresInstallation
     @Test
     void defeat_releases_player_classic_trigger_list() throws IOException {
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "eud_com.scx");
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_COMPUTER);
 
         Map<Long, Integer> words = NetworkReplayScenario.collectResourceWords(ExternalInput.INSTALLATION.getPath(), map,
                                                                               GameTestResources.REPLAY_EUD_COMPUTER_DEFEAT_DESYNC,

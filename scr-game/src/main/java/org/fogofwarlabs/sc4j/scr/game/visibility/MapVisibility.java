@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -43,7 +44,7 @@ public final class MapVisibility {
      */
     private static final int CONTROL_COUNT = 5;
     /**
-     * The cheats that reveal the map, which the shared mode byte suppresses.
+     * The cheats that reveal the map, which are cleared while the session refuses cheats ({@link GameCheats#areCheatsRefused()}).
      */
     private static final int REVEAL_CHEATS = GameCheats.BLACK_SHEEP_WALL | GameCheats.WAR_AINT_WHAT_IT_USED_TO_BE;
     /**
@@ -129,7 +130,7 @@ public final class MapVisibility {
     }
 
     /**
-     * @return the shared mode byte that suppresses cheat application when nonzero
+     * @return the shared mode byte, nonzero in a multiplayer session
      */
     public int getVisibilityOverride() {
         return this.visibilityOverride;
@@ -220,14 +221,15 @@ public final class MapVisibility {
     }
 
     /**
-     * Applies the complete visibility reset: with the shared mode byte set the reveal cheats are cleared; the display byte records the reset while
-     * its refresh bit is clear; unless a reveal cheat is active the display is refreshed and every tile is marked unseen
-     * ({@link GameMap#resetVisibility()}).
+     * Applies the complete visibility reset: while the session refuses cheats ({@link GameCheats#areCheatsRefused()}) the reveal cheats are
+     * cleared; the display byte records the reset while its refresh bit is clear; unless a reveal cheat is active the display is refreshed and
+     * every tile is marked unseen ({@link GameMap#resetVisibility()}).
      *
-     * @param map the map with the per-tile visibility DWORDs
+     * @param map    the map with the per-tile visibility DWORDs
+     * @param cheats the cheats of the game, which tell whether the session refuses cheats
      */
-    public void resetVisibility(@NotNull GameMap map) {
-        if (this.visibilityOverride != 0) {
+    public void resetVisibility(@NotNull GameMap map, @NotNull GameCheats cheats) {
+        if (cheats.areCheatsRefused()) {
             this.cheatFlags &= ~REVEAL_CHEATS;
         }
 
@@ -244,14 +246,15 @@ public final class MapVisibility {
     }
 
     /**
-     * Applies the reveal-cheat update: with the shared mode byte set the reveal cheats are cleared; {@link GameCheats#BLACK_SHEEP_WALL} clears every
-     * tile's not-visible and not-explored bits, otherwise {@link GameCheats#WAR_AINT_WHAT_IT_USED_TO_BE} clears the not-visible bits; either then
-     * refreshes the display ({@link #refreshDisplay()}).
+     * Applies the reveal-cheat update: while the session refuses cheats ({@link GameCheats#areCheatsRefused()}) the reveal cheats are cleared;
+     * {@link GameCheats#BLACK_SHEEP_WALL} clears every tile's not-visible and not-explored bits, otherwise
+     * {@link GameCheats#WAR_AINT_WHAT_IT_USED_TO_BE} clears the not-visible bits; either then refreshes the display ({@link #refreshDisplay()}).
      *
-     * @param map the map with the per-tile visibility DWORDs
+     * @param map    the map with the per-tile visibility DWORDs
+     * @param cheats the cheats of the game, which tell whether the session refuses cheats
      */
-    public void applyRevealCheat(@NotNull GameMap map) {
-        if (this.visibilityOverride != 0) {
+    public void applyRevealCheat(@NotNull GameMap map, @NotNull GameCheats cheats) {
+        if (cheats.areCheatsRefused()) {
             this.cheatFlags &= ~REVEAL_CHEATS;
         }
 
@@ -301,16 +304,20 @@ public final class MapVisibility {
     }
 
     /**
-     * Mixes the synchronized controls into a diagnostic hash: the cheat flags and the visibility flags. The visibility override, the session
-     * mode that a network game sets and its replay playback clears, stays out, and so do the graphics and display dirty bytes, which follow the
-     * local creep graphics.
+     * Mixes the synchronized controls into a diagnostic hash, as the pass of a scope holds it: the cheat flags, then in the full pass the display
+     * byte, which only this map visibility reads. The visibility override, the session mode that a network game sets and its replay playback
+     * clears, stays out, and so do the graphics and display dirty bytes, which follow the local creep graphics.
      *
-     * @param hash the preceding diagnostic hash
+     * @param hash  the preceding diagnostic hash
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      * @return the hash including the synchronized controls
      */
-    public int computeStateHash(int hash) {
+    public int computeStateHash(int hash, @NotNull StateScope scope) {
         hash = HASH_MULTIPLIER * hash + this.cheatFlags;
-        hash = HASH_MULTIPLIER * hash + this.visibilityFlags;
+
+        if (scope == StateScope.MACHINE) {
+            hash = HASH_MULTIPLIER * hash + this.visibilityFlags;
+        }
 
         return hash;
     }

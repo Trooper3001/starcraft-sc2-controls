@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ClientCamera;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.SoundPathResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -348,16 +349,14 @@ final class ClientSessionTest {
     private static final @NotNull String LAST_REPLAY_FILE_NAME = "LastReplay.rep";
 
     /**
-     * The installed EUD test map whose first view read stops the frame, the frames the stopped game may run, and the Stop command type.
+     * The frames a live game of the EUD worm growing map, whose first view read stops the frame, may run after the stop, and the Stop command type.
      */
-    private static final @NotNull String EUD_MAP = "worm.scx";
     private static final int MAXIMUM_STOP_FRAMES = 1000;
     private static final int STOP_COMMAND_TYPE = 0x1A;
 
     /**
-     * The installed civilization defense map and the frames its live game runs before its replay is viewed.
+     * The frames the live game of the civilization defense map runs before its replay is viewed.
      */
-    private static final @NotNull String CIVILIZATION_DEFENSE_MAP = "civ.scx";
     private static final int EUD_LIVE_FRAMES = 400;
     /**
      * The frame at which the replay branch of the civilization defense map reads an EUD address without a native region.
@@ -693,7 +692,7 @@ final class ClientSessionTest {
                                                        int frames) throws IOException {
         List<Long> stateDigests = new ArrayList<>();
 
-        try (ClientSession loaded = ClientSession.startSavedGame(installationDirectory, installation, file, null)) {
+        try (ClientSession loaded = ClientSession.startSavedGame(TestWorkUtils.getScope(), installationDirectory, installation, file, null)) {
             loaded.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             loaded.startReplay();
 
@@ -716,7 +715,7 @@ final class ClientSessionTest {
     void one_on_one_replay_starts_with_map_resources_two_bases_and_eight_workers() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             Assertions.assertEquals(ONE_ON_ONE_GAME_TYPE, session.getReplay().getHeader().getType());
             Assertions.assertEquals(RECORDED_VICTORY_CONDITION, session.getReplay().getHeader().getSettings().getVictoryCondition());
 
@@ -800,7 +799,7 @@ final class ClientSessionTest {
     void session_retains_partial_frame_and_pending_command_until_reset() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.selectPlacementForInspection(0);
             session.startReplay();
@@ -851,7 +850,7 @@ final class ClientSessionTest {
     void reset_should_keep_the_replay_vision_and_the_reveal_of_the_vision_dialog() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
             session.getGame().getLocalVision().acceptDialog(FIRST_PLAYER, false);
@@ -878,7 +877,7 @@ final class ClientSessionTest {
     void get_active_players_should_drop_a_computer_out_of_the_game() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1192,7 +1191,7 @@ final class ClientSessionTest {
 
         Files.copy(recording, replay);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.setInteractiveReplay(true);
             session.setScreenSize(SCREEN_WIDTH, SCREEN_HEIGHT);
@@ -1223,7 +1222,7 @@ final class ClientSessionTest {
     void replay_viewer_plays_at_its_speed_setting_after_play() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_UMS_SURVIVAL);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.setInteractiveReplay(true);
             session.setReplaySpeedSetting(GameSpeed.FASTEST);
@@ -1248,7 +1247,7 @@ final class ClientSessionTest {
     void update_paused_replay_should_run_held_loops_until_the_gate_stops_them() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, PAUSE_FRAME, false);
@@ -1292,14 +1291,14 @@ final class ClientSessionTest {
         String remasteredRun;
         byte[] remastered;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             Assertions.assertEquals(SoundPathResolver.AudioSet.REMASTERED, session.getAudioSet());
 
             remastered    = session.getSoundFiles().read(session.getGameData().getSoundTypes(), BUZZ_SOUND);
             remasteredRun = playFramesAndDescribeState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.setAudioSet(SoundPathResolver.AudioSet.CLASSIC);
 
             byte[] classic = session.getSoundFiles().read(session.getGameData().getSoundTypes(), BUZZ_SOUND);
@@ -1322,7 +1321,7 @@ final class ClientSessionTest {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1334,7 +1333,7 @@ final class ClientSessionTest {
 
         String seeking;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1367,7 +1366,7 @@ final class ClientSessionTest {
         int straightTick;
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, AFTER_PAUSE_FRAME, true);
@@ -1376,7 +1375,7 @@ final class ClientSessionTest {
             straight     = describeFinalState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, PAUSE_FRAME, true);
@@ -1413,7 +1412,7 @@ final class ClientSessionTest {
     void seek_end_is_heard_by_the_resync_listener() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, PAUSE_FRAME, true);
@@ -1447,7 +1446,7 @@ final class ClientSessionTest {
         int straightTick;
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, AFTER_PAUSE_FRAME, true);
@@ -1457,7 +1456,7 @@ final class ClientSessionTest {
         }
 
         SnapshotlessSimulationExtension.run(() -> {
-            try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+            try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
                 session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
                 session.startReplay();
                 advanceToFrame(session, PAUSE_FRAME, true);
@@ -1500,7 +1499,7 @@ final class ClientSessionTest {
         int straightTick;
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, AFTER_FAILURE_FRAME, true);
@@ -1509,7 +1508,7 @@ final class ClientSessionTest {
             straight     = describeFinalState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, FAILED_LOOP_FRAME, true);
@@ -1546,7 +1545,7 @@ final class ClientSessionTest {
     void seek_back_keeps_the_viewer_local_view() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, VIEWER_SELECTION_FRAME, true);
@@ -1594,7 +1593,7 @@ final class ClientSessionTest {
 
     @Test
     void rejected_train_raises_mineral_error() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1640,7 +1639,7 @@ final class ClientSessionTest {
 
     @Test
     void trained_unit_raises_unit_ready_notification() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1676,7 +1675,7 @@ final class ClientSessionTest {
 
     @Test
     void blocked_build_site_shows_placement_text_without_sound() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1736,11 +1735,12 @@ final class ClientSessionTest {
     @Test
     void stopped_live_game_writes_replay_up_to_stop(@TempDir @NotNull Path folder) throws IOException {
         Path gameDirectory = ExternalInput.INSTALLATION.getPath();
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, EUD_MAP);
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_WORM_GROWING);
 
         MeleeGameSetup setup = MeleeGameSetup.loadUseMapSettings(map, MELEE_PLAYER_NAME, MELEE_PLAYER_RACE, 0, FASTEST_SPEED);
 
-        try (ClientSession session = ClientSession.startMelee(gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+        try (ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup,
+                                                              ClientSessionScenario.GAME_SEED, null)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1787,12 +1787,13 @@ final class ClientSessionTest {
     @Test
     void eud_map_replay_ends_at_its_eud_failure_in_viewer(@TempDir @NotNull Path folder) throws IOException {
         Path gameDirectory = ExternalInput.INSTALLATION.getPath();
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, CIVILIZATION_DEFENSE_MAP);
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_CIVILIZATION_DEFENSE);
 
         Path replay = folder.resolve(LAST_REPLAY_FILE_NAME);
         MeleeGameSetup setup = MeleeGameSetup.loadUseMapSettings(map, MELEE_PLAYER_NAME, MELEE_PLAYER_RACE, 0, GameSpeed.FASTEST);
 
-        try (ClientSession live = ClientSession.startMelee(gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+        try (ClientSession live = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup,
+                                                           ClientSessionScenario.GAME_SEED, null)) {
             live.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             live.startReplay();
             supplyViewerInputs(live.getGame());
@@ -1806,7 +1807,7 @@ final class ClientSessionTest {
             live.saveReplay(replay);
         }
 
-        try (ClientSession viewer = ClientSession.load(gameDirectory, replay)) {
+        try (ClientSession viewer = ClientSession.load(TestWorkUtils.getScope(), gameDirectory, replay)) {
             viewer.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             viewer.startReplay();
 
@@ -1844,12 +1845,13 @@ final class ClientSessionTest {
 
         MeleeGameSetup setup = MeleeGameSetup.load(map, MELEE_PLAYER_NAME, SAVED_GAME_PLAYER_RACE, COMPUTER_RACE, 0, FASTEST_SPEED);
 
-        try (ScrInstallation installation = ScrInstallation.open(gameDirectory)) {
+        try (ScrInstallation installation = ScrInstallation.open(gameDirectory, TestWorkUtils.getCompute())) {
             List<Long> stateDigests = new ArrayList<>();
             int savedFrame;
             Path file = folder.resolve(SAVE_NAME + SaveGameKind.of(setup.isExpansion(), false).getExtension());
 
-            try (ClientSession live = ClientSession.startMelee(gameDirectory, installation, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+            try (ClientSession live = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, installation, map, setup,
+                                                               ClientSessionScenario.GAME_SEED, null)) {
                 live.setSaveDirectory(folder);
                 live.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
                 live.startReplay();
@@ -1982,6 +1984,6 @@ final class ClientSessionTest {
 
         Files.write(replayPath, ReplayFileScenario.encode(header.array(), commands, map.array()));
 
-        return ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath);
+        return ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath);
     }
 }

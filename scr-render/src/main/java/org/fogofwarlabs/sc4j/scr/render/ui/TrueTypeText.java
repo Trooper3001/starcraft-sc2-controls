@@ -62,9 +62,9 @@ public final class TrueTypeText implements AutoCloseable {
     public static final int WEB_ARIAL_FAMILY = 2;
 
     /**
-     * The largest render scale {@code k}.
+     * The largest render scale {@code k}, the render scale of the glyphs at the full HD asset scale.
      */
-    static final int MAXIMUM_RENDER_SCALE = 4;
+    public static final int MAXIMUM_RENDER_SCALE = 4;
     /**
      * The value the smallest glyph top offset is reset to before a layout, and the result when no glyph is drawn ({@link #getMinimumTop}).
      */
@@ -793,36 +793,6 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Returns the ink extent of a line below its top (diagnostics): the outline tops and bottoms under the shared Latin baseline,
-     * {@code (asc0px - yMax * s) / k} and {@code (asc0px - yMin * s) / k}.
-     *
-     * @param slot        the font slot
-     * @param text        the text
-     * @param renderScale the render scale
-     * @return {@code {top, bottom}}, or {@code null} when no glyph is drawn
-     */
-    public float @Nullable [] getInkBounds(int slot, @NotNull String text, int renderScale) {
-        float top = Float.MAX_VALUE;
-        float bottom = -Float.MAX_VALUE;
-
-        for (int codePoint : text.codePoints().toArray()) {
-            float[] box = this.getHeaderBox(slot, codePoint);
-
-            if (box == null) {
-                continue;
-            }
-
-            float scale = box[BOX_UNIT_SCALE] * renderScale;
-            float baseline = this.getBaseline(slot) * renderScale;
-
-            top    = Math.min(top, (baseline - box[BOX_Y_MAX] * scale) / renderScale);
-            bottom = Math.max(bottom, (baseline - box[BOX_Y_MIN] * scale) / renderScale);
-        }
-
-        return top == Float.MAX_VALUE ? null : new float[]{top, bottom};
-    }
-
-    /**
      * Returns the glyf header box of a drawn code point: {@code {yMin, yMax, unit scale}}, or {@code null} for a control code, a space or a code
      * point without a glyph.
      *
@@ -1014,10 +984,25 @@ public final class TrueTypeText implements AutoCloseable {
      * @return the width in interface pixels
      */
     public float measure(int slot, @NotNull String text, int renderScale) {
-        float width = 0;
-        int[] codePoints = text.codePoints().toArray();
+        return this.measure(slot, text, text.length(), renderScale);
+    }
 
-        for (int index = 0; index < codePoints.length; index++) {
+    /**
+     * Measures the first characters of a line as the line draws them: the advances of the code points before {@code end}, the last of them
+     * kerned with the glyph after it in the line.
+     *
+     * @param slot        the font slot
+     * @param line        the line
+     * @param end         the UTF-16 index after the measured characters
+     * @param renderScale the render scale
+     * @return the width in interface pixels
+     */
+    public float measure(int slot, @NotNull String line, int end, int renderScale) {
+        float width = 0;
+        int[] codePoints = line.codePoints().toArray();
+        int count = line.codePointCount(0, Math.clamp(end, 0, line.length()));
+
+        for (int index = 0; index < count; index++) {
             width += this.calculateAdvance(slot, codePoints, index, renderScale);
         }
 

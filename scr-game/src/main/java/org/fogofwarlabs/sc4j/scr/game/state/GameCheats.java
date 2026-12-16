@@ -15,7 +15,9 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Applies recorded cheat commands with the game-option and game-mode gates, and owns the bits of the cheat flags.
  * <p>
- * Only the Cheat command reaches this class; chat text is never interpreted as a cheat here. Commands apply only while the game runs.
+ * Only the Cheat command reaches this class; chat text is never interpreted as a cheat here. Commands apply only while the game runs and the
+ * session does not refuse cheats ({@link #areCheatsRefused()}); while it refuses them, the visibility updates clear the reveal cheats
+ * ({@link MapVisibility#resetVisibility}, {@link MapVisibility#applyRevealCheat}).
  * A change of {@link #WAR_AINT_WHAT_IT_USED_TO_BE} refreshes the display and a change of {@link #BLACK_SHEEP_WALL} applies the reveal
  * update. The resource bits grant their resources once and are cleared, and {@link #SOMETHING_FOR_NOTHING} raises every upgrade below its
  * {@code upgrades.dat} maximum by one level for each human player and refreshes the unit speed effects.
@@ -126,14 +128,33 @@ public final class GameCheats {
 
     private final @NotNull Game game;
 
+    private boolean cheatsRefused;
+
     /**
-     * Creates a {@link GameCheats} instance for one game.
+     * Creates a {@link GameCheats} instance for one game, which does not refuse cheats.
      *
      * @param game the game this system belongs to
      */
     public GameCheats(@NotNull Game game) {
         this.game = game;
+
+        this.cheatsRefused = false;
     }
+
+    /**
+     * @return {@code true} if the session refuses cheat commands and clears the reveal cheats, {@code false} otherwise
+     */
+    public boolean areCheatsRefused() {
+        return this.cheatsRefused;
+    }
+
+    /**
+     * Makes the session refuse cheats ({@link #areCheatsRefused()}) for the rest of the game.
+     */
+    public void refuseCheats() {
+        this.cheatsRefused = true;
+    }
+
 
     /**
      * Applies the Power Overwhelming gate of the weapon damage and of the unit damage: while {@link #POWER_OVERWHELMING}
@@ -210,25 +231,11 @@ public final class GameCheats {
             throw Exceptions.newIllegalStateException("Cheat commands require the initialized frame controls.");
         }
 
-        MapVisibility visibility = frame.getVisibility();
-
-        // A network game with one human applies cheats as a single-player game does.
-        if (visibility.getVisibilityOverride() != 0) {
-            int humanCount = 0;
-
-            for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
-                Player player = this.game.getPlayerTable().getPlayer(playerIndex);
-
-                if (player != null && player.getType() == PlayerTypes.HUMAN) {
-                    humanCount++;
-                }
-            }
-
-            if (humanCount > 1) {
-                return;
-            }
+        if (this.cheatsRefused) {
+            return;
         }
 
+        MapVisibility visibility = frame.getVisibility();
         int previousFlags = visibility.getCheatFlags();
 
         visibility.setCheatFlags(flags);
@@ -244,7 +251,7 @@ public final class GameCheats {
         }
 
         if (((visibility.getCheatFlags() ^ previousFlags) & BLACK_SHEEP_WALL) != 0) {
-            visibility.applyRevealCheat(this.game.getMap());
+            visibility.applyRevealCheat(this.game.getMap(), this);
             visibility.refreshDisplay();
         }
 

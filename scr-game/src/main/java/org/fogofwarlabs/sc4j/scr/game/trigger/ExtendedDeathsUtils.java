@@ -26,6 +26,7 @@ final class ExtendedDeathsUtils {
      */
     private static final int BYTE_MASK = 0xFF;
 
+
     /**
      * Tests whether an extended operand names a player group whose players each take part.
      *

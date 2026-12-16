@@ -8,6 +8,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -83,9 +84,8 @@ final class LiveGameNetworkTest {
     private static final int SYNC_FIRST_ROW_BYTE = 5;
 
     /**
-     * The command types of the Keep Alive, Stop and Select commands.
+     * The command types of the Stop and Select commands.
      */
-    private static final int KEEP_ALIVE_COMMAND_TYPE = 0x05;
     private static final int STOP_COMMAND_TYPE = 0x1A;
     private static final int SELECT_COMMAND_TYPE = 0x63;
 
@@ -248,15 +248,17 @@ final class LiveGameNetworkTest {
         LiveGame host = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, HOST_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
         LiveGame joiner = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, JOINER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
 
-        host.attachNetwork(network.createTransport(0), TURNS_IN_TRANSIT, true);
-        joiner.attachNetwork(network.createTransport(1), TURNS_IN_TRANSIT, false);
+        host.attachNetwork(network.createTransport(0), TURNS_IN_TRANSIT);
+        joiner.attachNetwork(network.createTransport(1), TURNS_IN_TRANSIT);
 
         // Alone, the host tops up its four turns in transit and waits.
         Assertions.assertFalse(host.exchangeTurn(0));
         Assertions.assertEquals(4, network.sent.getFirst().size());
-        Assertions.assertArrayEquals(new byte[]{KEEP_ALIVE_COMMAND_TYPE},
-                                     network.sent.getFirst().getFirst(),
-                                     "the host sends Keep Alive instead of Sync");
+
+        byte[] firstTurn = network.sent.getFirst().getFirst();
+
+        Assertions.assertEquals(OutgoingTurnBuffer.SYNC_COMMAND_LENGTH, firstTurn.length, "the host's first turn holds only the Sync command");
+        Assertions.assertEquals(OutgoingTurnBuffer.SYNC_COMMAND, firstTurn[0]);
 
         // The joiner's first exchange sends its four turns, runs the game start step (turn 0) and completes frame 0 (turn 1); the host's then
         // completes too.
@@ -296,12 +298,12 @@ final class LiveGameNetworkTest {
     void network_game_below_twenty_four_turns_per_second_exchanges_turns_only_in_turn_steps() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
             SlowLoopback network = new SlowLoopback();
             List<Integer> turnFrames = new ArrayList<>();
 
-            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT, true);
+            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -334,12 +336,12 @@ final class LiveGameNetworkTest {
     void sync_record_below_twenty_four_turns_per_second_takes_the_first_drawing_after_the_previous_turn_step() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
             SlowLoopback network = new SlowLoopback();
 
-            // Without Keep Alive turns, every turn sent carries the newest Sync record.
-            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT, false);
+            // Every turn sent carries the newest Sync record.
+            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -378,11 +380,11 @@ final class LiveGameNetworkTest {
     void local_departure_ends_the_game_and_no_frame_runs_after_it() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
             SlowLoopback network = new SlowLoopback();
 
-            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT, true);
+            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -427,11 +429,11 @@ final class LiveGameNetworkTest {
     void startup_turn_runs_the_commands_queued_before_the_game_start_in_the_startup_turn_step() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
             SlowLoopback network = new SlowLoopback();
 
-            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT, true);
+            game.attachNetwork(network, LOOPBACK_TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -486,8 +488,8 @@ final class LiveGameNetworkTest {
         LiveGame host = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, HOST_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
         LiveGame joiner = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, JOINER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST), 1);
 
-        host.attachNetwork(network.createTransport(0), TURNS_IN_TRANSIT, true);
-        joiner.attachNetwork(network.createTransport(1), TURNS_IN_TRANSIT, false);
+        host.attachNetwork(network.createTransport(0), TURNS_IN_TRANSIT);
+        joiner.attachNetwork(network.createTransport(1), TURNS_IN_TRANSIT);
 
         Assertions.assertFalse(host.exchangeTurn(0));
         Assertions.assertTrue(joiner.exchangeTurn(0));
@@ -519,7 +521,7 @@ final class LiveGameNetworkTest {
     void human_peers_of_a_use_map_settings_game_play_the_same_game_each_with_its_own_local_player() throws IOException {
         Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, BOTTLENECK_MAP);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LockstepMapGameScenario scenario = LockstepMapGameScenario.startUseMapSettings(gameData, map, NETWORK_PLAYER_COUNT, LOCKSTEP_SEED);
 
             scenario.stepFrames(LOCKSTEP_FRAMES);

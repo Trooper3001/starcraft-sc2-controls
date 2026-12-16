@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -111,7 +112,7 @@ final class LanObserverGameTest {
         LiveGame live = new LiveGame(lobby.createGameSetup(mapData, GameSpeed.FASTEST, true), lobby.getSeed(),
                                      network.sessions[client].getLocalId());
 
-        live.attachNetwork(new LanTurnTransport(network.sessions[client], network::deliver), TURNS_IN_TRANSIT, false);
+        live.attachNetwork(new LanTurnTransport(network.sessions[client], network::deliver), TURNS_IN_TRANSIT);
 
         ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                              data,
@@ -148,7 +149,7 @@ final class LanObserverGameTest {
     private static void play(@NotNull InMemoryLanScenario network,
                              @NotNull ChkFile scenario, byte @NotNull [] mapData,
                              @NotNull Path installationPath) throws Exception {
-        try (GameData data = GameData.loadFrom(installationPath)) {
+        try (GameData data = GameData.loadFrom(installationPath, TestWorkUtils.getCompute())) {
             Client host = start(network, HOST, scenario, mapData, data);
             Client observer = start(network, OBSERVER_CLIENT, scenario, mapData, data);
             Game game = host.game;

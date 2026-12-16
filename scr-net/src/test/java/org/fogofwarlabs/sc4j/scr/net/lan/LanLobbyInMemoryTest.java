@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.net.lobby.LobbyState;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -1872,7 +1873,7 @@ final class LanLobbyInMemoryTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int client = 0; client < TWO_CLIENTS; client++) {
                 LanLobby lobby = network.lobbies[client];
                 ProviderSession session = network.sessions[client];
@@ -1884,7 +1885,7 @@ final class LanLobbyInMemoryTest {
                 LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), session.getLocalId());
                 LanTurnTransport transport = new LanTurnTransport(session, network::deliver);
 
-                live.attachNetwork(transport, TURNS_IN_TRANSIT, false);
+                live.attachNetwork(transport, TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario, data, live.getLocalPlayer(), true,
                                                                      VIEWPORT_WIDTH, VIEWPORT_HEIGHT, INSTRUCTION_LIMIT);

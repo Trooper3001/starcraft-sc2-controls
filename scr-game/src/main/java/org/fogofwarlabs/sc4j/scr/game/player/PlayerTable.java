@@ -6,7 +6,9 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -532,16 +534,21 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the player relations are installed, their state ({@link PlayerRelations#computeStateHash}), then for the upgrades, the unit
-     * accounting and the production statistics whether each is installed and its state, then the hashed values of every player slot ({@code -1}
-     * for an empty one) and the owner and position of every start location.
+     * accounting ({@link UnitAccounting#contributeStateHash}) and the production statistics whether each is installed and its state, then the
+     * hashed values of every player slot ({@code -1} for an empty one) and the owner and position of every start location. The full pass then
+     * mixes the score counters of the unit accounting ({@link PlayerScores#contributeStateHash}).
+     * <p>
+     * The production statistics, the gathered minerals and gas of each player and the score counters are machine state, which only the score
+     * screen, triggers and EUD read: the shared pass leaves them out, and the unit accounting leaves out its machine state in it.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         PlayerRelations relations = this.playerRelations;
 
         hash.mixBoolean(relations != null);
@@ -563,14 +570,14 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
         hash.mixBoolean(accounting != null);
 
         if (accounting != null) {
-            accounting.contributeStateHash(hash);
+            accounting.contributeStateHash(hash, scope);
         }
 
         ProductionStatistics statistics = this.productionStatistics;
 
         hash.mixBoolean(statistics != null);
 
-        if (statistics != null) {
+        if (scope == StateScope.MACHINE && statistics != null) {
             hash.mix(statistics.computeStateHash(0));
         }
 
@@ -593,9 +600,12 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
                 hash.mix(player.getTeam());
                 hash.mix(player.getVictoryState());
                 hash.mix(player.getMinerals());
-                hash.mix(player.getGatheredMinerals());
-                hash.mix(player.getGatheredGas());
                 hash.mix(player.getGas());
+
+                if (scope == StateScope.MACHINE) {
+                    hash.mix(player.getGatheredMinerals());
+                    hash.mix(player.getGatheredGas());
+                }
             }
         }
 
@@ -604,6 +614,41 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
             hash.mix(startLocation.getX());
             hash.mix(startLocation.getY());
         }
+
+        if (scope == StateScope.MACHINE && accounting != null) {
+            accounting.getScores().contributeStateHash(hash);
+        }
+    }
+
+    /**
+     * Checks whether this part holds state its shared pass leaves out. The game asks its content, pools and systems once, after its systems are
+     * attached ({@link org.fogofwarlabs.sc4j.engine.game.Game#hasMachineState()}). A part made of other contributors answers for them too.
+     * <p>
+     * The machine state is the production statistics, the gathered resources, the score counters and the machine state of the unit accounting
+     * ({@link #contributeStateHash}).
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean hasMachineState() {
+        return true;
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**

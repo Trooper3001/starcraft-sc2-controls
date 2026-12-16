@@ -280,6 +280,10 @@ public final class ReplayStartup {
         this.visibility = new MapVisibility(gameData.getTerrainTileset(this.game.getMap().getTileset()),
                                             initialization.createInitialMapVisibilityControls());
 
+        if (initialization.areCheatsRefused()) {
+            this.game.getGameCheats().refuseCheats();
+        }
+
         int bulletLimit = replay.getLimits().getEffectiveValues()[GameSetup.BULLET_LIMIT];
         EntityAllocator<Projectile> bulletAllocator = this.game.findBulletAllocator();
 

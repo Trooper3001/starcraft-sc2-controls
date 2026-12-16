@@ -2,8 +2,11 @@ package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.SnapshotRoundTripScenario;
+import org.fogofwarlabs.sc4j.scr.game.test.SystemSnapshotScenario;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -12,7 +15,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Checks which map archive paths the game context accepts and that its state snapshot restores every context value of a running game.
+ * Checks which map archive paths the game context accepts, that its state snapshot holds no local relation and changes no state, and that it
+ * restores every context value of a running game.
  */
 final class GameContextTest {
     /**
@@ -27,6 +31,8 @@ final class GameContextTest {
     private static final int HANGUL_BYTES = 3;
     private static final @NotNull String DRIVE = "C:\\";
     private static final byte @NotNull [] FILE = {1};
+
+    private static final int LOCAL_RELATION = 2;
 
     /**
      * Creates a {@link GameContext} instance on a one-tile map without game data.
@@ -76,9 +82,28 @@ final class GameContextTest {
     }
 
     @Test
+    void write_snapshot_should_write_zeros_for_the_local_relations_and_keep_them() throws IOException {
+        GameContext local = createContext();
+        GameContext shared = createContext();
+
+        for (int player = 0; player < PlayerTable.PLAYER_SLOTS; player++) {
+            local.setLocalRelation(player, LOCAL_RELATION);
+        }
+
+        byte[] storage = local.getContextStorage().clone();
+
+        Assertions.assertArrayEquals(SystemSnapshotScenario.captureSnapshot(shared), SystemSnapshotScenario.captureSnapshot(local));
+        Assertions.assertArrayEquals(storage, local.getContextStorage(), "writing the snapshot changes no context byte");
+
+        for (int player = 0; player < PlayerTable.PLAYER_SLOTS; player++) {
+            Assertions.assertEquals(LOCAL_RELATION, local.getLocalRelation(player));
+        }
+    }
+
+    @Test
     @RequiresInstallation
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(gameData, Game::getGameContext, runtime -> {
                 GameContext context = runtime.getGame().getGameContext();
 
