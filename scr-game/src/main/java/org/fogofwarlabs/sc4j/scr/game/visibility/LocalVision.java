@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
+import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.jetbrains.annotations.NotNull;
 
@@ -19,10 +20,10 @@ import java.io.IOException;
  * stops flashing and, for a building, leaves a fog sprite. A game view shows the players of the comparison mask, the local player's bit. A replay or
  * observer view shows the players of the replay vision mask and, while the map is revealed, every tile and every neutral sprite. A replay or observer
  * view starts with every player's vision, the replay viewer's vision dialog changes it, and a player removed from play leaves it. A restarted replay
- * and a seek back keep the reveal and the players the dialog unchecked ({@link #keepViewerChoice}). Every client keeps its own values; they are
- * not part of the synchronized game state.
+ * and a seek back keep the reveal and the players the dialog unchecked ({@link #keepViewerChoice}). Every machine keeps its own values; they are
+ * not part of the shared state.
  * <p>
- * The values are part of the local section of the game's state snapshot ({@link #writeLocalSnapshot}): the ticks a restored game runs again
+ * The values are part of the local section of the game's state snapshot ({@link #writeLocalSnapshot}): the frames a restored game runs again
  * compare visibility with the vision the captured game had, and the restored view shows it. The vision dialog's choice runs through the game's
  * local action journal ({@link #acceptDialog}); a restore that undid it applies it again.
  */
@@ -170,8 +171,8 @@ public final class LocalVision implements LocalSnapshotContributor {
 
     /**
      * Applies the vision the replay viewer chose to this vision, of a restarted replay, which starts with every player's vision, or of a game that
-     * a seek back restored to an earlier tick: the reveal and the players the vision dialog unchecked carry over, the players unchecked here and
-     * no longer unchecked by the viewer join the replay vision mask and the comparison mask again, and the players the viewer unchecked leave them.
+     * a seek back restored to an earlier frame: the reveal and the players the vision dialog unchecked carry over, the players unchecked here and
+     * checked by the viewer join the replay vision mask and the comparison mask again, and the players the viewer unchecked leave them.
      *
      * @param revealed      whether the viewer's "Reveal Entire Map" is on
      * @param hiddenPlayers the players the viewer's vision dialog unchecked
@@ -192,7 +193,7 @@ public final class LocalVision implements LocalSnapshotContributor {
      * player's vision and forgets the unchecked players, an unchecked one ends the reveal, and every player out of the game
      * ({@link Player#isFinished}) leaves the vision; outside a replay the reveal stays as it is. A replay or observer view then updates the sprite
      * visibility of every unit ({@link SpriteVisibility#updateUnits}). The choice runs through the game's local action journal
-     * ({@link org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink#runLocalAction}).
+     * ({@link InterfaceLink#runLocalAction}).
      *
      * @param mask   the checked players, a bit for each player
      * @param reveal whether "Reveal Entire Map" is checked
@@ -204,7 +205,7 @@ public final class LocalVision implements LocalSnapshotContributor {
     /**
      * Takes a player removed from play out of the vision of a replay or observer view; a game view keeps its vision.
      *
-     * @param player the removed player
+     * @param player the player slot of the removed player
      */
     public void removePlayer(int player) {
         if (!this.isReplayOrObserver()) {

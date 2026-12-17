@@ -18,7 +18,7 @@ import java.nio.file.Path;
 
 /**
  * Verifies on installed maps that the game setup of a started engine room ({@link ScrRoomResolution#createGameSetup}) equals the native
- * lobby's of the same room at every machine: the resolved records and colors, the start slots, each player's lobby slot, each observer's slot
+ * lobby's of the same room at every machine: the resolved records and colours, the start slots, each player's lobby slot, each observer's slot
  * and name, the command slots and the game information.
  */
 @RequiresInstallation
@@ -106,7 +106,7 @@ final class ScrRoomSetupTest {
         for (int playerId = 0; playerId < NETWORK_IDS; playerId++) {
             int observerSlot = expected.getObserverSlot(playerId);
 
-            Assertions.assertEquals(expected.getLobbySlot(playerId), actual.getLobbySlot(playerId), "player " + playerId);
+            Assertions.assertEquals(expected.getRoomSlot(playerId), actual.getRoomSlot(playerId), "player " + playerId);
             Assertions.assertEquals(observerSlot, actual.getObserverSlot(playerId), "observer " + playerId);
 
             if (observerSlot >= PlayerTable.FIRST_OBSERVER_SLOT) {

@@ -18,9 +18,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Verifies the graphics option: HD by default at the quality the graphics device takes, F5 toggles classic and HD graphics and keeps the choice
+ * Verifies the graphics option: HD by default at the quality the graphics device takes, F5 toggles SD and HD graphics and keeps the choice
  * in the run's options at once, under the option the options popup writes ({@code graphics.renderer}) and the next start reads, and
- * {@code /graphics} shows an exact quality while the options keep only the choice of classic or HD graphics.
+ * {@code /graphics} shows an exact quality while the options keep only the choice of SD or HD graphics.
  */
 final class GlueStateGraphicsTest {
     private static final @NotNull SettingKey<GraphicsChoice> RENDERER = SettingKey.of("graphics.renderer", GraphicsChoice.class);
@@ -98,14 +98,14 @@ final class GlueStateGraphicsTest {
     }
 
     @Test
-    void f5_toggles_classic_and_hd_at_the_device_quality_and_keeps_them_at_once() throws SettingValuesException {
+    void f5_toggles_sd_and_hd_at_the_device_quality_and_keeps_them_at_once() throws SettingValuesException {
         InstallLayout layout = this.createLayout();
         OptionStore store = createStore();
         ClientOptions options = ClientLaunchScenario.createOptions(layout, store);
         RecordingSelection selection = new RecordingSelection(HdRenderAssets.Quality.HD2, options.getSceneQuality(SMALL_VIDEO_MEMORY));
         GlueState glueState = new GlueState(options, selection);
 
-        for (GraphicsChoice expected : List.of(GraphicsChoice.CLASSIC, GraphicsChoice.HD, GraphicsChoice.CLASSIC)) {
+        for (GraphicsChoice expected : List.of(GraphicsChoice.SD, GraphicsChoice.HD, GraphicsChoice.SD)) {
             long changes = store.getOptions().getChangeCount();
 
             Assertions.assertEquals(expected, glueState.toggleGraphics());
@@ -121,7 +121,7 @@ final class GlueStateGraphicsTest {
     }
 
     @Test
-    void graphics_command_shows_an_exact_quality_and_keeps_classic_or_hd() throws SettingValuesException {
+    void graphics_command_shows_an_exact_quality_and_keeps_sd_or_hd() throws SettingValuesException {
         OptionStore store = createStore();
         ClientOptions options = ClientLaunchScenario.createOptions(this.createLayout(), store);
         RecordingSelection selection = new RecordingSelection(HdRenderAssets.Quality.HD, options.getSceneQuality(LARGE_VIDEO_MEMORY));
@@ -132,10 +132,10 @@ final class GlueStateGraphicsTest {
         Assertions.assertEquals(List.of(HdRenderAssets.Quality.HD2), selection.selected, "the exact quality loads once");
         Assertions.assertEquals(GraphicsChoice.HD, store.getOptions().get(RENDERER));
 
-        glueState.selectGraphics(GraphicsChoice.CLASSIC);
+        glueState.selectGraphics(GraphicsChoice.SD);
 
         Assertions.assertNull(selection.getQuality());
-        Assertions.assertEquals(GraphicsChoice.CLASSIC, store.getOptions().get(RENDERER));
+        Assertions.assertEquals(GraphicsChoice.SD, store.getOptions().get(RENDERER));
 
         Assertions.assertEquals(GraphicsChoice.HD, glueState.toggleGraphics());
         Assertions.assertEquals(HdRenderAssets.Quality.HD, selection.getQuality(), "F5 shows the device's quality");

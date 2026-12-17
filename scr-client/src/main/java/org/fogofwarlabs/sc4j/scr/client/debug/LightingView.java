@@ -18,13 +18,13 @@ public enum LightingView {
     /**
      * The scene with each point light's radius ring and center.
      */
-    LIGHTS("the scene with each point light's radius ring (in its colour) and centre"),
+    LIGHTS("the scene with each point light's radius ring (in its colour) and center"),
     /**
      * The light a white surface receives.
      */
     LIGHTING("the light a white surface receives: sun, shadows and point lights"),
     /**
-     * The unlit surface colors.
+     * The unlit surface colours.
      */
     ALBEDO("the unlit surface colours"),
     /**
@@ -36,7 +36,7 @@ public enum LightingView {
      */
     AO("the ambient occlusion"),
     /**
-     * The self-lit colors.
+     * The self-lit colours.
      */
     EMISSIVE("the emissive (self-lit) colours"),
     /**

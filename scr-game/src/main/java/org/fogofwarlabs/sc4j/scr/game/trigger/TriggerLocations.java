@@ -32,7 +32,7 @@ import java.util.List;
  * Runs the location handlers of the trigger actions and conditions: unit searches in locations, location moves and the
  * elevation filter.
  * <p>
- * It is the engine trigger regions of the game too ({@link TriggerRegions}, {@link ScrTriggerContext#findRegions}): every location of the
+ * It also serves as the game's engine trigger regions ({@link TriggerRegions}, {@link ScrTriggerContext#findRegions}): every location of the
  * game's map ({@link MapLocation}, {@link ScrMapModelUtils#LOCATIONS}) resolves to the game's location of its index ({@link TriggerLocation}),
  * which reads its current bounds, and moves there with the clamp of Move Location ({@link #moveLocation}). The listeners hear every change of a
  * location's bounds, a move and an EUD write of a bound, with the map location as the region the map names.
@@ -145,13 +145,13 @@ public final class TriggerLocations implements TriggerRegions {
     }
 
     /**
-     * Moves a region so that its centre lies at a point, keeping its shape and extent, and tells the listeners if its bounds changed.
+     * Moves a region so that its center lies at a point, keeping its shape and extent, and tells the listeners if its bounds changed.
      * <p>
      * The location is clamped as Move Location clamps it ({@link #moveLocation}).
      *
      * @param region  the region as the map names it
-     * @param centerX the x coordinate of the new centre
-     * @param centerY the y coordinate of the new centre
+     * @param centerX the x coordinate of the new center
+     * @param centerY the y coordinate of the new center
      * @throws IllegalArgumentException if the game does not move the region
      */
     @Override

@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.net.room.ListedGame;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import java.util.*;
  * Publishes and discovers LAN game and presence instances using multicast DNS on IPv4 interfaces.
  * Advertisements include ordered service, data and address records with byte-swapped service ports.
  * Cached records expire by their advertised lifetime; goodbye records are removed immediately.
+ * <p>
  * The receive loop, the query ticks and the repeated announces run on the blocking lane of the discovery's own work scope, a child of the
  * scope it is opened in, and share synchronized discovery state. Closing the discovery closes the scope.
  */
@@ -424,7 +426,8 @@ public final class LanDiscovery implements AutoCloseable {
     }
 
     /**
-     * Publishes or updates an instance; an instance name longer than one label cannot be registered and is not published.
+     * Publishes or updates an instance. An instance name longer than {@link MulticastDnsMessage#MAXIMUM_LABEL_LENGTH} UTF-8 bytes does not fit
+     * one label and is not published.
      *
      * @param instanceName the instance name
      * @param subtype      the subtype the instance is browsed under
@@ -769,8 +772,8 @@ public final class LanDiscovery implements AutoCloseable {
      *         method should not throw it.
      *
      *         <p>
-     *         Note that unlike the {@link java.io.Closeable#close close}
-     *         method of {@link java.io.Closeable}, this {@code close} method
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
      *         is <em>not</em> required to be idempotent.  In other words,
      *         calling this {@code close} method more than once may have some
      *         visible side effect, unlike {@code Closeable.close} which is

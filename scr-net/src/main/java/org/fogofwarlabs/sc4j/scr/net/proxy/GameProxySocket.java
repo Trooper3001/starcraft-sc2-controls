@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderTransportMessage;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -22,8 +23,10 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
- * Sends provider messages through game proxy datagrams and delivers received datagrams when the caller polls.
- * Per-destination state selects initial probe datagrams; received probes that pass the receive gate are answered.
+ * Sends provider packets in game proxy datagrams and delivers received datagrams when the caller polls.
+ * <p>
+ * The first four datagrams to a destination carry probe fields, and four more after {@code 5} seconds without a probe. Received probes
+ * that pass the receive gate are answered.
  * <p>
  * The datagrams travel on a link addressed by IPv4 socket address: on the local network an engine UDP endpoint ({@link UdpDatagramEndpoint})
  * whose system buffers keep the datagrams until polling reads them, decodes them and runs the provider callbacks; over Beacon.Link the overlay
@@ -290,8 +293,8 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
      *         method should not throw it.
      *
      *         <p>
-     *         Note that unlike the {@link java.io.Closeable#close close}
-     *         method of {@link java.io.Closeable}, this {@code close} method
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
      *         is <em>not</em> required to be idempotent.  In other words,
      *         calling this {@code close} method more than once may have some
      *         visible side effect, unlike {@code Closeable.close} which is

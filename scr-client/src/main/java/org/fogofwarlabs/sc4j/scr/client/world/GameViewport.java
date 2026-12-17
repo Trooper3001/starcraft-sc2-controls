@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
  * rows used by camera limits, edge scrolling and map-view conversion.
  * <p>
  * The window is the frame's interface surface ({@link UiSurface}); screen coordinates are its framebuffer pixels. The interface ({@code 640} or
- * wider by {@code 480}) is fitted into the surface's logical area ({@link LetterboxFit}), centred across and standing on the bottom edge, and
+ * wider by {@code 480}) is fitted into the surface's logical area ({@link LetterboxFit}), centered across and standing on the bottom edge, and
  * mapped to framebuffer pixels; pointer positions in framebuffer pixels map back to interface pixels through the same fit.
  * <p>
  * As an {@link InterfaceTransform} it places the game screen's interface pixels from the game view's top edge: the interface's columns and scale,
@@ -24,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class GameViewport implements InterfaceTransform {
     /**
-     * The interface height and the game screen height in game pixels.
+     * The interface height and the game screen height in interface pixels.
      */
     public static final int INTERFACE_HEIGHT = InterfaceTransform.INTERFACE_HEIGHT;
     /**
@@ -64,7 +64,7 @@ public final class GameViewport implements InterfaceTransform {
     private static final float UPPER_HALF_ROWS = INTERFACE_HEIGHT / 2f;
 
     /**
-     * Places an interface of a width on an interface surface: fitted into the surface's logical area, centred across and standing on its bottom
+     * Places an interface of a width on an interface surface: fitted into the surface's logical area, centered across and standing on its bottom
      * edge, in framebuffer pixels.
      *
      * @param interfaceWidth the interface width
@@ -111,7 +111,7 @@ public final class GameViewport implements InterfaceTransform {
     private @NotNull PointerClip playClip;
 
     /**
-     * Creates a {@link GameViewport} instance with the original interface width and unit scale.
+     * Creates a {@link GameViewport} instance with the {@code 640}-pixel interface width and unit scale.
      */
     public GameViewport() {
         this.surface      = null;
@@ -165,7 +165,7 @@ public final class GameViewport implements InterfaceTransform {
     }
 
     /**
-     * @return the interface width {@code W}
+     * @return the interface width in interface pixels
      */
     public int getInterfaceWidth() {
         return this.interfaceWidth;
@@ -284,8 +284,8 @@ public final class GameViewport implements InterfaceTransform {
      * Returns the smallest camera scale at which the game screen columns and the whole window height still show only the map; a map smaller than the
      * native view keeps the native scale.
      *
-     * @param mapWidth  the map width in pixels
-     * @param mapHeight the map height in pixels
+     * @param mapWidth  the map width in map pixels
+     * @param mapHeight the map height in map pixels
      * @return the minimum zoom
      */
     public float getMinimumZoom(int mapWidth, int mapHeight) {
@@ -382,7 +382,7 @@ public final class GameViewport implements InterfaceTransform {
     /**
      * Sets what the interface covers.
      *
-     * @param widescreen     whether the interface may be wider than {@code 640} (remastered graphics without the original aspect ratio)
+     * @param widescreen     whether the interface may be wider than {@code 640} (HD or HD2 graphics without the Original Aspect Ratio option)
      * @param consoleShown   whether the console is shown, so that the game screen is the interface's columns and the play view ends at the console
      * @param fullHeightView whether the play view is the full {@code 480} rows: the replay console, or a console that covers no rows of the game view
      */

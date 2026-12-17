@@ -26,7 +26,7 @@ import java.util.Locale;
 
 /**
  * The per-game state of a {@link ScrGameExtension}. A plugin reads the game and keeps presentation state of its own; it changes no simulation
- * state, so the state hash, saves, replays and network games are the same with or without it. Its methods run on the thread that runs and draws
+ * state, so the state hash, saved games, replays and network games are the same with or without it. Its methods run on the thread that runs and draws
  * the game.
  * <p>
  * A plugin whose state follows the game, the same on every machine, such as state it keeps from the game's EUD writes, writes and reads it with
@@ -44,7 +44,7 @@ import java.util.Locale;
  * A plugin turns local input into simulation input only through mod commands: it sees the local keyboard, mouse, chat lines and command card
  * buttons ({@link #onKeyInput}, {@link #onMouseInput}, {@link #onChatInput}, {@link #onButtonInput}) and queues mod commands of the local player
  * through the game's submitter ({@link InterfaceLink#getModCommandSubmitter()}), which a live session supplies after the plugin is created; the
- * game's simulation plugins receive them at the same frame on every peer.
+ * game's simulation plugins receive them at the same frame on every machine.
  * <p>
  * It reads the local camera and centers the local view through the game's local view
  * ({@link InterfaceLink#getLocalView()}): the screen position of the last frame ({@link LocalView#getScreenX()}, {@link LocalView#getScreenY()})
@@ -182,7 +182,7 @@ public interface ScrGamePlugin {
     }
 
     /**
-     * Finds the HD graphics a sprite image draws instead of its installed anim, in the HD and HD2 graphics; the classic graphics keep
+     * Finds the HD graphics a sprite image draws instead of its installed anim, in the HD and HD2 graphics; the SD graphics keep
      * {@link #findImageSheet}. Selection circles, health bars and the selection tests keep the installed graphics.
      *
      * @param image an image of a drawn sprite
@@ -237,7 +237,7 @@ public interface ScrGamePlugin {
     /**
      * Finds the picture a terrain megatile draws instead of its installed one in the HD and HD2 graphics: a picture of any size, stretched over
      * the tile with linear filtering and drawn with its alpha over the installed HD tile, in place of the picture of {@link #findTerrainTile}. The
-     * classic graphics keep {@link #findTerrainTile}. The same instance is returned while the picture is unchanged.
+     * SD graphics keep {@link #findTerrainTile}. The same instance is returned while the picture is unchanged.
      *
      * @param megatile the megatile index of a drawn tile
      * @return the picture, or {@code null} for the picture of {@link #findTerrainTile} or the installed one

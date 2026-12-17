@@ -44,10 +44,10 @@ final class EudWallMapTest {
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final int GAME_SEED = 0x1234;
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
 
     /**
-     * The Remastered function of the Protoss build button action, the action the map gives the SCV's Supply Depot button.
+     * The native function of the Protoss build button action, the action the map gives the SCV's Supply Depot button.
      */
     private static final long PROTOSS_BUILD_ACTION = 0x1403A9DE0L;
     /**
@@ -93,7 +93,7 @@ final class EudWallMapTest {
         private WallGame() throws IOException {
             Path mapPath = ExternalInput.MAPS.resolveFile(MAP_NAME);
             byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
-            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
             this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
 

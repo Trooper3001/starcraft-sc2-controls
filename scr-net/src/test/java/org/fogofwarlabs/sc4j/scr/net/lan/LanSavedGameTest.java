@@ -38,7 +38,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
- * Tests that a multiplayer saved game reloads into a new LAN lobby and continues in sync, and that the host of a saved
+ * Verifies that a multiplayer saved game reloads into a new LAN lobby and continues in sync, and that the host of a saved
  * game refuses joiners of another saved game or of a record slot another player holds.
  */
 @RequiresInstallation
@@ -105,7 +105,7 @@ final class LanSavedGameTest {
     /**
      * The lobby slot the in-memory joiners name in their saved game identity.
      */
-    private static final int JOINER_LOBBY_SLOT = 1;
+    private static final int JOINER_ROOM_SLOT = 1;
     /**
      * The record slot the in-memory joiner of another saved game names.
      */
@@ -337,12 +337,14 @@ final class LanSavedGameTest {
 
         live.setSavedGameHandler(new LiveGame.SavedGameHandler() {
             /**
-             * Captures the running game as a saved game on every machine executing the Save Game command.
+             * Captures the running game as a saved game on every machine executing the Save Game command, at the command's execution; the
+             * returned write stores it. The live game runs the write once the tick that executed the command is confirmed.
+             * <p>
+             * The returned write throws an {@link UncheckedIOException} if the saved game cannot be written.
              *
              * @param time the command's time DWORD, {@code time(0)} of the issuing machine
              * @param name the command's name bytes without terminator, as received: the file name without extension
              * @return the write of the captured saved game
-             * @throws UncheckedIOException if the saved game cannot be written
              */
             @Override
             public @NotNull Runnable saveGame(int time, byte @NotNull [] name) {
@@ -445,9 +447,9 @@ final class LanSavedGameTest {
      * its own {@code .mlx}; the game runs on to {@link #END_FRAME} and its unit hashes are kept. Then B hosts the saved game
      * from its own file (with the save id); A finds the game with the advertised save id, joins with its own file of that
      * id and the host matches it (same random state, its saved record slot). After the countdown every machine loads its
-     * own file with the new network ids (A was player {@code 0} and is now {@code 1}) and the game continues: both clients
-     * reach {@link #END_FRAME} with the same unit hash on every frame and no Sync mismatch. Divergence from the original
-     * continuation is reported.
+     * own file with the new network player IDs (A was player {@code 0} and is now {@code 1}) and the game continues: both clients
+     * reach {@link #END_FRAME} with the same unit hash on every frame and no Sync mismatch. Divergence from the continuation of
+     * the first game is reported.
      * <p>
      * Fails without the installed game and its melee maps; skipped when the network does not deliver the discovery in
      * time.
@@ -473,7 +475,7 @@ final class LanSavedGameTest {
             clientA.setSaveGameKind(SaveGameKind.MULTIPLAYER);
             clientB.setSaveGameKind(SaveGameKind.MULTIPLAYER);
 
-            // The original game: A hosts, B joins, two computers.
+            // The first game: A hosts, B joins, two computers.
             int originalPort = LanTestPortUtils.bindFreePort(port -> clientA.host("s4joriginal",
                                                                                   ScrRoomClient.HostedMap.read(mapPath, scenario, "Blood Bath"),
                                                                                   RoomGameOptions.MELEE, GameSpeed.FASTEST, port));
@@ -545,8 +547,8 @@ final class LanSavedGameTest {
             Assertions.assertNotNull(informationB);
             Assertions.assertEquals(informationA.getSaveGameId(), informationB.getSaveGameId(), "one save id on every machine");
             Assertions.assertEquals(informationA.getRandomState(), informationB.getRandomState(), "one random state on every machine");
-            Assertions.assertEquals(FIRST_PLAYER, informationA.getLobbySlot());
-            Assertions.assertEquals(SECOND_PLAYER, informationB.getLobbySlot());
+            Assertions.assertEquals(FIRST_PLAYER, informationA.getRoomSlot());
+            Assertions.assertEquals(SECOND_PLAYER, informationB.getRoomSlot());
             Assertions.assertEquals(originalA.live.getLocalSlot(), informationA.getRecordSlot());
             Assertions.assertEquals(originalB.live.getLocalSlot(), informationB.getRecordSlot());
 
@@ -663,7 +665,7 @@ final class LanSavedGameTest {
 
     /**
      * Exercises the host's checks of a saved game's joiners in memory: a joiner whose file has another random state is refused with {@code 5}
-     * ({@code chatINVALIDSAVE}), a joiner that names a record slot another player holds with {@code 2}, and nobody changes a race or a color.
+     * ({@code chatINVALIDSAVE}), a joiner that names a record slot another player holds with {@code 2}, and nobody changes a race or a colour.
      *
      * @param folders the temporary folder of the saved game
      */
@@ -687,7 +689,7 @@ final class LanSavedGameTest {
 
         // A joiner of another saved game: refusal 5.
         joinSavedGame(network, INVALID_SAVE_JOINER,
-                      new SaveGameInformation(information.getSaveGameId(), information.getRandomState() + 1, JOINER_LOBBY_SLOT, JOINER_RECORD_SLOT));
+                      new SaveGameInformation(information.getSaveGameId(), information.getRandomState() + 1, JOINER_ROOM_SLOT, JOINER_RECORD_SLOT));
 
         LanLobby invalidJoiner = network.lobbies[INVALID_SAVE_JOINER];
 
@@ -697,7 +699,7 @@ final class LanSavedGameTest {
         // A joiner naming the host's record slot: refusal 2.
         joinSavedGame(network, OCCUPIED_SLOT_JOINER,
                       new SaveGameInformation(information.getSaveGameId(), information.getRandomState(),
-                                              JOINER_LOBBY_SLOT, information.getRecordSlot()));
+                                              JOINER_ROOM_SLOT, information.getRecordSlot()));
 
         LanLobby occupiedSlotJoiner = network.lobbies[OCCUPIED_SLOT_JOINER];
 

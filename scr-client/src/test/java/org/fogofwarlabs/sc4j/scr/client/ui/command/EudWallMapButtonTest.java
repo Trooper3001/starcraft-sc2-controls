@@ -42,7 +42,7 @@ final class EudWallMapButtonTest {
     private static final @NotNull String MAP_NAME = "eud-wall-million-zergling-3-v0.04.scx";
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
     private static final @NotNull String PLAYER_NAME = "tester";
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
 
     /**
      * The frame the map's start triggers have replaced the button sets by.
@@ -59,7 +59,7 @@ final class EudWallMapButtonTest {
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
     /**
-     * The distance in pixels from the SCV at which the Marine is created.
+     * The distance in map pixels from the SCV at which the Marine is created.
      */
     private static final int MARINE_OFFSET = 64;
     /**
@@ -83,7 +83,7 @@ final class EudWallMapButtonTest {
         private ButtonGame() throws IOException {
             Path mapPath = ExternalInput.MAPS.resolveFile(MAP_NAME);
             byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
-            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
             this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
             this.live     = new LiveGame(setup, ClientSessionScenario.GAME_SEED);

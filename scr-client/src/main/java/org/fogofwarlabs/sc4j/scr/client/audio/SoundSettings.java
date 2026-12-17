@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.audio;
 
 /**
- * Stores music, sound effect, voice and subtitle settings and derives the linear sound effects gain.
+ * Holds the music, sound effect, voice and subtitle options and derives the linear sound effects gain.
  */
 public final class SoundSettings {
     /**
@@ -264,16 +264,16 @@ public final class SoundSettings {
     }
 
     /**
-     * @return {@code true} if original campaign scripts are selected, {@code false} otherwise
+     * @return {@code true} if Original 1998 Campaign is selected, {@code false} otherwise
      */
     public boolean isOriginalCampaign() {
         return this.originalCampaign;
     }
 
     /**
-     * Sets Original 1998 Campaign ({@code originalCampaign}).
+     * Sets Original 1998 Campaign ({@code originalCampaign}): the campaign establishing shots use their original scripts, not the HD ones.
      *
-     * @param originalCampaign whether the campaign uses its original 1998 scripts
+     * @param originalCampaign whether the campaign plays its original 1998 voice-overs
      */
     public void setOriginalCampaign(boolean originalCampaign) {
         this.originalCampaign = originalCampaign;

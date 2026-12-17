@@ -1,14 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
 import org.fogofwarlabs.sc4j.engine.game.Game;
+import org.fogofwarlabs.sc4j.engine.game.tick.GameClock;
 import org.fogofwarlabs.sc4j.engine.trigger.TriggerTimers;
+import org.fogofwarlabs.sc4j.engine.trigger.condition.ElapsedTimeCondition;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
 
 /**
  * Presents the native countdown timer of a game's triggers as the engine trigger timers: one timer in game seconds over the countdown of the
- * trigger state ({@link ScrTriggerContext#getCountdownTimer()}), which memory writes change and the game's state hash and save cover. The native
+ * trigger state ({@link ScrTriggerContext#getCountdownTimer()}), which EUD writes change and the game's state hash and save cover. The native
  * trigger clock counts it down once a game second, so {@link #countDown} changes nothing; the elapsed time is the native elapsed game seconds.
  */
 final class ScrTriggerTimers implements TriggerTimers {
@@ -68,9 +70,9 @@ final class ScrTriggerTimers implements TriggerTimers {
 
     /**
      * Returns the elapsed time of a game in the time unit of the timers
-     * ({@link org.fogofwarlabs.sc4j.engine.trigger.condition.ElapsedTimeCondition}).
+     * ({@link ElapsedTimeCondition}).
      * <p>
-     * The default returns the game time in ticks ({@link org.fogofwarlabs.sc4j.engine.game.tick.GameClock#getGameTime()}).
+     * The default returns the game time in ticks ({@link GameClock#getGameTime()}).
      * <p>
      * Returns the native elapsed game seconds ({@link ScrTriggerContext#getElapsedClockTicks()}).
      *

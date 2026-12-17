@@ -10,6 +10,8 @@ import org.fogofwarlabs.sc4j.scr.game.session.LatencyNotice;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.PauseNotice;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerEvents;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -104,7 +106,7 @@ public final class RerunScenario {
 
         /**
          * Leaves building placement when the active unit of the local selection can no longer take the placement's construction order for its
-         * building type.
+         * building type ({@link LocalInterfaceMode#recheckPlacement}).
          */
         @Override
         public void recheckPlacement() {
@@ -112,7 +114,7 @@ public final class RerunScenario {
         }
 
         /**
-         * Leaves building placement.
+         * Leaves building placement ({@link LocalInterfaceMode#leavePlacement}).
          */
         @Override
         public void leavePlacement() {
@@ -120,7 +122,7 @@ public final class RerunScenario {
         }
 
         /**
-         * Leaves building placement and targeting.
+         * Leaves building placement and targeting ({@link LocalInterfaceMode#leaveModes}).
          */
         @Override
         public void leaveModes() {
@@ -164,9 +166,9 @@ public final class RerunScenario {
         }
 
         /**
-         * Presents a trigger event other than a sound or a transmission.
+         * Presents a trigger event other than a sound ({@link #playTriggerSound}) or a transmission ({@link #showTransmission}).
          *
-         * @param kind   the event kind
+         * @param kind   the event kind ({@link TriggerEvents})
          * @param first  the first value
          * @param second the second value
          * @param third  the third value
@@ -178,7 +180,7 @@ public final class RerunScenario {
         }
 
         /**
-         * Plays the sound of a trigger.
+         * Plays the sound of a trigger ({@link TriggerEvents#WAV}).
          *
          * @param path the sound file path
          * @return the handle that stops the sound
@@ -193,11 +195,11 @@ public final class RerunScenario {
         }
 
         /**
-         * Shows the talking portrait of a transmission.
+         * Shows the talking portrait of a transmission ({@link TriggerEvents#TRANSMISSION}).
          *
          * @param unitType             the unit type of the portrait
-         * @param positionX            the horizontal position of the speaking unit
-         * @param positionY            the vertical position of the speaking unit
+         * @param positionX            the horizontal position of the speaking unit, or {@link TriggerEvents#NO_POSITION}
+         * @param positionY            the vertical position of the speaking unit, or {@link TriggerEvents#NO_POSITION}
          * @param durationMilliseconds the duration of the transmission
          * @return the handle that ends the transmission
          */
@@ -238,7 +240,7 @@ public final class RerunScenario {
          *
          * @param owner     the owner of the damaged unit
          * @param poolIndex the pool slot of the damaged unit
-         * @param unit      the damaged unit, or {@code null} when the game has no unit pool
+         * @param unit      the damaged unit, also one that a later hit of the tick killed, or {@code null} when the game has no unit pool
          * @param positionX the horizontal map position of the alert
          * @param positionY the vertical map position of the alert
          */
@@ -281,7 +283,7 @@ public final class RerunScenario {
         /**
          * Presents the outcome screen of the local player, once the tick that made it due is confirmed.
          *
-         * @param outcome the outcome screen
+         * @param outcome the outcome screen ({@link ScrTriggerContext#OUTCOME_DEFEAT_SCREEN} or {@link ScrTriggerContext#OUTCOME_VICTORY_SCREEN})
          */
         @Override
         public void presentOutcome(int outcome) {

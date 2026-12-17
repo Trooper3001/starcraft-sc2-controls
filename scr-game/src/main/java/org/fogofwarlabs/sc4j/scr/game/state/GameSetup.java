@@ -264,7 +264,7 @@ public final class GameSetup {
         /**
          * Sets the player of a slot.
          *
-         * @param slotId the slot ID
+         * @param slotId the player slot
          * @param player the player
          * @return this instance for chaining
          */
@@ -368,7 +368,7 @@ public final class GameSetup {
     }
 
     /**
-     * Returns the scenario ({@code .chk}) the map was built from; for a saved game, the scenario built from the save.
+     * Returns the scenario ({@code .chk}) the map was built from; for a saved game, the scenario built from the saved game.
      *
      * @return the scenario, or {@code null} for a setup without one (previews and synthetic test worlds)
      */
@@ -391,7 +391,7 @@ public final class GameSetup {
      * ({@link Game#setReplaySection}). Each call decodes the section anew. A live game, whose own recording holds no mod section, and a setup
      * without a replay read none.
      *
-     * @param tag the section tag: four printable ASCII characters other than SC:R's own tags ({@link ReplayFile#isModSectionTag})
+     * @param tag the section tag: four printable ASCII characters other than the reserved tags ({@link ReplayFile#isModSectionTag})
      * @return the section data, or {@code null} if the replay has no section of the tag
      * @throws IOException              if the section is malformed or fails its checksum
      * @throws IllegalArgumentException if the tag is not a mod section tag
@@ -478,7 +478,7 @@ public final class GameSetup {
     }
 
     /**
-     * @param slotId the slot ID
+     * @param slotId the player slot
      * @return the player of the slot, or {@code null} for an empty slot; the game installs and changes this same instance
      */
     public @Nullable Player getPlayer(int slotId) {

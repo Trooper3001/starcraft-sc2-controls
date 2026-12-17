@@ -5,7 +5,10 @@ import org.fogofwarlabs.sc4j.engine.column.IntColumn;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
 import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
@@ -27,7 +30,7 @@ import java.util.List;
  * The sprite is an engine {@link Entity} of the SC:R sprite pool ({@link #KIND}): its index is the pool index. The snapshot and the state hash of
  * the sprite are its scalar fields; its image list and main image are references the SC:R state hash and saved games carry and the sprite pool's
  * snapshot side writes ({@link SpritePool#writeSnapshot}). The selection flags, the flash timer and the selection index follow the local player:
- * they are the view marks of the sprite, local columns of its pool ({@link SpriteViewMarks}), and the sprite's flags field holds the other flags
+ * they are the view marks of the sprite, machine columns of its pool ({@link SpriteViewMarks}), and the sprite's flags field holds the other flags
  * ({@link #getSharedFlags()}).
  */
 public final class Sprite extends Entity {
@@ -626,10 +629,10 @@ public final class Sprite extends Entity {
 
     /**
      * Attaches a saved sprite's images, read from the image pool section or a state snapshot, in list order from the head to the tail, with the
-     * primary image.
+     * main image.
      *
      * @param images    the images from head to tail
-     * @param mainImage the primary image, or {@code null}
+     * @param mainImage the main image, or {@code null}
      */
     public void restoreSavedImages(@NotNull List<SpriteImage> images, @Nullable SpriteImage mainImage) {
         this.images.clear();
@@ -712,11 +715,11 @@ public final class Sprite extends Entity {
 
     /**
      * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
-     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
-     * only state that no other part's {@link #writeSnapshot}, {@link org.fogofwarlabs.sc4j.engine.state.StateHashContributor#contributeStateHash} or
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or
      * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
      * another capture. A part made of other contributors answers for them too
-     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
      * written alone, after every part before it and before every part after it, as a single writer writes it.
      * <p>
      * Writing reads only the fields of this entity.

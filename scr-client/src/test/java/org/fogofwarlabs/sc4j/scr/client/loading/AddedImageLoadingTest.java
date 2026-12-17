@@ -55,7 +55,7 @@ import java.util.List;
 /**
  * Checks that the loading screen's tasks prepare the images a mod adds before a game, as they prepare the installed images: the client data
  * loads their SD frames and the HD image set uploads them and counts them in its progress; the game then creates and first draws an added unit
- * with no frame file read and no texture upload, in the HD and the classic graphics.
+ * with no frame file read and no texture upload, in HD and SD graphics.
  */
 @RequiresInstallation
 final class AddedImageLoadingTest {
@@ -205,7 +205,7 @@ final class AddedImageLoadingTest {
                         Assertions.assertEquals(textureBytes, images.getTextureBytes(), "HD2: the first frame uploads no image.");
 
                         world.setRenderScaleLimit(1);
-                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getResources(), map.getTileset()), game, added, "classic");
+                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getResources(), map.getTileset()), game, added, "SD");
                     } finally {
                         skin.closeHdScene();
                         skin.closeClassicScene();

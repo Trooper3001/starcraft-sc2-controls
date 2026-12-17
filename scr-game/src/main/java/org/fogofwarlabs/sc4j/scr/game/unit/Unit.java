@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
 import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.UnitLifecycleState;
@@ -15,10 +16,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
 import org.fogofwarlabs.sc4j.scr.game.combat.ScrShieldLayer;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyEntity;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotion;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
+import org.fogofwarlabs.sc4j.scr.game.movement.*;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
@@ -35,7 +33,7 @@ import java.util.Objects;
  * and hangar state, status effects and its links to other game objects.
  * <p>
  * The SC:R unit is the engine {@link org.fogofwarlabs.sc4j.engine.entity.Unit} of its slot, so the engine systems and hooks take it as
- * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD stay the stores that EUD and the native
+ * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD are the stores that EUD and the native
  * tables address ({@link #getOwnerIndex()}, {@link #getUnitId()}); each of their setters also sets the engine owner and type, the
  * game's player of the owner BYTE ({@link UnitPool#getPlayer(int)}) and the SC:R identity of the unit type WORD, so the engine fields
  * always name the native values.
@@ -50,7 +48,7 @@ import java.util.Objects;
  * {@link UnitBaseState}, {@link UnitVitals}, {@link UnitOrderState}, {@link UnitCombatState}, {@link UnitStatusState}, {@link UnitBuildState},
  * {@link UnitMovementState}, {@link UnitCargoState}, {@link FlingyMotion}, {@link UnitSpareState}, {@link UnitLinks}, {@link UnitObjectLinks},
  * {@link ComputerUnitRecord} and {@link UnitStatusTimers} and the SC:R systems of the native union define them, and the local interface bytes (the
- * alert mark and the local event bytes) are local columns of the pool, which follow the local player ({@link UnitInterfaceState}). The accessors
+ * alert mark and the local event bytes) are columns of the pool that follow the local player ({@link UnitInterfaceState}). The accessors
  * read and write the columns; a link to a unit holds the slot index of the linked unit, so a unit links only units of its own pool, a link to a
  * sprite, sprite effect or order holds its entity index in the pool of its kind the unit pool is bound to, and the computer record holds its kind
  * and index in the record pools the unit pool is bound to ({@link ComputerUnitRecord#encodeReference}). The order type follows the primary order
@@ -74,7 +72,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      */
     public static final int HANGAR_LIST_COUNT = 2;
     /**
-     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break script
+     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break iscript
      * section activates the queue again while it is set.
      */
     public static final int USER_ACTION_ORDER_DONE = 0x1;
@@ -120,20 +118,20 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      */
     public static final int SPELL_COOLDOWN_MASK = 0xFF << SPELL_COOLDOWN_SHIFT;
     /**
-     * The order signal bit ({@link #getOrderSignal()}) a sprite script sets when the scripted action of the order ends: a
+     * The order signal bit ({@link #getOrderSignal()}) the iscript sets when the scripted action of the order ends: a
      * Scarab or Spider Mine explosion, a door, trap or warp animation, a turret attack.
      */
     public static final int ORDER_SIGNAL_ACTION_DONE = 0x1;
     /**
-     * The order signal bit a sprite script sets when a spell cast or a missile launch ends.
+     * The order signal bit the iscript sets when a spell cast or a missile launch ends.
      */
     public static final int ORDER_SIGNAL_CAST_DONE = 0x2;
     /**
-     * The order signal bit a sprite script sets when a cloak, burrow, morph or merge animation ends.
+     * The order signal bit the iscript sets when a cloak, burrow, morph or merge animation ends.
      */
     public static final int ORDER_SIGNAL_ANIMATION_DONE = 0x4;
     /**
-     * The order signal bit a sprite script sets when the lift-off or landing animation of a building ends.
+     * The order signal bit the iscript sets when the lift-off or landing animation of a building ends.
      */
     public static final int ORDER_SIGNAL_LIFT_DONE = 0x10;
     /**
@@ -565,7 +563,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Sets the acceleration per tick, narrowed to its native WORD.
+     * Sets the acceleration per frame, narrowed to its native WORD.
      *
      * @param acceleration the acceleration, fixed-point with eight fraction bits, truncated to sixteen bits
      */
@@ -1425,7 +1423,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Sets only the secondary-order BYTE, as a raw memory write does.
+     * Sets only the secondary-order BYTE, as an EUD write and a saved game load do; the secondary-order position stays.
      *
      * @param value the order ID in the low eight bits
      */
@@ -1514,8 +1512,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
     /**
      * Returns the under-attack area mark: the local attack alert sets it to {@code 100} on every unit near an alerted one and suppresses a new alert
-     * of a marked unit; the interface tick decrements it on every unit each {@code 100} ms tick. The unit initializer clears it. It is local
-     * interface state, a local column of the pool ({@link UnitInterfaceState#ALERT_MARK_COLUMN}).
+     * of a marked unit; each interface tick ({@code 100} ms) decrements it on every unit. The unit initializer clears it. It is local
+     * interface state, a column of the machine's scope ({@link UnitInterfaceState#ALERT_MARK_COLUMN}).
      *
      * @return the mark, {@code 0} when unmarked
      */
@@ -1917,6 +1915,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the unit type of one build queue slot.
+     *
      * @param index the queue slot from {@code 0} through {@code 4}
      * @return the queued {@code units.dat} type, or {@code 228} for an empty slot
      * @throws IllegalArgumentException if the index is outside {@code 0..4}
@@ -2699,6 +2699,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
 
     /**
+     * Returns the base handle of one loaded unit slot.
+     *
      * @param position the transport slot from {@code 0} through {@code 7}
      * @return the unsigned base handle WORD, before capacity-dependent extension bits
      * @throws IndexOutOfBoundsException if the position is outside {@code 0..7}
@@ -2768,6 +2770,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the first unit of one hangar list.
+     *
      * @param outside whether to read the list of units outside the hangar
      * @return the first Interceptor or Scarab inside or outside the hangar, or {@code null}
      */
@@ -2787,6 +2791,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the number of units of one hangar list.
+     *
      * @param outside whether to count units outside the hangar
      * @return the number of Interceptors or Scarabs inside or outside
      */
@@ -3085,6 +3091,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the timer of one Acid Spore slot.
+     *
      * @param index the Acid Spore slot from {@code 0} through {@code 8}
      * @return the unsigned timer byte
      * @throws IndexOutOfBoundsException if the index is outside {@code 0..8}
@@ -3365,7 +3373,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      * Stores the next speed of an iscript movement; a changed speed also updates the current speed and the velocity along the movement
      * direction.
      *
-     * @param speed the DWORD speed after the speed modifiers ({@link org.fogofwarlabs.sc4j.scr.game.movement.UnitSpeed#calculateModifiedSpeed}), in
+     * @param speed the DWORD speed after the speed modifiers ({@link UnitSpeed#calculateModifiedSpeed}), in
      *              units with eight fraction bits
      */
     public void applyIscriptMovementSpeed(int speed) {
@@ -3481,7 +3489,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
     /**
      * Mixes this part of the simulation state into the hash: the position, the owner, the type
-     * ({@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#hashOf}), the lifecycle state and the release time.
+     * ({@link ContentType#hashOf}), the lifecycle state and the release time.
      * <p>
      * After them, mixes the SC:R unit hash of {@link #computeStateHash(long)}, started from {@code 0}.
      *
@@ -3719,9 +3727,10 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Resets lifetime, Defensive Matrix health and the eight contiguous status durations before inner initialization.
+     * Resets the remaining lifetime, the Defensive Matrix hit points, the eight status durations (Defensive Matrix, speed increase and decrease,
+     * Lockdown, Irradiate, Stasis Field, Plague, Psionic Storm) and the irradiation source.
      * <p>
-     * The irradiation source is cleared here; Acid Spore and Maelstrom belong to the following initialization group.
+     * Acid Spore and Maelstrom are reset with the other status effects ({@link #resetStatusEffectsAndLoadedUnitExtensions()}).
      */
     void resetLifetimeAndStatusDurations() {
         this.setRemainingLifetime(0);

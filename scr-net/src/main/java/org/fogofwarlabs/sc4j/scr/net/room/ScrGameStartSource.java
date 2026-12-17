@@ -16,7 +16,7 @@ import java.io.IOException;
  * Brings a {@link NetworkGame} to the start of an SC:R game room on the engine lobby. The source polls the room's lobby on a network view
  * ({@link LockedGameNetwork}); once the lobby started, its start is the lobby's with the resolved room ({@link ScrRoomResolution}): each member
  * in the slot the native start resolves for it and the observers in none. The start and its resolution are created once, from the room's lobby
- * table, which a guest reads from the map before the start.
+ * table, which a room guest reads from the map before the start.
  * <p>
  * A start whose datagrams carry a tag of the room key is refused; only a network that authenticates its datagrams itself (Beacon.Link) plays the
  * room's game.
@@ -105,7 +105,7 @@ public final class ScrGameStartSource<A> implements GameStartSource<A> {
     }
 
     /**
-     * Creates the native player ids of the started game's participants at this machine.
+     * Creates the network player IDs of the started game's participants at this machine.
      *
      * @return the created {@link NativePeerIds} instance
      * @throws IllegalStateException if the game has not started

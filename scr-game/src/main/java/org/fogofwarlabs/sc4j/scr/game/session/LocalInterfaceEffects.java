@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -14,12 +15,12 @@ import org.jetbrains.annotations.NotNull;
  * Applies local interface effects directly, outside the command stream.
  * <p>
  * These effects are not recorded commands, so replaying the command stream does not reproduce them. The attack-alert marks run through the game's
- * local action journal ({@link org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink#runLocalAction}): a restore that undid them applies
+ * local action journal ({@link InterfaceLink#runLocalAction}): a restore that undid them applies
  * them again.
  */
 public final class LocalInterfaceEffects {
     /**
-     * The sprite created where the critter died ({@code 0x10b}).
+     * The sprite type created where the critter died.
      */
     private static final int CRITTER_EFFECT_SPRITE = 0x10B;
     private static final int CRITTER_EFFECT_OWNER = 0;
@@ -33,7 +34,7 @@ public final class LocalInterfaceEffects {
     /**
      * Creates a {@link LocalInterfaceEffects} instance for one game.
      *
-     * @param game the game this system belongs to
+     * @param game the game
      */
     public LocalInterfaceEffects(@NotNull Game game) {
         this.game = game;

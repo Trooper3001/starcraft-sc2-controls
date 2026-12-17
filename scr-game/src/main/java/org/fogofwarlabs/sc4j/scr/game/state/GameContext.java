@@ -7,10 +7,7 @@ import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
 import org.fogofwarlabs.sc4j.engine.state.StateScope;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
-import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.*;
 import org.fogofwarlabs.sc4j.scr.core.FileNameUtils;
 import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -28,7 +25,7 @@ import java.util.Arrays;
  * the game started from, the map file, the committed {@code stat_txt} table, the pool limits, the elapsed-time base, and the host tables that
  * EUD writes reach (code constants, button sets, the visible fog level, the last error string).
  * <p>
- * The engine game registers this system under {@link #KEY}. The state hash mixes the context values the later ticks read, and the state
+ * The engine game registers this system under {@link #KEY}. The state hash mixes the context values the later frames read, and the state
  * snapshot holds every value of the context: the values that follow the local player (the local relation table and the visible fog level) in
  * its local section ({@link #writeLocalSnapshot}), the others in its shared part.
  */
@@ -127,7 +124,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      */
     private int contextTileset;
     /**
-     * The game seed DWORD written by aiscript {@code set_randomseed}; the simulation does not read it.
+     * The game seed DWORD, set at the game start and by the AI script {@code set_randomseed}; the simulation does not read it.
      */
     private int gameSeed;
 
@@ -153,7 +150,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
      */
     private byte @Nullable [] lobbyTypes;
     private byte @Nullable [] lobbyRaces;
-    private int lobbySlot;
+    private int roomSlot;
 
     /**
      * The twelve lobby color bytes of the game context.
@@ -214,7 +211,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
 
         this.lobbyTypes = null;
         this.lobbyRaces = null;
-        this.lobbySlot  = 0;
+        this.roomSlot   = 0;
 
         this.contextLobbyColors    = new byte[PlayerTable.PLAYER_SLOTS];
         this.contextPauses         = new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS];
@@ -276,7 +273,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the game seed DWORD, as aiscript {@code set_randomseed} does.
+     * Sets the game seed DWORD, as the game start and the AI script {@code set_randomseed} do.
      *
      * @param seed the seed
      */
@@ -372,21 +369,21 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * @return the local machine's lobby slot of the network game
+     * @return the local machine's room slot of the network game
      */
-    public int getLobbySlot() {
-        return this.lobbySlot;
+    public int getRoomSlot() {
+        return this.roomSlot;
     }
 
     /**
      * Sets the lobby a network game starts from, which the game start copies into the game context.
      *
-     * @param lobbySlot  the local machine's lobby slot
+     * @param roomSlot   the local machine's room slot
      * @param lobbyTypes the lobby types of players 0..7, copied
      * @param lobbyRaces the lobby races of players 0..7, copied
      */
-    public void setLobby(int lobbySlot, byte @NotNull [] lobbyTypes, byte @NotNull [] lobbyRaces) {
-        this.lobbySlot  = lobbySlot;
+    public void setLobby(int roomSlot, byte @NotNull [] lobbyTypes, byte @NotNull [] lobbyRaces) {
+        this.roomSlot   = roomSlot;
         this.lobbyTypes = lobbyTypes.clone();
         this.lobbyRaces = lobbyRaces.clone();
     }
@@ -574,16 +571,16 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * @return the last established error payload, or {@code null} when its value is unknown
+     * @return a copy of the bytes of the last error string, or {@code null} while its value is unknown
      */
     public byte @Nullable [] getLastErrorBytes() {
         return this.lastErrorBytes == null ? null : this.lastErrorBytes.clone();
     }
 
     /**
-     * Sets the error string payload, copied.
+     * Sets the bytes of the last error string.
      *
-     * @param error the bytes preceding the terminating NUL
+     * @param error the bytes before the terminating zero, copied
      */
     public void setLastErrorBytes(byte @NotNull [] error) {
         this.lastErrorBytes = error.clone();
@@ -653,7 +650,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
 
     /**
      * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
-     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
      * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same
      * values on any thread. It never runs while the game runs a tick or while the same part writes its state for another capture. A part made of
      * other contributors answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written
@@ -707,7 +704,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
             writer.writeBytes(this.lobbyRaces);
         }
 
-        writer.writeInt(this.lobbySlot);
+        writer.writeInt(this.roomSlot);
 
         writer.writeBytes(this.contextLobbyColors);
         writer.writeBytes(this.contextPauses);
@@ -760,7 +757,7 @@ public final class GameContext implements GameSystem, StateHashContributor, Snap
 
         this.lobbyTypes = reader.readBoolean() ? reader.readByteArray() : null;
         this.lobbyRaces = reader.readBoolean() ? reader.readByteArray() : null;
-        this.lobbySlot  = reader.readInt();
+        this.roomSlot   = reader.readInt();
 
         reader.readBytes(this.contextLobbyColors);
         reader.readBytes(this.contextPauses);
