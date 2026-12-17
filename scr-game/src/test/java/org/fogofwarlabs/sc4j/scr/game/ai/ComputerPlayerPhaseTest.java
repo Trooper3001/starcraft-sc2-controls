@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -34,8 +35,8 @@ import java.nio.ByteOrder;
 import java.nio.ReadOnlyBufferException;
 
 /**
- * Checks scheduler counters, region strength, independent state snapshots, and the computer saved-format bytes, owned buffer ranges and
- * retained prefix after a typed restoration fails, and the computer orders, unit status and random state of a recorded Terran-versus-computer replay.
+ * Checks the scheduler counters, regional strength and state snapshots of the computer-player phase, the computer save sections, and the orders,
+ * unit status and random state of a recorded Terran-versus-computer replay.
  */
 final class ComputerPlayerPhaseTest {
     /**
@@ -127,15 +128,15 @@ final class ComputerPlayerPhaseTest {
      */
     private static final int UNIT_MARKER_OFFSET = 0x140;
     /**
-     * The marker value before the unit index is mixed into it.
+     * The marker value before the position of the unit in the case's unit array is mixed into it.
      */
     private static final int UNIT_MARKER = 0xFEDCBA82;
     /**
-     * The shift of the unit index that is mixed into the marker value.
+     * The shift of the array position of the unit that is mixed into the marker value.
      */
     private static final int UNIT_MARKER_SHIFT = 12;
     /**
-     * The elapsed clock ticks of the scheduler updates.
+     * The elapsed trigger clock ticks of the scheduler updates.
      */
     private static final int @NotNull [] SCHEDULER_CLOCKS = {0, 359, 360, 4500, -1};
     /**
@@ -213,6 +214,9 @@ final class ComputerPlayerPhaseTest {
 
     private static @Nullable GameData saveGameData;
 
+    private @Nullable ComputerPlayerPhase phase;
+    private @Nullable SaveReferences references;
+
     private enum ComputerSaveRange {
         MILITARY,
         GUARDS,
@@ -267,6 +271,7 @@ final class ComputerPlayerPhaseTest {
         }
     }
 
+
     /**
      * Returns the installed game data of the computer save tests, which the first call loads.
      *
@@ -275,7 +280,7 @@ final class ComputerPlayerPhaseTest {
      */
     private static @NotNull GameData getGameData() throws IOException {
         if (saveGameData == null) {
-            saveGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+            saveGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         }
 
         return saveGameData;
@@ -317,9 +322,6 @@ final class ComputerPlayerPhaseTest {
             Assertions.assertEquals(SENTINEL, actual.get(index), "Trailing byte " + index);
         }
     }
-
-    private @Nullable ComputerPlayerPhase phase;
-    private @Nullable SaveReferences references;
 
     /**
      * Creates the computer-player phase and the save references that the computer save tests write and read, on the installed game data.
@@ -369,7 +371,8 @@ final class ComputerPlayerPhaseTest {
         byte[] capture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_COMPUTER_PHASE_SCHEDULER, SCHEDULER_CAPTURE_HASH);
         ByteBuffer expected = ByteBuffer.wrap(capture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData gameData = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.load(storage)) {
             TerrainTileset terrain = TerrainTileset.load(storage, SCHEDULER_TILESET);
             GameMap map = new GameMap(SCHEDULER_MAP_SIZE, SCHEDULER_MAP_SIZE, 0, new int[SCHEDULER_MAP_SIZE * SCHEDULER_MAP_SIZE],
                                       terrain.expandTileFlags(new int[SCHEDULER_MAP_SIZE * SCHEDULER_MAP_SIZE]));

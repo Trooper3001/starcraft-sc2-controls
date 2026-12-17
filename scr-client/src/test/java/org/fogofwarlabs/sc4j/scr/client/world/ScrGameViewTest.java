@@ -14,6 +14,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -37,10 +38,7 @@ import java.util.List;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Tests the SC:R game view against the SC:R game it shows: in a replay the active units with their owners, sprite positions, bounds and hit
- * points, unit search, visibility, minerals and gas, the local player the console sets and the tile IDs of its terrain; in a melee game
- * the placement rules against the placement preview; and the site grid of the placement rules and the tile IDs of a replay that is not
- * started yet.
+ * Verifies that the SC:R game view reports the units, players, visibility, resources, terrain tiles and placement rules of the game it shows.
  */
 @RequiresInstallation
 final class ScrGameViewTest {
@@ -64,7 +62,7 @@ final class ScrGameViewTest {
     private static final int TILE_INSET = 4;
 
     /**
-     * Starts a melee game of a Terran local player against a Zerg computer on Bottleneck and runs its first frames.
+     * Starts a melee game of a Terran local player against a Zerg computer player on Bottleneck and runs its first frames.
      *
      * @return the started client session, which the caller closes
      * @throws IOException if the game cannot be started
@@ -72,7 +70,8 @@ final class ScrGameViewTest {
     private static @NotNull ClientSession startMelee() throws IOException {
         Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP);
         MeleeGameSetup setup = MeleeGameSetup.load(map, "tester", "terran", "zerg", START_SLOT, GameSpeed.FASTEST);
-        ClientSession session = ClientSession.startMelee(ExternalInput.INSTALLATION.getPath(), map, setup, ClientSessionScenario.GAME_SEED, null);
+        ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), map, setup,
+                                                         ClientSessionScenario.GAME_SEED, null);
 
         session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
         session.startReplay();
@@ -210,7 +209,7 @@ final class ScrGameViewTest {
     void create_tile_reader_should_read_the_tiles_of_a_replay_that_is_not_started() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             Game game = session.getGame();
 
             Assertions.assertNull(game.getEngineGame().findTerrain(), "the game of a replay that is not started has no map model");
@@ -243,7 +242,7 @@ final class ScrGameViewTest {
     void find_placement_rules_should_give_the_tile_grid_when_the_game_has_no_map_model() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             Game game = session.getGame();
             GridTopology grid = session.getView().findPlacementRules().findSiteGrid();
 

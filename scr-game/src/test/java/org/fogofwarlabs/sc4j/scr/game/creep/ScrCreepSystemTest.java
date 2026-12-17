@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.creep;
 
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.SystemSnapshotScenario;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Tests the creep system of an SC:R game: the creep recession it installs once, the state hash of the installed creep parts and their snapshot.
+ * Checks the creep system of an SC:R game: the creep recession it installs once, the state hash of the installed creep parts and their snapshot.
  */
 final class ScrCreepSystemTest {
     private static final int COUNTDOWN = 3;
@@ -25,6 +26,7 @@ final class ScrCreepSystemTest {
      * The bytes of one fixture megatile: its minitile words.
      */
     private static final int TERRAIN_MEGATILE_BYTES = TerrainTileset.MINI_TILES_PER_ROW * TerrainTileset.MINI_TILES_PER_ROW * Short.BYTES;
+
     /**
      * The width and height of the fixture map in tiles.
      */
@@ -34,7 +36,7 @@ final class ScrCreepSystemTest {
     private static long computeStateHash(@NotNull ScrCreepSystem system) {
         StateHash hash = new StateHash();
 
-        system.contributeStateHash(hash);
+        system.contributeStateHash(hash, StateScope.MACHINE);
 
         return hash.getValue();
     }

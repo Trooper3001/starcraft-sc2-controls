@@ -19,7 +19,6 @@ public final class UnitRelocation {
      */
     private static final int WORD_MASK = 0xFFFF;
 
-
     private final @NotNull Game game;
 
     /**
@@ -32,7 +31,7 @@ public final class UnitRelocation {
     }
 
     /**
-     * Relocates a unit with flag {@code 0}: detaches it (nothing for a hidden unit), moves it to the requested point,
+     * Relocates a unit: detaches it (nothing for a hidden unit), moves it to the requested point,
      * searches the nearest free position, moves it there or back to the previous position, then attaches it.
      *
      * @param unit      the non-building unit

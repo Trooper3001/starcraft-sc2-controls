@@ -23,7 +23,7 @@ import java.util.List;
  * sprite effect without a sprite is freed through the allocator. The engine pool snapshots the slots and their links; the ends of the active list
  * and the sprites of the slots are the pool's snapshot side ({@link #writeSnapshot}).
  * <p>
- * This establishes storage only. The startup sprite allocation must still execute before {@code THG2}.
+ * The pool holds storage only; the game creates the startup sprite effect before the sprites of the map ({@code THG2}).
  */
 public final class SpriteEffectPool {
     /**
@@ -95,7 +95,7 @@ public final class SpriteEffectPool {
 
     /**
      * Creates a {@link SpriteEffectPool} instance over an empty sprite effect pool of {@link SpriteEffectPoolLayout}, which grows to the capacity in
-     * the original free-list insertion order: entry {@code 0} becomes head and tail of the free list, then every further entry is inserted right
+     * the native free-list insertion order: entry {@code 0} becomes head and tail of the free list, then every further entry is inserted right
      * after the head, so the traversal is {@code 0, capacity - 1, ..., 1} and the tail stays entry {@code 1}.
      *
      * @param allocator the allocator of the empty pool, for example one of the game's ({@link SpriteEffectPoolLayout})
@@ -281,9 +281,9 @@ public final class SpriteEffectPool {
     }
 
     /**
-     * Removes the free head with the lifetime-write timing selected by the caller.
+     * Removes the free head and, when asked, stores life {@code 1} before sprite initialization.
      *
-     * @param initializeLife {@code true} to store life before sprite creation, {@code false} to leave it to the caller
+     * @param initializeLife {@code true} to store life {@code 1} before sprite initialization, {@code false} to leave it to the caller
      * @return the allocated slot, or {@code null} when exhausted
      */
     public @Nullable SpriteEffect allocate(boolean initializeLife) {
@@ -430,5 +430,29 @@ public final class SpriteEffectPool {
         for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
             this.pool.get(poolIndex).setSprite(SpritePool.readSprite(reader, sprites));
         }
+    }
+
+    /**
+     * Writes the whole pool, as the local section of a state snapshot holds a local pool: its slots and their links
+     * ({@link EntityAllocator#writeSnapshot}), then its snapshot side ({@link #writeSnapshot}).
+     *
+     * @param writer the writer of the snapshot
+     */
+    void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        this.allocator.writeSnapshot(writer);
+        this.writeSnapshot(writer);
+    }
+
+    /**
+     * Reads the pool that {@link #writeLocalSnapshot} wrote back, replacing its slots, their links and its snapshot side, after the
+     * sprites were read.
+     *
+     * @param reader  the reader of the snapshot
+     * @param sprites the sprite pool of the game, or {@code null} if the game has none
+     * @throws IOException if the snapshot ends early or does not fit the pool
+     */
+    void readLocalSnapshot(@NotNull StateSnapshotReader reader, @Nullable SpritePool sprites) throws IOException {
+        this.allocator.readSnapshot(reader);
+        this.readSnapshot(reader, sprites);
     }
 }

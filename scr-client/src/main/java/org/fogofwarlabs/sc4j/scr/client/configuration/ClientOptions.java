@@ -51,6 +51,11 @@ public final class ClientOptions {
     private static final int DEFAULT_WINDOW_WIDTH = 1280;
     private static final int DEFAULT_WINDOW_HEIGHT = 800;
 
+    /**
+     * The video memory of a graphics device that is not known yet, as a device that reports none.
+     */
+    private static final long UNKNOWN_VIDEO_MEMORY = 0;
+
     private static final int SMOKE_FRAME_LIMIT = 120;
 
     private static final @NotNull String CONSOLE_REPLAY_SUFFIX = ":replay";
@@ -98,7 +103,7 @@ public final class ClientOptions {
          * With a campaign mission the map is the {@code --campaign} argument, used only as the session and replay file name. With the map's own
          * settings the slot is the index among the map's human slots.
          *
-         * @param map              the map archive or raw {@code .chk}
+         * @param map              the map file or raw {@code .chk}
          * @param campaign         the built-in campaign mission ({@code --campaign}: index or launch name such as {@code bw-terran-1})
          * @param usingMapSettings whether the map's own settings fix players, races and forces ({@code --ums})
          * @param lan              whether the game is hosted as a LAN game ({@code --lan})
@@ -150,7 +155,7 @@ public final class ClientOptions {
         }
 
         /**
-         * @return {@code true} if the game is hosted as a LAN game ({@code --lan}), {@code false} if it starts directly
+         * @return {@code true} if the game is hosted as a LAN game ({@code --lan}), {@code false} otherwise
          */
         public boolean isLan() {
             return this.lan;
@@ -187,7 +192,7 @@ public final class ClientOptions {
         /**
          * Reads the computer races of the computer-player specification ({@link MeleeGameSetup#parseRaces}), none for an empty one.
          *
-         * @return the computer races in lobby order
+         * @return the computer races in the order of the specification
          * @throws IllegalArgumentException if a name is not a race
          */
         public int @NotNull [] parseComputerRaces() {
@@ -255,8 +260,7 @@ public final class ClientOptions {
      * @param replay        the replay of the launch request, or {@code null} for none
      * @param inputScripted whether an input script of the launch request feeds the client's input, which ends a hidden run as a player would
      * @param layout        the client root and its folders
-     * @param run           the store of the run's options ({@link ScrOptions}) and engine settings (vertical sync, window mode) the client starts
-     *                      from and keeps the menus' choices in, or {@code null} for a client without a run
+     * @param run           the store of the run's options ({@link ScrOptions}) and engine settings (vertical sync, window mode) that the client starts from and keeps the menus' choices in, or {@code null} for a client without a run
      * @return the created {@link ClientOptions} instance
      * @throws IllegalArgumentException if a launch option needs or excludes another one, or a value of a composite form is out of its range
      */
@@ -306,8 +310,8 @@ public final class ClientOptions {
         String consoleSlot = consoleReplayControls ? console.substring(0, console.length() - CONSOLE_REPLAY_SUFFIX.length()) : console;
         int consolePlayer = consoleSlot == null ? -1 : ClientValuesUtils.parseInteger("--console", consoleSlot);
 
-        GraphicsChoice renderer = launchOptions.find(ScrLaunchOptions.RENDERER.getKey());
-        HdRenderAssets.Quality sceneQuality = (renderer == null ? DEFAULT_RENDERER : renderer).getQuality();
+        GraphicsChoice requestedRenderer = launchOptions.find(ScrLaunchOptions.RENDERER.getKey());
+        GraphicsChoice renderer = requestedRenderer == null ? DEFAULT_RENDERER : requestedRenderer;
         boolean hdLighting = readFlag(launchOptions, ScrLaunchOptions.HD_LIGHTING, DEFAULT_HD_LIGHTING);
         String hdSkinChoice = launchOptions.find(ScrLaunchOptions.HD_SKIN.getKey());
         String hdSkin = hdSkinChoice == null ? null : ClientValuesUtils.parseHdSkin("--hd-skin", hdSkinChoice);
@@ -331,7 +335,7 @@ public final class ClientOptions {
             throw Exceptions.newIllegalArgumentException("--pointer coordinates must be finite.");
         }
 
-        // The count of a launch wait is checked here, so the frame loop reads a valid count.
+        // Check the frame count of every launch wait.
         for (String command : commands) {
             getLaunchWaitFrames(command);
         }
@@ -368,7 +372,7 @@ public final class ClientOptions {
             throw Exceptions.newIllegalArgumentException("--lan excludes --slot and --name.");
         }
 
-        // A LAN lobby applies its own start checks; a direct melee game needs a computer opponent.
+        // A LAN room applies its own start checks; a direct melee game needs a computer opponent.
         if (melee != null && !lan && !help) {
             int[] computerRaces = MeleeGameSetup.parseRaces(readText(launchOptions, ScrLaunchOptions.COMPUTER, DEFAULT_MELEE_COMPUTERS));
 
@@ -446,7 +450,7 @@ public final class ClientOptions {
             dataFolder = readDataFolder(values);
 
             if (!isGiven(launchOptions, ScrLaunchOptions.RENDERER)) {
-                sceneQuality = values.get(ScrOptions.RENDERER).getQuality();
+                renderer = values.get(ScrOptions.RENDERER);
             }
 
             if (!isGiven(launchOptions, ScrLaunchOptions.HD_SKIN)) {
@@ -496,7 +500,7 @@ public final class ClientOptions {
                                                               readInteger(launchOptions, ScrLaunchOptions.GAME_SPEED, GameSpeed.FASTEST),
                                                               save == null ? null : layout.resolveUserPath(Path.of(save)));
 
-        // A LAN game sets its races up in the lobby, so they are read here, before the lobby opens.
+        // Check the races of a LAN game before its room opens.
         if (meleeGame != null && meleeGame.isLan()) {
             MeleeGameSetup.parseRace(meleeGame.getRace());
             meleeGame.parseComputerRaces();
@@ -517,7 +521,8 @@ public final class ClientOptions {
                                                   seekFrames,
                                                   help,
                                                   cameraX, cameraY, zoom,
-                                                  sceneQuality,
+                                                  requestedRenderer == null ? GraphicsRequest.createChosen(renderer)
+                                                                            : GraphicsRequest.createExact(requestedRenderer),
                                                   hdLighting,
                                                   hdSkin,
                                                   consolePlayer, consoleReplayControls,
@@ -633,6 +638,7 @@ public final class ClientOptions {
                 new LiveOption<>(ScrOptions.ACTIONS_PER_MINUTE_ALERT_SOUND,
                                  (client, value) -> client.interfaceSettings.setActionsPerMinuteAlertSoundEnabled(value))
         );
+
         Map<SettingKey<?>, LiveOption<?>> byKey = new LinkedHashMap<>();
 
         for (LiveOption<?> option : options) {
@@ -778,7 +784,7 @@ public final class ClientOptions {
     private final float cameraY;
     private final float zoom;
 
-    private final @Nullable HdRenderAssets.Quality sceneQuality;
+    private final @NotNull GraphicsRequest graphicsRequest;
     private boolean hdLighting;
     private final @Nullable String hdSkin;
 
@@ -808,13 +814,13 @@ public final class ClientOptions {
      * @param dataDirectory         the data directory and its configuration source
      * @param replayPath            the replay path, or {@code null} when absent
      * @param screenshotPath        the screenshot path, or {@code null} when absent
-     * @param frameLimit            the simulation frame limit
+     * @param frameLimit            the frames to run, {@code 0} for no limit
      * @param previewSteps          the preview step count
-     * @param focusUnit             the focused unit ID
+     * @param focusUnit             the CHK placement index of the unit to preview, or {@code -1} for none
      * @param unitFrame             the unit preview frame
      * @param mirrorUnit            whether the unit preview is mirrored
-     * @param imageAnimation        the image animation ID
-     * @param imageSteps            the image animation step count
+     * @param imageAnimation        the iscript animation to preview, or {@code -1} for none
+     * @param imageSteps            the iscript preview step count
      * @param hidden                whether the client runs without a visible window
      * @param inspectMap            whether map inspection is enabled
      * @param playRequested         whether replay playback starts immediately
@@ -824,10 +830,10 @@ public final class ClientOptions {
      * @param cameraX               the initial camera x-coordinate
      * @param cameraY               the initial camera y-coordinate
      * @param zoom                  the initial camera zoom
-     * @param sceneQuality          the scene asset quality, or {@code null} for classic graphics
+     * @param graphicsRequest       the graphics the run starts with
      * @param hdLighting            whether HD lighting is enabled
      * @param hdSkin                the HD skin, or {@code null} for the default animations
-     * @param consolePlayer         the console player index
+     * @param consolePlayer         the player slot whose console shows from startup, or {@code -1} for none
      * @param consoleReplayControls whether the console shows replay controls
      * @param pointerX              the initial pointer x-coordinate
      * @param pointerY              the initial pointer y-coordinate
@@ -854,7 +860,7 @@ public final class ClientOptions {
                           long @NotNull [] seekFrames,
                           boolean help,
                           float cameraX, float cameraY, float zoom,
-                          @Nullable HdRenderAssets.Quality sceneQuality,
+                          @NotNull GraphicsRequest graphicsRequest,
                           boolean hdLighting,
                           @Nullable String hdSkin,
                           int consolePlayer, boolean consoleReplayControls,
@@ -918,9 +924,9 @@ public final class ClientOptions {
         this.cameraY = cameraY;
         this.zoom    = zoom;
 
-        this.sceneQuality = sceneQuality;
-        this.hdLighting   = hdLighting;
-        this.hdSkin       = hdSkin;
+        this.graphicsRequest = graphicsRequest;
+        this.hdLighting      = hdLighting;
+        this.hdSkin          = hdSkin;
 
         this.consolePlayer         = consolePlayer;
         this.consoleReplayControls = consoleReplayControls;
@@ -943,7 +949,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the game data directory selected by launch arguments, settings, the data property or the install default
+     * @return the data directory: {@code --data}, else the option {@code paths.data}, the JVM property {@code sc4j.data} or the default folder
      */
     public @NotNull Path getGameDirectory() {
         return this.dataDirectory.getPath();
@@ -957,7 +963,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the selected shared root and its settings, maps, replays, logs and native cache paths
+     * @return the client's folders in the mod's files
      */
     public @NotNull InstallLayout getInstallLayout() {
         return this.installLayout;
@@ -1006,14 +1012,14 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the image animation selected for preview, or {@code -1} for none
+     * @return the iscript animation selected for preview, or {@code -1} for none
      */
     public int getImageAnimation() {
         return this.imageAnimation;
     }
 
     /**
-     * @return the configured image preview step count
+     * @return the configured iscript preview step count
      */
     public int getImageSteps() {
         return this.imageSteps;
@@ -1088,31 +1094,45 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the requested initial world center x-coordinate, or {@link Float#NaN} when the map is fitted
+     * @return the requested initial camera center x-coordinate in map pixels, or {@link Float#NaN} when the map is fitted
      */
     public float getCameraX() {
         return this.cameraX;
     }
 
     /**
-     * @return the requested initial world center y-coordinate, or {@link Float#NaN} when the map is fitted
+     * @return the requested initial camera center y-coordinate in map pixels, or {@link Float#NaN} when the map is fitted
      */
     public float getCameraY() {
         return this.cameraY;
     }
 
     /**
-     * @return the requested initial screen pixels per world pixel, or {@link Float#NaN} for the default
+     * @return the requested initial screen pixels per map pixel, or {@link Float#NaN} for the default
      */
     public float getZoom() {
         return this.zoom;
     }
 
     /**
-     * @return the HD scene asset quality selected by {@code --renderer} ({@code hd} by default), or {@code null} for the classic renderer
+     * Returns the HD scene asset quality the run starts with: the one {@code --renderer} names, else for the HD graphics of the options (the
+     * default) the quality the graphics device takes ({@link GraphicsChoice#selectHdQuality}).
+     *
+     * @param videoMemory the video memory the graphics device reports in bytes, {@code 0} if it reports none
+     * @return the HD quality, or {@code null} for the SD graphics
      */
-    public @Nullable HdRenderAssets.Quality getSceneQuality() {
-        return this.sceneQuality;
+    public HdRenderAssets.@Nullable Quality getSceneQuality(long videoMemory) {
+        return this.graphicsRequest.resolveQuality(videoMemory);
+    }
+
+    /**
+     * Returns the HD scene asset quality the run starts with before the graphics device is known ({@link #getSceneQuality} on a device that
+     * reports no video memory).
+     *
+     * @return the HD quality, or {@code null} for the SD graphics
+     */
+    public HdRenderAssets.@Nullable Quality getInitialSceneQuality() {
+        return this.getSceneQuality(UNKNOWN_VIDEO_MEMORY);
     }
 
     /**
@@ -1139,7 +1159,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the player whose in-game console is shown from startup, or {@code -1} for none
+     * @return the player slot whose in-game console is shown from startup, or {@code -1} for none
      */
     public int getConsolePlayer() {
         return this.consolePlayer;
@@ -1153,7 +1173,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the fixed pointer column in framebuffer pixels that stands in for the mouse (screenshots of the game cursor), or {@link Float#NaN} to follow the mouse
+     * @return the fixed pointer column in framebuffer pixels that stands in for the mouse, or {@link Float#NaN} to follow the mouse
      */
     public float getPointerX() {
         return this.pointerX;
@@ -1167,7 +1187,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the debug layers to show from startup as a comma-separated list of {@code /debug} arguments (for example {@code info} or {@code path,collision,regions}), or {@code null} to start without the debug view
+     * @return the debug layers shown from startup as a comma-separated list of {@code /debug} arguments, or {@code null} for none
      */
     public @Nullable String getDebugLayers() {
         return this.debugLayers;
@@ -1195,14 +1215,14 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the prompt commands ({@code --command}, repeatable) run after each command-line seek, for example {@code /shot file.png} for a screenshot
+     * @return the prompt commands ({@code --command}, repeatable) run after each command-line seek
      */
     public @NotNull List<String> getCommands() {
         return this.commands;
     }
 
     /**
-     * @return the melee game to start instead of a replay, or {@code null}
+     * @return the single-player or LAN game to start instead of a replay, or {@code null}
      */
     public @Nullable Melee getMelee() {
         return this.melee;
@@ -1223,7 +1243,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return {@code true} if maps load with the relaxed {@code 1.16}-era rules ({@code --map-compat}, settings {@code maps.compatibility}), {@code false} otherwise (the native rules)
+     * @return {@code true} if maps load with the relaxed {@code 1.16}-era rules ({@code --map-compat}), {@code false} otherwise
      */
     public boolean isMapCompatibility() {
         return this.mapCompatibility;
@@ -1345,7 +1365,7 @@ public final class ClientOptions {
     }
 
     /**
-     * @return the in-game interface settings (scroll speeds, frame rate and turn rate display), from the options or the native defaults
+     * @return the in-game interface settings (scroll speeds, frame rate and turns per second display), from the options or the native defaults
      */
     public @NotNull InterfaceSettings getInterfaceSettings() {
         return this.interfaceSettings;
@@ -1354,9 +1374,8 @@ public final class ClientOptions {
 
     /**
      * Applies the run's value of an option or engine setting to the live values: the display's vertical sync and window mode, and the options
-     * the client applies while it runs. The client applies every change of the run's values; a caller applies a value that did not change
-     * while the live value differs from it, as after a launch option. An option the client reads only at start, or one without a value, is
-     * left as it is.
+     * the client applies while it runs. An unchanged value is applied as well, which restores a live value that a launch option changed. An
+     * option the client reads only at start, or one without a value, is left as it is.
      *
      * @param key the key of the option or engine setting
      */
@@ -1375,10 +1394,10 @@ public final class ClientOptions {
     }
 
     /**
-     * Checks that the configured data pack is present and returns its directory.
+     * Checks that the data directory holds a StarCraft: Remastered installation and returns it.
      *
      * @return the data directory
-     * @throws IOException if the data directory holds no data pack; the message names the path tried and how to set it
+     * @throws IOException if the data directory holds no installation; the message names the path tried and how to set it
      */
     public @NotNull Path requireGameDirectory() throws IOException {
         if (!this.dataDirectory.isPresent()) {

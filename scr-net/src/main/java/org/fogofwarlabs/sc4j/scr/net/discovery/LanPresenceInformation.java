@@ -11,8 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- * A LAN player advertisement with optional nested attributes and hosted-lobby information. Parsing preserves the last recognized attribute value
- * and decodes the advertised GUID. Encoding keeps the field insertion order and omits optional values that are absent.
+ * Holds a LAN player advertisement with optional nested attributes and hosted-lobby information. Parsing keeps the last value of a recognized
+ * attribute and decodes the advertised GUID; a missing or malformed GUID decodes to no bytes. Encoding keeps the field insertion order and omits
+ * optional values that are absent.
  */
 public final class LanPresenceInformation {
     /**
@@ -144,7 +145,7 @@ public final class LanPresenceInformation {
     }
 
     /**
-     * Creates a {@link LanPresenceInformation} instance of a sc4j player: region {@link #UNKNOWN_REGION}, the toon name as
+     * Creates a {@link LanPresenceInformation} instance of an SC4J player: region {@link #UNKNOWN_REGION}, the toon name as
      * {@code LanToonName}, no BattleTag.
      *
      * @param toonName  the toon name
@@ -226,7 +227,7 @@ public final class LanPresenceInformation {
     }
 
     /**
-     * @return a copy of the guid bytes
+     * @return a copy of the guid bytes, empty if the record has no valid guid
      */
     public byte @NotNull [] getGuid() {
         return this.guid.clone();
@@ -234,7 +235,7 @@ public final class LanPresenceInformation {
 
 
     /**
-     * Creates a {@link LanRecord} instance in the SDK's attribute order.
+     * Creates a {@link LanRecord} instance in the attribute order of the native presence record.
      *
      * @param revision the record revision
      * @return the created {@link LanRecord} instance
@@ -272,6 +273,7 @@ public final class LanPresenceInformation {
             ProtobufUtils.writeBytes(lobby, LOBBY_NAME_FIELD, this.lobbyName.getBytes(StandardCharsets.UTF_8));
             ProtobufUtils.writeVariableInteger(lobby, LOBBY_FOURTH_FIELD, LOBBY_FOURTH_VALUE);
             ProtobufUtils.writeBytes(lobby, LOBBY_ADDRESS_FIELD, LOBBY_ADDRESS.getBytes(StandardCharsets.UTF_8));
+
             builder.add(LOBBY_INFORMATION, lobby.toByteArray());
         }
 

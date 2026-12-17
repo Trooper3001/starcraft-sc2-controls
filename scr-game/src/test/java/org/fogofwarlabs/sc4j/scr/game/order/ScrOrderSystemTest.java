@@ -15,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.OrdersDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
@@ -50,10 +51,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Checks initial order assignment, subunit inheritance, queued target activation, the order pool capacity tests, untargeted order activation
- * for living units and units whose death has been requested, the preview of an order on the engine order path, the check and the append of a
- * queued order on the trusted order path, a group order without a selection command, and that the state snapshot of the order system with the
- * orders restores a running game to equal ticks.
+ * Checks initial and queued order activation, the order pool capacity tests, order previews and checks, group orders and the order system snapshot.
  */
 @RequiresInstallation
 final class ScrOrderSystemTest {
@@ -104,7 +102,7 @@ final class ScrOrderSystemTest {
      */
     private static final int QUEUE_ORDER_CAPACITY = 16;
     /**
-     * The instruction budget of each animation script invocation in the games without a running scenario.
+     * The instruction budget of each iscript invocation in the games without a running scenario.
      */
     private static final int FIXTURE_INSTRUCTION_LIMIT = 512;
 
@@ -120,6 +118,7 @@ final class ScrOrderSystemTest {
      * The divisor of the order capacity that gives the free orders of a nearly full pool.
      */
     private static final int NEARLY_FULL_RESERVE_DIVISOR = 10;
+
     /**
      * The {@code stat_txt} ids of the full-queue text and of the exhausted-order-pool text.
      */
@@ -190,6 +189,7 @@ final class ScrOrderSystemTest {
      */
     private static final int SECOND_TARGET_X = 60;
     private static final int SECOND_TARGET_Y = 90;
+
     /**
      * The position of the units of the untargeted order activation tests.
      */
@@ -199,12 +199,13 @@ final class ScrOrderSystemTest {
      * The target point coordinate of the preview test, inside the map of the two-unit scenario.
      */
     private static final int PREVIEW_TARGET_COORDINATE = 500;
+
     /**
-     * The pool index of the ordered unit and of a capture's unit.
+     * The pool slot of the ordered unit and of a capture's unit.
      */
     private static final int FIRST_UNIT_INDEX = 1;
     /**
-     * The pool index of the target unit and of a capture's subunit.
+     * The pool slot of the target unit and of a capture's subunit.
      */
     private static final int SECOND_UNIT_INDEX = 2;
 
@@ -242,7 +243,7 @@ final class ScrOrderSystemTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -254,6 +255,7 @@ final class ScrOrderSystemTest {
             gameData.close();
         }
     }
+
 
     private static @NotNull Game createGame(int orderCapacity) {
         Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
@@ -380,8 +382,7 @@ final class ScrOrderSystemTest {
     }
 
     /**
-     * Creates the snapshot part of the order pool of a game: every order, then the order system, whose snapshot side resolves the units of the
-     * orders.
+     * Creates the snapshot part of every order of a game, followed by the order system.
      *
      * @param game the game
      * @return the created snapshot part

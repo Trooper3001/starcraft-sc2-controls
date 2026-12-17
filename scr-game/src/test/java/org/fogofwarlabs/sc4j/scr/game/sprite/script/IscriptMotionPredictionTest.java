@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.movement.MovementCheck;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -33,6 +34,10 @@ final class IscriptMotionPredictionTest {
     private static final int LARGE_MAP_DIMENSION = 128;
     private static final int LARGE_MAP_TILE_COUNT = LARGE_MAP_DIMENSION * LARGE_MAP_DIMENSION;
     private static final int PREDICTION_INSTRUCTION_LIMIT = 4096;
+    /**
+     * The pool index of the predicted unit.
+     */
+    private static final int UNIT_POOL_INDEX = 1;
 
     private static final int PREDICTION_CASE_COUNT = 256;
     private static final int PREDICTION_SAMPLE_COUNT = 2;
@@ -44,16 +49,12 @@ final class IscriptMotionPredictionTest {
      * The SHA-256 digest of the prediction capture.
      */
     private static final @NotNull String PREDICTION_CAPTURE_HASH = "a9d84ed26c09f210638be86572b8a26380e3589ae46911007a0ffbb37eafe72d";
-    /**
-     * The pool index of the predicted unit.
-     */
-    private static final int UNIT_POOL_INDEX = 1;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

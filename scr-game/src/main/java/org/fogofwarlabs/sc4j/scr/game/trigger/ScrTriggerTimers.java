@@ -1,14 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
 import org.fogofwarlabs.sc4j.engine.game.Game;
+import org.fogofwarlabs.sc4j.engine.game.tick.GameClock;
 import org.fogofwarlabs.sc4j.engine.trigger.TriggerTimers;
+import org.fogofwarlabs.sc4j.engine.trigger.condition.ElapsedTimeCondition;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
 
 /**
  * Presents the native countdown timer of a game's triggers as the engine trigger timers: one timer in game seconds over the countdown of the
- * trigger state ({@link ScrTriggerContext#getCountdownTimer()}), which memory writes change and the game's state hash and save cover. The native
+ * trigger state ({@link ScrTriggerContext#getCountdownTimer()}), which EUD writes change and the game's state hash and save cover. The native
  * trigger clock counts it down once a game second, so {@link #countDown} changes nothing; the elapsed time is the native elapsed game seconds.
  */
 final class ScrTriggerTimers implements TriggerTimers {
@@ -29,7 +31,7 @@ final class ScrTriggerTimers implements TriggerTimers {
     }
 
     /**
-     * @return the number of timers: {@code 1}, the native countdown
+     * @return {@code 1}
      */
     @Override
     public int getCount() {
@@ -67,11 +69,15 @@ final class ScrTriggerTimers implements TriggerTimers {
     }
 
     /**
-     * Returns the time that advanced a game, in the time unit of the timers: what the elapsed-time condition compares
-     * ({@link org.fogofwarlabs.sc4j.engine.trigger.condition.ElapsedTimeCondition}).
+     * Returns the elapsed time of a game in the time unit of the timers
+     * ({@link ElapsedTimeCondition}).
+     * <p>
+     * The default returns the game time in ticks ({@link GameClock#getGameTime()}).
+     * <p>
+     * Returns the native elapsed game seconds ({@link ScrTriggerContext#getElapsedClockTicks()}).
      *
      * @param game the game whose triggers run
-     * @return the elapsed time: the native elapsed game seconds ({@link ScrTriggerContext#getElapsedClockTicks()})
+     * @return the elapsed time
      */
     @Override
     public int getElapsedTime(@NotNull Game game) {
@@ -81,7 +87,7 @@ final class ScrTriggerTimers implements TriggerTimers {
     /**
      * Counts every timer down by the time of a number of ticks, to {@code 0} at the least.
      * <p>
-     * Changes nothing: the native trigger clock counts the countdown down once a game second.
+     * Does nothing: the native trigger clock counts the countdown down once a game second.
      *
      * @param ticks the ticks that passed
      */

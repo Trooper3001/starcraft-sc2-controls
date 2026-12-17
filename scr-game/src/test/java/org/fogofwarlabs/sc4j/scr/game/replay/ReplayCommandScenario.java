@@ -10,18 +10,18 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Creates the games of the replay command tests: a one-tile map whose player records carry network ids that match no issuer.
+ * Creates the games of the replay command tests: a one-tile map whose player records carry network player IDs that match no issuer.
  */
 final class ReplayCommandScenario {
     /**
-     * The first of the network ids the fixture's player records carry, which no issuer byte matches.
+     * The first of the network player IDs the fixture's player records carry, which no issuer byte matches.
      */
     private static final int UNMATCHED_ISSUER_ID_BASE = 0x10000;
 
     /**
-     * Creates a {@link Game} instance for the explicit fixture whose player records match no issuer.
+     * Creates a {@link Game} instance on a one-tile map whose player records match no issuer.
      *
-     * @param gameData the installed game data
+     * @param gameData the installed game data, or {@code null}
      * @return the created {@link Game} instance
      */
     static @NotNull Game createGame(@Nullable GameData gameData) {

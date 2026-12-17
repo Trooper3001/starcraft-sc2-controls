@@ -42,6 +42,7 @@ public final class ScrAddedUnitType {
      * The last command card position.
      */
     public static final int LAST_BUTTON_POSITION = 9;
+
     /**
      * The wireframe or command icon frame of a type that shows its wireframe type's.
      */
@@ -246,7 +247,7 @@ public final class ScrAddedUnitType {
          * @param name     the name the interface shows for the type
          * @param baseType the native unit type whose values are copied
          * @param units    the installed {@code units.dat} table the values are read from
-         * @throws IllegalArgumentException if the base type is not a native unit type, is a building or has a subunit
+         * @throws IllegalArgumentException if the base type is not a native unit type, is not below {@link ScrUnitTypeView#FIRST_INFESTATION_TYPE} or has a subunit
          */
         public Builder(@NotNull UnitType type, @NotNull String name, @NotNull UnitType baseType, @NotNull DatTable units) {
             int baseId = ScrUnits.getNativeId(baseType);

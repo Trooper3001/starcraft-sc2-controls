@@ -1,9 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitTraits;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
@@ -11,6 +13,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.ArrayDatColumn;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
+import org.fogofwarlabs.sc4j.scr.game.player.ProductionStatistics;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -30,8 +33,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Checks how a selection command and the hotkey command resolve the unit handles they carry, which units join a multiple selection and the state
- * snapshot of the selections.
+ * Checks the handle resolution of the selection and hotkey commands, the multiple-selection rules and the selection snapshot.
  * <p>
  * The hotkey test of type {@code 228} depends on the {@code units.dat} memory layout, which is the contract: the game reads the flags of the empty
  * type {@code 228} from the bytes that follow the flags array, the Target Acquisition Range bytes of the first types.
@@ -45,12 +47,16 @@ final class UnitSelectionTest {
     private static final int MAP_TILESET = 0;
     private static final int RANDOM_SEED = 1;
     private static final int UNIT_POSITION = 100;
+
     private static final int PLAYER = 0;
+    private static final int OTHER_PLAYER = 1;
+
     private static final int EMPTY_TYPE = ScrUnitIds.NONE;
     /**
      * The unit type whose Target Acquisition Range byte is the first flags byte of the empty type {@code 228}.
      */
     private static final int ALIASED_FLAGS_TYPE = ScrUnitIds.TERRAN_MARINE;
+
     /**
      * The hotkey operation that stores the selection in a record.
      */
@@ -63,20 +69,21 @@ final class UnitSelectionTest {
      * The control group record of the hotkey test.
      */
     private static final int CONTROL_GROUP = 1;
+
     /**
-     * The pool indices of the first and the second created unit.
+     * The pool slots of the created units.
      */
     private static final int FIRST_POOL_INDEX = 1;
     private static final int SECOND_POOL_INDEX = 2;
     private static final int THIRD_POOL_INDEX = 3;
     private static final int FOURTH_POOL_INDEX = 4;
-    private static final int OTHER_PLAYER = 1;
+
     /**
      * The selection-history records of a player.
      */
     private static final int HISTORY_RECORDS = 8;
     /**
-     * The players of a team in the snapshot tests, so that the command identities decide the selection.
+     * The players of a team in the snapshot tests.
      */
     private static final int TEAM_SIZE = 2;
     /**
@@ -128,7 +135,7 @@ final class UnitSelectionTest {
      * Creates a {@link Game} instance with a unit pool whose first units are owned by {@link #PLAYER} and have the given types.
      *
      * @param gameData  the game data
-     * @param unitTypes the types of the units from pool index {@code 1}
+     * @param unitTypes the types of the units from pool slot {@code 1}
      * @return the created {@link Game} instance
      */
     private static @NotNull Game createGame(@NotNull GameData gameData, int @NotNull ... unitTypes) {
@@ -319,7 +326,7 @@ final class UnitSelectionTest {
     @RequiresInstallation
     @Test
     void execute_control_group_should_append_a_type_228_unit_whose_flags_hold_the_building_bit(@NotNull InstallationTestResources resources) throws IOException {
-        try (GameData gameData = GameData.loadFrom(resources.getGamePath())) {
+        try (GameData gameData = GameData.loadFrom(resources.getGamePath(), TestWorkUtils.getCompute())) {
             DatTable units = gameData.getUnits();
 
             // The building bit is in the first flags byte of type 228: the Target Acquisition Range byte of type 0.
@@ -351,8 +358,25 @@ final class UnitSelectionTest {
     void compute_state_hash_should_leave_out_the_local_player_index() {
         UnitPool pool = createPool(UNIT_CAPACITY);
 
-        Assertions.assertEquals(new UnitSelection(pool, false, 0, PLAYER).computeStateHash(),
-                                new UnitSelection(pool, false, 0, OTHER_PLAYER).computeStateHash());
+        Assertions.assertEquals(new UnitSelection(pool, false, 0, PLAYER).computeStateHash(StateScope.MACHINE),
+                                new UnitSelection(pool, false, 0, OTHER_PLAYER).computeStateHash(StateScope.MACHINE));
+    }
+
+    @Test
+    void compute_state_hash_should_mix_the_production_statistics_in_the_full_pass_only() {
+        UnitSelection selection = new UnitSelection(createPool(UNIT_CAPACITY), true, TEAM_SIZE, PLAYER);
+        ProductionStatistics statistics = new ProductionStatistics(true, new int[ProductionStatistics.VALUE_COUNT],
+                                                                   new float[ProductionStatistics.VALUE_COUNT]);
+
+        selection.bindStatistics(statistics);
+
+        long sharedHash = selection.computeStateHash(StateScope.SHARED);
+        long hash = selection.computeStateHash(StateScope.MACHINE);
+
+        statistics.record(PLAYER, 0, 1);
+
+        Assertions.assertEquals(sharedHash, selection.computeStateHash(StateScope.SHARED));
+        Assertions.assertNotEquals(hash, selection.computeStateHash(StateScope.MACHINE));
     }
 
     @Test
@@ -369,7 +393,7 @@ final class UnitSelectionTest {
 
         SystemSnapshotScenario.copySnapshot(source, target);
 
-        Assertions.assertEquals(source.computeStateHash(), target.computeStateHash());
+        Assertions.assertEquals(source.computeStateHash(StateScope.MACHINE), target.computeStateHash(StateScope.MACHINE));
         Assertions.assertEquals(SECOND_POOL_INDEX, target.getSelectedPoolIndex(OTHER_PLAYER, 0), "the command owner uses the command slot");
         Assertions.assertEquals(THIRD_POOL_INDEX, target.getSelectedPoolIndexRaw(OTHER_PLAYER, 1));
         Assertions.assertEquals(FOURTH_POOL_INDEX, target.readContextByte(HOTKEY_RECORDS_OFFSET));

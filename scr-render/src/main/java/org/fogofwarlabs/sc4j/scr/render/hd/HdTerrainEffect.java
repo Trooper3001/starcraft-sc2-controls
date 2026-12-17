@@ -37,6 +37,7 @@ final class HdTerrainEffect implements AutoCloseable {
      * The heat-distortion map-coordinate scale.
      */
     private static final float HEAT_SCALE = 2;
+
     /**
      * The largest time step in milliseconds added per update.
      */
@@ -45,6 +46,8 @@ final class HdTerrainEffect implements AutoCloseable {
      * The foliage frames of one effect frame.
      */
     private static final long FOLIAGE_FRAMES_PER_EFFECT_FRAME = 2L;
+    private static final float MILLISECONDS_PER_SECOND = 1000.0f;
+
     /**
      * The width and height of clip space.
      */
@@ -54,7 +57,7 @@ final class HdTerrainEffect implements AutoCloseable {
      * The renderer name of the shader failure messages.
      */
     private static final @NotNull String SHADER_PROGRAM_NAME = "Terrain effect";
-    private static final float MILLISECONDS_PER_SECOND = 1000.0f;
+
     /**
      * The texture units of the samplers: the source, then the normal and detail arrays or the noise texture.
      */
@@ -62,6 +65,7 @@ final class HdTerrainEffect implements AutoCloseable {
     private static final int NORMAL_UNIT = 1;
     private static final int DETAIL_UNIT = 2;
     private static final int NOISE_UNIT = 1;
+
     /**
      * The vertex attributes: position, texture coordinates and the two map coordinates, two floats each.
      */
@@ -271,6 +275,7 @@ final class HdTerrainEffect implements AutoCloseable {
         return uploaded;
     }
 
+
     private final @NotNull GraphicsDevice device;
     private final boolean heat;
 
@@ -326,6 +331,7 @@ final class HdTerrainEffect implements AutoCloseable {
             int[] components = new int[VERTEX_ATTRIBUTES];
 
             Arrays.fill(components, VECTOR_COMPONENTS);
+
             this.vertexBuffer = device.createVertexBuffer(VertexLayout.of(components), VertexBufferUsage.STREAM);
             this.vertices     = ByteBuffer.allocateDirect(GraphicsDevice.QUAD_VERTICES * VERTEX_FLOATS * Float.BYTES)
                                           .order(ByteOrder.nativeOrder())
@@ -393,7 +399,7 @@ final class HdTerrainEffect implements AutoCloseable {
     }
 
     /**
-     * Draws the effect over the masked tiles into the scene target's color target {@code 0}, within the world viewport.
+     * Draws the effect over the masked tiles into the scene target's colour target {@code 0}, within the world viewport.
      *
      * @param target            the scene target
      * @param framebufferWidth  the framebuffer width
@@ -402,9 +408,9 @@ final class HdTerrainEffect implements AutoCloseable {
      * @param viewHeight        the world viewport height
      * @param cameraX           the world coordinate at the viewport's left edge
      * @param cameraY           the world coordinate at the viewport's top edge
-     * @param scale             the screen pixels per world pixel
-     * @param mapWidth          the map width in world pixels
-     * @param sourceTarget      the color target holding the terrain color and mask (the effect target)
+     * @param scale             the screen pixels per map pixel
+     * @param mapWidth          the map width in map pixels
+     * @param sourceTarget      the colour target holding the terrain colour and mask (the effect target)
      * @param deferred          whether the lit G-buffer targets are written too
      * @param tiles             per masked tile: left and top in framebuffer pixels (top-down) and the tile size
      * @param tileCount         the number of masked tiles

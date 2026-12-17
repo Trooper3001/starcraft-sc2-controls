@@ -3,7 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.audio;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.client.audio.*;
-import org.fogofwarlabs.sc4j.engine.client.host.FrameTiming;
+import org.fogofwarlabs.sc4j.engine.profile.ProfileSection;
 import org.fogofwarlabs.sc4j.engine.resource.audio.SoundClip;
 import org.fogofwarlabs.sc4j.scr.client.world.ClientCamera;
 import org.fogofwarlabs.sc4j.scr.client.world.GameViewport;
@@ -17,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.game.presentation.ScrSoundValues;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
 
@@ -24,8 +25,8 @@ import java.util.Arrays;
  * Plays the sound events of the game ({@link #playEvent}, which {@link ScrSoundPlayer} calls at the client's play step) through the client's
  * engine mixer with the SC:R channel rules: eight prioritized sound effect channels (one sound of a single-instance definition and one speech line
  * per unit type at a time, no restart of a definition within {@code 80} ms, nothing at a volume of {@code 10} or below) and the 128 channels of map
- * sound files, on which a map sound without a free channel does not start. Unavailable-file and device-failure state is retained: missing or
- * undecodable sounds are skipped, and repeated device failures disable output without stopping simulation.
+ * sound files, on which a map sound without a free channel does not start. A sound whose file is missing or cannot be decoded is skipped until
+ * {@link #invalidate}; repeated device failures close the output while the game goes on.
  */
 public final class ClientSoundPlayback implements AutoCloseable {
     /**
@@ -61,10 +62,10 @@ public final class ClientSoundPlayback implements AutoCloseable {
     private static final int PLUGIN_SOUND_MINIMUM_VOLUME = 0;
 
     /**
-     * SC:R sounds keep the centre: their stereo position does not follow the screen.
+     * SC:R sounds keep the center: their stereo position does not follow the screen.
      */
     private static final float NO_PANNING = 0.0f;
-    private static final float CENTRE = 0.0f;
+    private static final float CENTER = 0.0f;
 
     private static final long MILLISECONDS_PER_SECOND = 1000L;
 
@@ -169,8 +170,9 @@ public final class ClientSoundPlayback implements AutoCloseable {
         }
 
         /**
-         * Tells whether a playing sound keeps this sound from starting: a single-instance sound waits for its own definition, unit speech for
-         * the speech of the same unit type.
+         * Tells whether a playing sound keeps this sound from starting.
+         * <p>
+         * A single-instance sound waits for its own definition, unit speech for the speech of the same unit type.
          *
          * @param playing the cue of a playing sound
          * @return {@code true} if this sound must not start while that one plays, {@code false} otherwise
@@ -250,7 +252,10 @@ public final class ClientSoundPlayback implements AutoCloseable {
      */
     private final @NotNull ScrSoundFiles files;
 
-    private @Nullable FrameTiming phaseTiming;
+    /**
+     * The profile section that the sound work is measured in ({@link #setSoundSection}), or {@code null}.
+     */
+    private @Nullable ProfileSection soundSection;
 
     private final boolean @NotNull [] unavailable;
     private final int @NotNull [] lengths;
@@ -285,7 +290,7 @@ public final class ClientSoundPlayback implements AutoCloseable {
     private final long @NotNull [] lastPlayed;
 
     /**
-     * Creates a {@link ClientSoundPlayback} instance that plays through the client audio; its sound effect channels are created now.
+     * Creates a {@link ClientSoundPlayback} instance that plays through the client audio and creates its sound effect channels.
      *
      * @param decoder the decoder of the sound files (WAVE, Ogg Vorbis), the client platform's
      * @param files   the installed sound files of the sound types
@@ -295,7 +300,7 @@ public final class ClientSoundPlayback implements AutoCloseable {
         this.decoder = decoder;
         this.files   = files;
 
-        this.phaseTiming = null;
+        this.soundSection = null;
 
         this.unavailable = new boolean[SfxdataDat.SOUND_COUNT];
         this.lengths     = new int[SfxdataDat.SOUND_COUNT];
@@ -329,12 +334,12 @@ public final class ClientSoundPlayback implements AutoCloseable {
     }
 
     /**
-     * Sets the frame phase timing that the sound work of every frame is added to.
+     * Sets the profile section that the sound work of every event is measured in.
      *
-     * @param phaseTiming the opened frame phase timing, or {@code null} while no timing is recorded
+     * @param soundSection the section, or {@code null} to measure nothing
      */
-    public void setPhaseTiming(@Nullable FrameTiming phaseTiming) {
-        this.phaseTiming = phaseTiming;
+    public void setSoundSection(@Nullable ProfileSection soundSection) {
+        this.soundSection = soundSection;
     }
 
     /**
@@ -442,11 +447,11 @@ public final class ClientSoundPlayback implements AutoCloseable {
     }
 
     /**
-     * Plays one sound event of the game at a map position and adds the sound work to the frame phase timing. The observer hears the event first
-     * ({@link #setObserver}), unless a game plugin gives its file. A sound whose file a game plugin gives ({@link ScrGameView#findSoundFile})
-     * plays that file ({@link #playFile}); a sound of the table plays under its channel rules ({@link ScrSoundCue}) and is skipped at or below
-     * the silence threshold; while unit speech is muted every game sound plays at a fifth of its volume. Nothing plays while the playback is
-     * disabled ({@link #setEnabled}) or after repeated device failures closed the output.
+     * Plays one sound event of the game at a map position, measured in the sound section ({@link #setSoundSection}). The observer hears the
+     * event first ({@link #setObserver}), unless a game plugin gives its file. A sound whose file a game plugin gives
+     * ({@link ScrGameView#findSoundFile}) plays that file ({@link #playFile}); a sound of the table plays under its channel rules
+     * ({@link ScrSoundCue}) and is skipped at or below the silence threshold; while unit speech is muted every game sound plays at a fifth of
+     * its volume. Nothing plays while the playback is disabled ({@link #setEnabled}) or after repeated device failures closed the output.
      *
      * @param gameView       the game view, whose plugins give sound files
      * @param presentation   the presentation state of the game, whose local interface mutes unit speech
@@ -455,12 +460,16 @@ public final class ClientSoundPlayback implements AutoCloseable {
      * @param sourceUnitType the unit type that speaks the sound, or {@link ScrUnitIds#NONE} for a sound without voice
      * @param positionX      the horizontal map position of the sound; the position {@code (0, 0)} is a sound without position
      * @param positionY      the vertical map position of the sound
+     * @return the playing sound, or {@code null} if nothing started
      * @throws NullPointerException if the game was built without game data
      */
-    public void playEvent(@NotNull ScrGameView gameView, @NotNull ScrPresentation presentation, @NotNull ClientCamera camera,
-                          int soundId, int sourceUnitType,
-                          int positionX, int positionY) {
-        long start = System.nanoTime();
+    public @Nullable PlayingSound playEvent(@NotNull ScrGameView gameView, @NotNull ScrPresentation presentation, @NotNull ClientCamera camera,
+                                            int soundId, int sourceUnitType, int positionX, int positionY) {
+        ProfileSection section = this.soundSection;
+
+        if (section != null) {
+            section.begin();
+        }
 
         try {
             ScrSoundTypeView sounds = gameView.requireGameData().getSoundTypes();
@@ -474,30 +483,25 @@ public final class ClientSoundPlayback implements AutoCloseable {
             SoundChannels output = this.effects;
 
             if (output == null || !this.enabled) {
-                return;
+                return null;
             }
 
             boolean unitSpeechMuted = presentation.getInterfaceLink().getLocalInterface().getUnitSpeechMuted() != 0;
 
             if (file != null) {
-                this.playFile(file, sounds, soundId, positionX, positionY, camera, unitSpeechMuted);
-            } else {
-                this.playTableSound(output, sounds, camera, soundId, sourceUnitType, positionX, positionY, unitSpeechMuted);
+                return this.playFile(file, sounds, soundId, positionX, positionY, camera, unitSpeechMuted);
             }
-        } finally {
-            FrameTiming timing = this.phaseTiming;
 
-            if (timing != null) {
-                timing.addSound(System.nanoTime() - start);
+            return this.playTableSound(output, sounds, camera, soundId, sourceUnitType, positionX, positionY, unitSpeechMuted);
+        } finally {
+            if (section != null) {
+                section.end();
             }
         }
     }
 
-    private void observe(@NotNull Observer target,
-                         @NotNull ScrSoundTypeView sounds,
-                         @NotNull ClientCamera camera,
-                         int soundId, int sourceUnitType,
-                         int positionX, int positionY) {
+    private void observe(@NotNull Observer target, @NotNull ScrSoundTypeView sounds, @NotNull ClientCamera camera,
+                         int soundId, int sourceUnitType, int positionX, int positionY) {
         boolean available;
 
         try {
@@ -525,15 +529,12 @@ public final class ClientSoundPlayback implements AutoCloseable {
      * @param positionX       the horizontal map position of the sound
      * @param positionY       the vertical map position of the sound
      * @param unitSpeechMuted whether unit speech is muted
+     * @return the playing sound, or {@code null} if nothing started
      */
-    private void playTableSound(@NotNull SoundChannels output,
-                                @NotNull ScrSoundTypeView sounds,
-                                @NotNull ClientCamera camera,
-                                int soundId, int sourceUnitType,
-                                int positionX, int positionY,
-                                boolean unitSpeechMuted) {
+    private @Nullable PlayingSound playTableSound(@NotNull SoundChannels output, @NotNull ScrSoundTypeView sounds, @NotNull ClientCamera camera,
+                                                  int soundId, int sourceUnitType, int positionX, int positionY, boolean unitSpeechMuted) {
         if (soundId < 0 || soundId >= this.unavailable.length || this.unavailable[soundId]) {
-            return;
+            return null;
         }
 
         try {
@@ -542,11 +543,11 @@ public final class ClientSoundPlayback implements AutoCloseable {
             this.unavailable[soundId] = true;
             LOGGER.warning("SOUND " + soundId + " UNAVAILABLE (skipped): " + exception.getMessage());
 
-            return;
+            return null;
         } catch (RuntimeException exception) {
             this.reportDeviceFailure(exception);
 
-            return;
+            return null;
         }
 
         float scaled = getVolume(sounds, soundId, positionX, positionY, camera);
@@ -556,22 +557,26 @@ public final class ClientSoundPlayback implements AutoCloseable {
         }
 
         if (scaled <= SILENT_VOLUME) {
-            return;
+            return null;
         }
 
         int volume = (int) scaled;
 
         try {
-            this.play(output,
-                      soundId,
-                      sourceUnitType == ScrUnitIds.NONE ? NO_SOURCE_UNIT_TYPE : sourceUnitType,
-                      sounds.getFlags(soundId),
-                      sounds.getPriority(soundId),
-                      volume);
+            PlayingSound sound = this.play(output,
+                                           soundId,
+                                           sourceUnitType == ScrUnitIds.NONE ? NO_SOURCE_UNIT_TYPE : sourceUnitType,
+                                           sounds.getFlags(soundId),
+                                           sounds.getPriority(soundId),
+                                           volume);
             this.consecutiveDeviceFailures = 0;
+
+            return sound;
         } catch (RuntimeException exception) {
             this.reportDeviceFailure(exception);
         }
+
+        return null;
     }
 
     /**
@@ -586,14 +591,10 @@ public final class ClientSoundPlayback implements AutoCloseable {
      * @param vertical        the vertical map position of the sound
      * @param camera          the camera used to resolve the position
      * @param unitSpeechMuted whether unit speech is muted
+     * @return the playing sound, or {@code null} if nothing started
      */
-    private void playFile(byte @NotNull [] file,
-                          @NotNull ScrSoundTypeView sounds,
-                          int soundId,
-                          int horizontal,
-                          int vertical,
-                          @NotNull ClientCamera camera,
-                          boolean unitSpeechMuted) {
+    private @Nullable PlayingSound playFile(byte @NotNull [] file, @NotNull ScrSoundTypeView sounds, int soundId, int horizontal, int vertical,
+                                            @NotNull ClientCamera camera, boolean unitSpeechMuted) {
         float scaled = soundId >= 0 && soundId < SfxdataDat.SOUND_COUNT
                        ? getVolume(sounds, soundId, horizontal, vertical, camera)
                        : getVolume(ClientAudio.MAXIMUM_VOLUME, PLUGIN_SOUND_MINIMUM_VOLUME, horizontal, vertical, camera);
@@ -602,9 +603,7 @@ public final class ClientSoundPlayback implements AutoCloseable {
             scaled /= MUTED_VOLUME_DIVISOR;
         }
 
-        if (scaled > SILENT_VOLUME) {
-            this.playData(file, (int) scaled);
-        }
+        return scaled > SILENT_VOLUME ? this.playData(file, (int) scaled) : null;
     }
 
     /**
@@ -619,23 +618,22 @@ public final class ClientSoundPlayback implements AutoCloseable {
     public boolean playInterface(@NotNull ScrSoundTypeView sounds, int soundId, int sourceUnitType, int volume) {
         SoundChannels output = this.effects;
 
-        if (output == null || !this.enabled ||
-            soundId < 0 || soundId >= this.unavailable.length || this.unavailable[soundId]) {
+        if (output == null || !this.enabled || soundId < 0 || soundId >= this.unavailable.length || this.unavailable[soundId]) {
             return false;
         }
 
         try {
             this.load(sounds, soundId);
 
-            boolean started = this.play(output,
-                                        soundId,
-                                        sourceUnitType,
-                                        sounds.getFlags(soundId),
-                                        sounds.getPriority(soundId),
-                                        volume);
+            PlayingSound sound = this.play(output,
+                                           soundId,
+                                           sourceUnitType,
+                                           sounds.getFlags(soundId),
+                                           sounds.getPriority(soundId),
+                                           volume);
             this.consecutiveDeviceFailures = 0;
 
-            return started;
+            return sound != null;
         } catch (IOException exception) {
             this.unavailable[soundId] = true;
             LOGGER.warning("SOUND " + soundId + " UNAVAILABLE (skipped): " + exception.getMessage());
@@ -673,10 +671,10 @@ public final class ClientSoundPlayback implements AutoCloseable {
      * @param properties the installed sound property bits
      * @param priority   the installed channel priority
      * @param volume     the screen-distance volume from {@code 0} to {@code 100}
-     * @return {@code true} if a channel started, {@code false} otherwise
+     * @return the playing sound, or {@code null} if no channel started
      * @throws IllegalStateException if the output is closed, the sound samples are not uploaded or a device operation fails
      */
-    private boolean play(@NotNull SoundChannels output, int soundId, int unitType, int properties, int priority, int volume) {
+    private @Nullable PlayingSound play(@NotNull SoundChannels output, int soundId, int unitType, int properties, int priority, int volume) {
         ClientAudio current = this.requireAudio();
         AudioBuffer buffer = this.buffers[soundId];
         long timestamp = current.getMixer().getTime();
@@ -686,18 +684,18 @@ public final class ClientSoundPlayback implements AutoCloseable {
         }
 
         if (this.lastPlayed[soundId] != Long.MIN_VALUE && timestamp - this.lastPlayed[soundId] <= REPEAT_NANOSECONDS) {
-            return false;
+            return null;
         }
 
         this.lastPlayed[soundId] = timestamp;
 
         if (volume <= MINIMUM_VOLUME) {
-            return false;
+            return null;
         }
 
         ScrSoundCue cue = new ScrSoundCue(soundId, unitType, properties, priority);
 
-        return output.play(cue, buffer, false, ClientAudio.getGain(volume), CENTRE) != null;
+        return output.play(cue, buffer, false, ClientAudio.getGain(volume), CENTER);
     }
 
     /**
@@ -733,7 +731,7 @@ public final class ClientSoundPlayback implements AutoCloseable {
             }
 
             AudioBuffer buffer = output.getMixer().createBuffer(clip);
-            PlayingSound sound = channels.play(DATA_CUE, buffer, true, ClientAudio.getGain(volume), CENTRE);
+            PlayingSound sound = channels.play(DATA_CUE, buffer, true, ClientAudio.getGain(volume), CENTER);
             this.consecutiveDeviceFailures = 0;
 
             return sound;
@@ -838,8 +836,8 @@ public final class ClientSoundPlayback implements AutoCloseable {
      *         method should not throw it.
      *
      *         <p>
-     *         Note that unlike the {@link java.io.Closeable#close close}
-     *         method of {@link java.io.Closeable}, this {@code close} method
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
      *         is <em>not</em> required to be idempotent.  In other words,
      *         calling this {@code close} method more than once may have some
      *         visible side effect, unlike {@code Closeable.close} which is

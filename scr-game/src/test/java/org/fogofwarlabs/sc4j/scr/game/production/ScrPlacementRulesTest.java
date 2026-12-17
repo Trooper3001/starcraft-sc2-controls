@@ -12,6 +12,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ability.TwoUnitGameScenario;
@@ -33,10 +34,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Checks the SC:R placement rules: how they map the native placement codes to engine verdicts and snap a site's center to the tile grid, on
- * Bottleneck the native placement box and tile grid, and the site and cell verdicts beside and on the starting Command Center, and on an empty map
- * the builder rules: a builder is not in the way of its own site, and an add-on site is checked with its builder's footprint, the attached
- * footprint.
+ * Checks the verdict mapping, footprint snapping, Command Center site verdicts and builder and add-on site rules of the SC:R placement rules.
  */
 final class ScrPlacementRulesTest {
     /**
@@ -54,6 +52,7 @@ final class ScrPlacementRulesTest {
     private static final @NotNull String MAP = "(2)Bottleneck.scm";
     private static final int GAME_SEED = 0x1234;
     private static final int FRAMES = 2;
+
     private static final int CENTER_DIVISOR = 2;
     private static final int BARRACKS_WIDTH = 128;
     private static final int BARRACKS_HEIGHT = 96;
@@ -129,6 +128,7 @@ final class ScrPlacementRulesTest {
         throw Exceptions.newAssertionError("No unit of type {0}", type);
     }
 
+
     @Test
     void to_verdict_should_give_blocked_for_the_blocked_codes_and_not_buildable_off_the_map() {
         Assertions.assertSame(PlacementVerdict.PLACEABLE, ScrPlacementRules.toVerdict(PlacementResult.VALID));
@@ -160,7 +160,7 @@ final class ScrPlacementRulesTest {
     @Test
     @RequiresInstallation
     void footprint_follows_native_placement_box_and_tile_grid() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startMelee(data).getGame();
             PlacementRules rules = new ScrPlacementRules(game, null);
             UnitType barracks = ScrUnits.get(ScrUnitIds.TERRAN_BARRACKS);
@@ -178,7 +178,7 @@ final class ScrPlacementRulesTest {
     @Test
     @RequiresInstallation
     void site_beside_command_center_takes_barracks_and_refuses_buildings_of_other_rules() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startMelee(data).getGame();
             ScrUnitTypeView units = data.getUnitTypes();
             PlacementRules rules = new ScrPlacementRules(game, null);
@@ -218,7 +218,7 @@ final class ScrPlacementRulesTest {
     @Test
     @RequiresInstallation
     void check_site_should_return_blocked_on_command_center() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startMelee(data).getGame();
             PlacementRules rules = new ScrPlacementRules(game, null);
             Unit commandCenter = findUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -235,7 +235,7 @@ final class ScrPlacementRulesTest {
     @Test
     @RequiresInstallation
     void check_site_should_not_count_the_builder_in_the_way_of_its_own_site() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrUnitTypeView units = data.getUnitTypes();
             int centerX = toSiteCenter(units.getPlacementWidth(ScrUnitIds.TERRAN_BARRACKS));
             int centerY = toSiteCenter(units.getPlacementHeight(ScrUnitIds.TERRAN_BARRACKS));
@@ -257,7 +257,7 @@ final class ScrPlacementRulesTest {
     @Test
     @RequiresInstallation
     void an_add_on_site_is_checked_with_the_footprint_of_its_builder_at_the_add_on_offset() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrUnitTypeView units = data.getUnitTypes();
             int factoryType = ScrUnitIds.TERRAN_FACTORY;
             int factoryWidth = units.getPlacementWidth(factoryType);

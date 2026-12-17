@@ -12,9 +12,9 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * Serves the extended Deaths operands of EUD maps: the selector classification (the player groups {@code 13..26}
- * expand, every other operand is one player index), the unit groups served by the loss counters instead of memory, the
- * reads and writes through the EUD address space, and the proof that a Set Deaths cannot reach a given trigger record.
+ * Serves the extended Deaths operands of EUD maps: the selector classification (the player groups {@code 14..26} expand, every other operand,
+ * the current player {@code 13} among them, names one player index), the unit groups served by the loss counters instead of memory, the reads
+ * and writes through the EUD address space, and the test whether a Set Deaths may reach a given trigger record.
  */
 final class ExtendedDeathsUtils {
     /**
@@ -25,6 +25,7 @@ final class ExtendedDeathsUtils {
      * The mask of an unsigned byte.
      */
     private static final int BYTE_MASK = 0xFF;
+
 
     /**
      * Tests whether an extended operand names a player group whose players each take part.
@@ -59,7 +60,7 @@ final class ExtendedDeathsUtils {
     }
 
     /**
-     * Proves that an extended Set Deaths cannot change a trigger record, for every player its selector may name: the
+     * Tests whether an extended Set Deaths may change a trigger record, for every player its selector may name: the
      * named player index, or every player slot for the current player and the groups.
      *
      * @param address  the classic address of the record
@@ -205,7 +206,7 @@ final class ExtendedDeathsUtils {
      * @param context       the trigger context
      * @param contextOffset the game-context offset, any value (the classic address wraps)
      * @return the unsigned byte, {@code 0} after an access failure
-     * @throws UnsupportedOperationException if the address space does not represent the byte's DWORD
+     * @throws UnsupportedOperationException if the address space does not serve the byte's DWORD
      */
     static int readGameDataByte(@NotNull ScrTriggerContext context, int contextOffset) {
         int address = ClassicAddressSpace.GAME_DATA_ADDRESS + contextOffset;
@@ -221,7 +222,7 @@ final class ExtendedDeathsUtils {
      * @param context       the trigger context
      * @param contextOffset the game-context offset, any value (the classic address wraps)
      * @param value         the byte value in the low eight bits
-     * @throws UnsupportedOperationException if the address space does not represent the byte's DWORD
+     * @throws UnsupportedOperationException if the address space does not serve the byte's DWORD
      */
     static void writeGameDataByte(@NotNull ScrTriggerContext context, int contextOffset, int value) {
         int address = ClassicAddressSpace.GAME_DATA_ADDRESS + contextOffset;
@@ -239,7 +240,7 @@ final class ExtendedDeathsUtils {
      * @param context       the trigger context
      * @param contextOffset the DWORD-aligned game-context offset, any value (the classic address wraps)
      * @param value         the DWORD
-     * @throws UnsupportedOperationException if the address space does not represent the DWORD
+     * @throws UnsupportedOperationException if the address space does not serve the DWORD
      */
     static void writeGameDataDword(@NotNull ScrTriggerContext context, int contextOffset, int value) {
         getExtendedDeathsOperations(context).setExtendedDeaths(getDwordOperand(ClassicAddressSpace.GAME_DATA_ADDRESS + contextOffset), 0,
@@ -288,7 +289,7 @@ final class ExtendedDeathsUtils {
                 context.eudFailed           = true;
                 context.eudFailureAddress   = address;
 
-                // No represented region carries the failure flag, so the notice is always the unsupported EUD map text.
+                // No served region carries the failure flag, so the notice is always the unsupported EUD map text.
                 context.events.add(TriggerEvents.EUD_FAILURE_NOTICE, 0, ~address, 0);
             });
 

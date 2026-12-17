@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.map.StartingUnitScenario;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -44,7 +45,7 @@ final class LarvaSpawnerTest {
     private static final int INSTRUCTION_LIMIT = 10000;
 
     /**
-     * The unit pool indexes of a Larva and its parent, and of the parent of a position search case, which has no Larva.
+     * The unit pool slots of a Larva and its parent, and of the parent of a position search case, which has no Larva.
      */
     private static final int LARVA_POOL_INDEX = 1;
     private static final int PARENT_POOL_INDEX = 2;
@@ -67,6 +68,9 @@ final class LarvaSpawnerTest {
     private static final int PATH_DESTINATION = 0x12345678;
     private static final int MOVEMENT_DESTINATION_COUNTDOWN = 15;
 
+    /**
+     * The bytes of a unit record and the unit memory offsets the cases read and write.
+     */
     private static final int UNIT_RECORD_SIZE = 488;
     private static final int MOVEMENT_DESTINATION_X_OFFSET = 0x20;
     private static final int MOVEMENT_DESTINATION_Y_OFFSET = 0x22;
@@ -76,6 +80,8 @@ final class LarvaSpawnerTest {
     private static final int PRIMARY_ORDER_OFFSET = 0x69;
     private static final int PRIMARY_ORDER_STATE_OFFSET = 0x6A;
     private static final int UNIT_TYPE_OFFSET = 0x8C;
+    private static final int PRIMARY_ORDER_COUNTDOWN_OFFSET = 0xC9;
+    private static final int LARVA_SPAWN_COUNTDOWN_OFFSET = 0x116;
     private static final int LARVA_SIDE_COUNT_OFFSET = 0x128;
     private static final int STATUS_OFFSET = 0x140;
 
@@ -143,14 +149,9 @@ final class LarvaSpawnerTest {
     private static final int MAXIMUM_LARVA_COUNT = 3;
     private static final int LARVA_SPAWN_COUNTDOWN = 37;
     /**
-     * The pool index of the Larva that the idle-hatchery case checks.
+     * The pool slot of the Larva that the idle-hatchery case checks.
      */
     private static final int CHECKED_LARVA_POOL_INDEX = 2;
-    /**
-     * The unit memory offsets of the primary order countdown and of the Larva spawn countdown.
-     */
-    private static final int PRIMARY_ORDER_COUNTDOWN_OFFSET = 0xC9;
-    private static final int LARVA_SPAWN_COUNTDOWN_OFFSET = 0x116;
     /**
      * The random source of unit creation.
      */
@@ -159,7 +160,7 @@ final class LarvaSpawnerTest {
 
     @Test
     void update_primary_should_invalidate_retained_path_without_recycling_when_returning() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
             PathPool paths = new PathPool();
 
@@ -210,7 +211,7 @@ final class LarvaSpawnerTest {
 
     @Test
     void update_primary_should_reject_missing_path_storage_before_changing_larva_target() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
             UnitPool units = new UnitPool(PARENT_POOL_INDEX);
             SpritePool sprites = SpriteScenario.createBoundPool(units, LARVA_SPRITE_CAPACITY);
@@ -243,7 +244,7 @@ final class LarvaSpawnerTest {
         byte[] fixture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_LARVA_POSITION);
         ByteBuffer input = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int caseCount = input.getInt();
 
             for (int caseIndex = 0; caseIndex < caseCount; caseIndex++) {
@@ -287,7 +288,7 @@ final class LarvaSpawnerTest {
         byte[] fixture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_LARVA_PRIMARY_ORDER);
         ByteBuffer input = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int caseCount = input.getInt();
             int[] flags = new int[MAP_TILE_COUNT];
 
@@ -367,7 +368,7 @@ final class LarvaSpawnerTest {
 
     @Test
     void larva_spawner_creates_completed_larvae_with_hatchery_parent_and_creation_tag() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = StartingUnitScenario.createGame(gameData, LARVA_CASE_CAPACITY);
 
             game.getPlayerTable().setPlayer(0, new Player(0, 0, PlayerTypes.HUMAN, ScrRaceIds.ZERG, 0));
@@ -412,7 +413,6 @@ final class LarvaSpawnerTest {
                 UnitPool creationTags = game.getUnitSystem().getUnitPool();
 
                 Assertions.assertNotNull(creationTags);
-
                 Assertions.assertEquals(HATCHERY_CREATION_TAG, creationTags.getCreationTag(larva.getIndex()));
                 Assertions.assertEquals(SPAWNED_LARVA_ORDER_STATE, UnitMemoryScenario.of(larva).readMemoryUnsignedByte(PRIMARY_ORDER_STATE_OFFSET));
             }
@@ -420,7 +420,6 @@ final class LarvaSpawnerTest {
             UnitPool units = game.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(units);
-
             Assertions.assertEquals(SPAWN_CASE_UNIT_COUNT, units.getAllocatedCount());
             Assertions.assertEquals(SPAWN_CASE_CREATION_RANDOM_CALLS, game.getRandom().getCallCount(CREATION_RANDOM_SOURCE));
             Assertions.assertFalse(game.hasInitializedWorldState());
@@ -429,7 +428,7 @@ final class LarvaSpawnerTest {
 
     @Test
     void update_idle_hatchery_should_spawn_third_larva_and_stop_at_three() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = StartingUnitScenario.createGame(gameData, IDLE_HATCHERY_CASE_CAPACITY);
 
             game.getPlayerTable().setPlayer(0, new Player(0, 0, PlayerTypes.HUMAN, ScrRaceIds.ZERG, 0));
@@ -470,7 +469,6 @@ final class LarvaSpawnerTest {
             UnitSpatialIndex spatialIndex = game.getUnitSystem().getUnitSpatialIndex();
 
             Assertions.assertNotNull(spatialIndex);
-
             Assertions.assertEquals(INITIAL_LARVA_COUNT, spatialIndex.countLarvaeNearParent(parent));
 
             game.getUnitSystem().setUnitCreationContext(new UnitCreationContext(false, true, true, true, 0));
@@ -480,7 +478,6 @@ final class LarvaSpawnerTest {
             UnitPool units = game.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(units);
-
             Assertions.assertEquals(IDLE_HATCHERY_CASE_UNIT_COUNT, units.getAllocatedCount());
 
             spatialIndex = game.getUnitSystem().getUnitSpatialIndex();
@@ -501,7 +498,6 @@ final class LarvaSpawnerTest {
             UnitPool creationTags = game.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(creationTags);
-
             Assertions.assertEquals(HATCHERY_CREATION_TAG, creationTags.getCreationTag(CHECKED_LARVA_POOL_INDEX));
 
             int randomCount = game.getRandom().getTotalRandomCounts();

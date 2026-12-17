@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerTargets;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -30,15 +31,18 @@ final class WeaponRangeTest {
      * The image and order instruction budget of the created units.
      */
     private static final int INSTRUCTION_LIMIT = 10000;
+
     private static final int UNIT_CAPACITY = 3;
     private static final int SPRITE_CAPACITY = 6;
     private static final int IMAGE_CAPACITY = 32;
+
     /**
      * The pool indices of the first player's Marine, of the enemy Marine and of the first player's Scout.
      */
     private static final int MARINE_INDEX = 1;
     private static final int ENEMY_INDEX = 2;
     private static final int SCOUT_INDEX = 3;
+
     /**
      * The horizontal and vertical position of the enemy Marine, far from the units of the first player.
      */
@@ -51,6 +55,7 @@ final class WeaponRangeTest {
      * The horizontal position of the first player's Scout.
      */
     private static final int SCOUT_POSITION_X = 120;
+
     /**
      * The minimum range given to the air weapon of the Scout, smaller than {@code -1} as an unsigned DWORD.
      */
@@ -64,7 +69,7 @@ final class WeaponRangeTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

@@ -5,19 +5,20 @@ import org.fogofwarlabs.sc4j.engine.random.DeterministicRandom;
 import org.fogofwarlabs.sc4j.engine.random.RandomFactory;
 import org.fogofwarlabs.sc4j.engine.random.RandomState;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
 
 /**
- * Represents the shared 32-bit random state and call counters.
+ * Holds the shared 32-bit random state and the call counters of an SC:R game.
  * <p>
  * Generation advances the state as {@code state = state * 22695477 + 1} and returns bits 16-30. A call while the enable
  * flag is set also increments the total counter and, for a native call site, its source counter. A call while the enable
  * flag is zero returns zero (the lowest value of a range) without advancing them. Arithmetic uses 32-bit overflow.
  * <p>
- * Instances start enabled. Callers must reproduce the original enable/disable scopes. Diagnostic side effects and
- * accesses outside the {@value #SOURCE_COUNT} source counters are not modeled.
+ * Instances start enabled. The callers clear and restore the enable flag around the same calls as the native routines do.
+ * A call source is {@code 0} to {@code SOURCE_COUNT - 1}.
  * <p>
  * As the {@link DeterministicRandom} of the SC:R mod, the enable flag is game state (an EUD write can give it any value) and
  * the active flag is the tick runner's: {@link #setActive} records the runner's range without changing the enable flag, and
@@ -38,16 +39,17 @@ public final class LcgRandom implements DeterministicRandom {
 
     private static final int MULTIPLIER = 22695477;
     private static final int INCREMENT = 1;
+
     private static final int OUTPUT_SHIFT = 16;
     private static final int OUTPUT_MASK = 0x7FFF;
     private static final int OUTPUT_BITS = 15;
 
     /**
-     * The enable flag that {@link #setActive} writes for an active generator.
+     * The enable flag of a new generator.
      */
     private static final int ENABLED = 1;
     /**
-     * The enable flag of an inactive generator.
+     * The enable flag that disables generation.
      */
     private static final int DISABLED = 0;
 
@@ -123,7 +125,9 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * @return {@code true} inside the tick runner's active range, {@code false} otherwise; draws follow the enable flag ({@link #getEnabled()}), not this flag
+     * Draws follow the enable flag ({@link #getEnabled()}), not this flag.
+     *
+     * @return {@code true} inside the tick runner's active range, {@code false} otherwise
      */
     @Override
     public boolean isActive() {
@@ -131,7 +135,7 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Records the tick runner's active range; the enable flag, which decides whether a draw advances, stays as it is.
+     * Records the tick runner's active range. The enable flag stays as it is.
      *
      * @param active whether the runner's active range is open
      * @return the previous value
@@ -167,9 +171,11 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Returns the number of enabled calls of one source since the generator was created or its state restored.
+     * Returns the number of enabled calls of one source.
+     * <p>
+     * {@link #setState} resets the count to zero; {@link #restoreState} sets it to the saved count.
      *
-     * @param source the source
+     * @param source the call source, {@code 0} to {@code SOURCE_COUNT - 1}
      * @return the number of enabled calls of the source
      */
     public int getCallCount(int source) {
@@ -185,7 +191,7 @@ public final class LcgRandom implements DeterministicRandom {
 
 
     /**
-     * Replaces the state alone, as an EUD write to the state DWORD does: the call counters stay.
+     * Replaces the state without changing the call counters.
      *
      * @param state the new 32-bit state
      */
@@ -194,9 +200,11 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Draws the next value as a call of no native call site: it counts toward the total only.
+     * Draws the next value.
+     * <p>
+     * Returns {@code 0} while the enable flag is zero. The draw counts toward the total call count only.
      *
-     * @return the drawn value, {@code 0} up to {@code 32767}, or {@code 0} while the enable flag is zero
+     * @return the drawn value, {@code 0} up to {@code (1 << getOutputBits()) - 1}
      */
     @Override
     public int next() {
@@ -210,10 +218,12 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Draws the next value.
+     * Draws the next value and counts the draw toward the total and the source's call count.
+     * <p>
+     * Returns {@code 0} without counting while the enable flag is zero.
      *
-     * @param source the call source
-     * @return the drawn value, {@code 0} up to {@code 32767}, or {@code 0} while the enable flag is zero
+     * @param source the call source, {@code 0} to {@code SOURCE_COUNT - 1}
+     * @return the drawn value, {@code 0} up to {@code 32767}
      */
     public int next(int source) {
         if (this.enabled == DISABLED) {
@@ -227,24 +237,27 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Returns the next random value mapped into the given inclusive range.
+     * Draws the next value of an inclusive range and counts it as {@link #next(int)} does.
+     * <p>
+     * Returns {@code from} while the enable flag is zero.
      *
-     * @param source the call site index; only used for call counting
-     * @param from   the lower bound, inclusive
-     * @param to     the upper bound, inclusive
-     * @return the next value in the range {@code from..to}
+     * @param source the call source, {@code 0} to {@code SOURCE_COUNT - 1}
+     * @param from   the lowest value
+     * @param to     the highest value, at least {@code from}
+     * @return the drawn value, {@code from} up to {@code to}
      */
     public int next(int source, int from, int to) {
         return from + ((this.next(source) * (to - from + 1)) >>> OUTPUT_BITS);
     }
 
     /**
-     * Draws the next value of an inclusive range as a call of no native call site: the range mapping of
-     * {@link #next(int, int, int)}, which does not check the bounds, over one value of {@link #next()}.
+     * Draws the next value of an inclusive range. One call draws exactly one value of {@link #next}.
+     * <p>
+     * Returns {@code minimum} while the enable flag is zero. The draw counts toward the total call count only.
      *
      * @param minimum the lowest value
      * @param maximum the highest value, at least {@code minimum}
-     * @return the drawn value, {@code minimum} up to {@code maximum}, or {@code minimum} while the enable flag is zero
+     * @return the drawn value, {@code minimum} up to {@code maximum}
      */
     @Override
     public int nextRange(int minimum, int maximum) {
@@ -252,8 +265,9 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Saves the complete game state of the generator: the state, the enable flag and the counters; the runner's active flag
-     * is not part of it.
+     * Saves the generator state, without the active flag.
+     * <p>
+     * The saved state holds the generator state, the enable flag and the call counters.
      *
      * @return the saved state
      */
@@ -271,10 +285,10 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Restores a state saved by a generator of the same implementation; the runner's active flag stays as it is.
+     * Restores a state saved by a generator of the same implementation; the active flag stays as it is.
      *
      * @param state the saved state
-     * @throws IllegalArgumentException if the state was not saved by a generator of this implementation and source count
+     * @throws IllegalArgumentException if the state was not saved by a generator of this implementation
      */
     @Override
     public void restoreState(@NotNull RandomState state) {
@@ -292,13 +306,15 @@ public final class LcgRandom implements DeterministicRandom {
     }
 
     /**
-     * Mixes this part of the simulation state into the hash: the state and the enable flag. The call counters are
-     * diagnostics and stay out.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes the state and the enable flag; the call counters are not mixed.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         hash.mix(this.state);
         hash.mix(this.enabled);
     }

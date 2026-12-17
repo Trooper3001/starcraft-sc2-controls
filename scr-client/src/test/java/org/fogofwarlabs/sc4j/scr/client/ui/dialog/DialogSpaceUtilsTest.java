@@ -48,9 +48,9 @@ final class DialogSpaceUtilsTest {
     private static final int BUTTON_HEIGHT = 34;
 
     /**
-     * The offset of an interface pixel's centre from its corner.
+     * The offset of an interface pixel's center from its corner.
      */
-    private static final float PIXEL_CENTRE = 0.5f;
+    private static final float PIXEL_CENTER = 0.5f;
 
     /**
      * A {@code 1920x1080} window at the display scale {@code 1.5}: the interface letterboxed at a fractional scale.
@@ -58,17 +58,20 @@ final class DialogSpaceUtilsTest {
     private static final int FULL_HD_WIDTH = 1920;
     private static final int FULL_HD_HEIGHT = 1080;
     private static final float THREE_HALVES_SCALE = 1.5f;
+
     /**
      * A {@code 1280x960} window at the display scale {@code 2}: twice the interface space.
      */
     private static final int DOUBLE_WIDTH = 1280;
     private static final int DOUBLE_HEIGHT = 960;
     private static final float DOUBLE_SCALE = 2;
+
     /**
-     * A {@code 1600x480} window at one pixel per logical unit: the interface centred horizontally.
+     * A {@code 1600x480} window at one pixel per logical unit: the interface centered horizontally.
      */
     private static final int WIDE_WIDTH = 1600;
     private static final int WIDE_HEIGHT = 480;
+
     /**
      * The user's interface scale of every window.
      */
@@ -171,8 +174,8 @@ final class DialogSpaceUtilsTest {
             DialogSpaceUtils.place(space, layout, surface);
 
             for (int[] point : points) {
-                float x = layout.toScreenX(point[0] + PIXEL_CENTRE);
-                float y = layout.toScreenY(point[1] + PIXEL_CENTRE);
+                float x = layout.toScreenX(point[0] + PIXEL_CENTER);
+                float y = layout.toScreenY(point[1] + PIXEL_CENTER);
                 String description = surface + " at " + point[0] + "," + point[1];
 
                 Assertions.assertEquals(point[2], layout.findControl(dialog, buttons, x, y), description);

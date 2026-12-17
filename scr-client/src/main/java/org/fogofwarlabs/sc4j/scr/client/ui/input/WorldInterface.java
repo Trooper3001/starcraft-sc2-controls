@@ -94,7 +94,9 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     private static final long DOUBLE_RECALL_MILLISECONDS = 500;
 
     private static final int MARKER_LIMIT = 8;
+
     private static final int LANDING_ERROR_STRING = 863;
+
     private static final int DEFAULT_VIEW_WIDTH = 640;
     private static final int DEFAULT_VIEW_HEIGHT = 480;
 
@@ -230,7 +232,7 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
      */
     private final class MapClicks implements InterfaceMode.TargetHandler, CommandAction {
         /**
-         * @return {@code true}: the right click is issued at the pointed target
+         * @return {@code true}
          */
         @Override
         public boolean isTargeted() {
@@ -307,6 +309,7 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
         return selections.getControlGroupHandle(player, group, position);
     }
 
+
     private final @NotNull ConsoleModel console;
     private final boolean executesCommands;
     /**
@@ -367,7 +370,8 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
      * @param console          the console whose selection, mode and command card are used
      * @param sink             the engine sink of the submitted commands
      * @param commandTypes     the native command types by type byte
-     * @param executesCommands whether submitted commands are executed; a replay viewer shows clicked units as a local selection instead of sending selection commands
+     * @param executesCommands whether submitted commands are executed; a replay viewer shows clicked units as a local selection instead of
+     *                         sending selection commands
      * @param sceneClock       the scene clock of the client's frames in milliseconds
      */
     public WorldInterface(@NotNull ConsoleModel console,
@@ -462,7 +466,7 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
-     * @return the viewing player, whose color draws the ground click markers and the placement preview
+     * @return the viewing player, whose colour draws the ground click markers and the placement preview
      */
     @Override
     public int getViewingPlayer() {
@@ -654,7 +658,8 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
-     * @return the cursor context over the map view: the drag, an edge scroll ({@link ScrCursorUtils}), a target or a magnifier over the hovered unit's owner, or the arrow
+     * @return the cursor context over the map view: the drag, an edge scroll ({@link ScrCursorUtils}), a target or a magnifier over the
+     *         hovered unit's owner, or the arrow
      */
     public @NotNull CursorContext getCursor() {
         return this.cursor;
@@ -1177,7 +1182,8 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
      * @param alt     whether Alt is held: a single chosen unit first recalls its selection history record
      * @return the effect of the click
      */
-    public @NotNull CommandInput.Result selectFromPanel(@NotNull Unit clicked, @NotNull List<Unit> shown, boolean shift, boolean control, boolean alt) {
+    public @NotNull CommandInput.Result selectFromPanel(@NotNull Unit clicked, @NotNull List<Unit> shown,
+                                                        boolean shift, boolean control, boolean alt) {
         List<Unit> chosen = new ArrayList<>();
 
         if (shift) {
@@ -1248,8 +1254,10 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
-     * Sends a right click ({@code 0x60}) at a map position and records its marker: a remembered building under the point flashes and its type
-     * is sent as the command's unit type; otherwise a clicked unit flashes or the move marker is placed, and the unit type is none.
+     * Handles a right button press over the map view: cancels a waiting targeting or placement mode, else sends a right click ({@code 0x60}) at
+     * the map position and records its marker. Without such a mode, an empty selection ignores the press. A remembered building under the point
+     * flashes and its type is sent as the command's unit type; otherwise a clicked unit flashes or the move marker is placed, and the unit type
+     * is none.
      *
      * @param mapX   the map x coordinate
      * @param mapY   the map y coordinate
@@ -1607,8 +1615,8 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
-     * Drops markers shown for at least a number of frames; a move marker created on frame {@code F} is shown through {@code F + lifetime - 1}, a
-     * flash until its timer ({@link #FLASH_TIMER}) has run down, through {@code F + FLASH_TIMER}.
+     * Drops the expired markers and the markers of a frame after the current one. A move marker created on frame {@code F} is shown through
+     * {@code F + lifetime - 1}, a flash until its timer ({@link #FLASH_TIMER}) has run down, through {@code F + FLASH_TIMER}.
      *
      * @param currentFrame the current game frame
      * @param lifetime     the move marker lifetime in frames
@@ -1947,7 +1955,8 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     /**
      * Sends a selection command of the local player with the units' handles.
      *
-     * @param opcode the command: {@link ReplayCommandIds#SELECT_121}, {@link ReplayCommandIds#SELECT_ADD_121} or {@link ReplayCommandIds#SELECT_REMOVE_121}
+     * @param opcode the command: {@link ReplayCommandIds#SELECT_121}, {@link ReplayCommandIds#SELECT_ADD_121} or
+     *               {@link ReplayCommandIds#SELECT_REMOVE_121}
      * @param units  the units, at most twelve
      * @param pool   the unit pool that gives the handles
      */
@@ -2031,7 +2040,7 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
-     * Chooses drag, edge-scroll, targeting or magnifier cursors using the current hovered unit and player relations.
+     * Chooses drag, edge-scroll, targeting or magnifier cursors from the hovered unit, its owner and the alliances.
      *
      * @return the cursor over the map view
      */

@@ -35,17 +35,19 @@ public final class HotkeyProfile {
     public static final int HOTKEYS_DISABLED_FLAG = 1;
 
     /**
-     * The highlight color code of the appended key (yellow).
+     * The highlight colour code of the appended key (yellow).
      */
     private static final char HIGHLIGHT_CODE = 0x03;
     /**
-     * The code that restores the default color.
+     * The code that restores the default colour.
      */
     private static final char RESTORE_CODE = 0x01;
+
     /**
      * The diagnostic text of a string without a name ({@code %d} the id).
      */
     private static final @NotNull String TOO_SHORT_FORMAT = "## STR %d TOO SHORT (CHotkeyProfile::GetHotkeyNameText)";
+
     private static final int FIRST_COLOR_RANGE_START = 0x01;
     private static final int FIRST_COLOR_RANGE_END = 0x08;
     private static final int SECOND_COLOR_RANGE_START = 0x0E;
@@ -67,7 +69,7 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Replaces the button key, keeps its type byte, strips body color codes and appends the highlighted key label.
+     * Replaces the button key, keeps its type byte, strips body colour codes and appends the highlighted key label.
      *
      * @param value the plain button string
      * @param key   the replacement key code point
@@ -94,10 +96,10 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Removes the four color-code ranges while preserving tabs, line breaks and other control characters.
+     * Removes the four colour-code ranges while preserving tabs, line breaks and other control characters.
      *
      * @param body the string body
-     * @return the body without color codes
+     * @return the body without colour codes
      */
     static @NotNull String stripColorCodes(@NotNull String body) {
         StringBuilder result = new StringBuilder(body.length());
@@ -116,6 +118,7 @@ public final class HotkeyProfile {
 
         return result.toString();
     }
+
 
     private final @NotNull StatText text;
     private final @NotNull Map<Integer, Integer> keys;
@@ -162,7 +165,7 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Gets the installed button string for the ID.
+     * Returns the installed button string of an id.
      *
      * @param id the one-based {@code stat_txt} id
      * @return the plain string, or the profile entry's transformed string
@@ -227,7 +230,7 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Gets the button name without its first code point, type byte or color codes.
+     * Returns the button name without its first code point, type byte or colour codes.
      * Returns the stored diagnostic text when the string is too short to contain that prefix.
      *
      * @param id the one-based {@code stat_txt} id

@@ -21,8 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks that the execution of a CHK trigger record is the engine running trigger of its record over the native execution state, with an engine
- * trigger whose records are the record's conditions and actions as the trigger walk reads them, and whose snapshot keeps whole record bytes only.
+ * Checks the engine running trigger of a CHK trigger record: its engine trigger records, execution state, waits and snapshot.
  */
 final class ScrRunningTriggerTest {
     private static final int OWNER = 0;
@@ -31,6 +30,13 @@ final class ScrRunningTriggerTest {
 
     private static final int SET_RESOURCES_ACTION = 0;
     private static final int WAIT_ACTION = 1;
+    private static final int SET_DEATHS_ACTION = 1;
+
+    private static final int DEATHS_MASK = 0xFF00;
+    /**
+     * A marker WORD that differs from the mask marker in its high byte only; its low byte is also the high byte of the extension WORD.
+     */
+    private static final int UNMASKED_MARKER = TriggerRecordCodec.MASK_MARKER & 0xFF;
 
     private static final int WAIT_TIME = 3 * GameSpeed.NORMAL_DURATION;
     private static final int SHORT_WAIT = GameSpeed.NORMAL_DURATION + 1;
@@ -64,8 +70,10 @@ final class ScrRunningTriggerTest {
          */
         @Override
         public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
-            writer.writeBytes(TriggerRecordCodec.exportRecord(this.running));
             writer.writeInt(OWNER);
+            writer.writeInt(this.running.executionFlags);
+            writer.writeInt(this.running.currentActionIndex);
+            writer.writeLong(this.running.startedActions);
             writer.writeBoolean(true);
             writer.writeBytes(new byte[this.keptLength]);
             writer.writeBoolean(false);
@@ -75,11 +83,43 @@ final class ScrRunningTriggerTest {
          * Reads this part of the simulation state back, replacing the current values.
          *
          * @param reader the reader of the snapshot
-         * @throws IOException if the snapshot ends early or its values do not fit this part (another size, an unknown reference or a part one side lacks)
+         * @throws IOException if the snapshot ends early or its values do not fit this part
          */
         @Override
         public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
-            this.running.readSnapshot(reader);
+            this.running.readSnapshot(reader, new byte[TriggerRecordCodec.RECORD_SIZE]);
+        }
+    }
+
+    /**
+     * The snapshot part of one execution ({@link ScrRunningTrigger#writeSnapshot}).
+     */
+    private static final class ExecutionPart implements SnapshotContributor {
+        private final @NotNull ScrRunningTrigger running;
+
+        private ExecutionPart(@NotNull ScrRunningTrigger running) {
+            this.running = running;
+        }
+
+        /**
+         * Writes this part of the simulation state.
+         *
+         * @param writer the writer of the snapshot
+         */
+        @Override
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            this.running.writeSnapshot(writer);
+        }
+
+        /**
+         * Reads this part of the simulation state back, replacing the current values.
+         *
+         * @param reader the reader of the snapshot
+         * @throws IOException if the snapshot ends early or its values do not fit this part
+         */
+        @Override
+        public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+            this.running.readSnapshot(reader, new byte[TriggerRecordCodec.RECORD_SIZE]);
         }
     }
 
@@ -96,7 +136,7 @@ final class ScrRunningTriggerTest {
     }
 
     /**
-     * Encodes a record of one owner that never holds: Set Resources of the current player at an action, nothing else.
+     * Encodes a record of one owner with a Never condition and a Set Resources action for the current player.
      *
      * @param records            the record bytes
      * @param index              the index of the record
@@ -172,6 +212,24 @@ final class ScrRunningTriggerTest {
 
     private static int readActionFlags(@NotNull ScrRunningTrigger running, int action) {
         return running.readByte(TriggerRecordCodec.ACTIONS_OFFSET + action * TriggerRecordCodec.ACTION_SIZE + TriggerRecordCodec.ACTION_FLAGS_FIELD);
+    }
+
+    /**
+     * Creates the execution of a record of the owner whose second action is a Set Deaths with a mask in its location DWORD ({@link #putRecord}).
+     *
+     * @param marker the mask marker WORD of the Set Deaths
+     * @return the execution of the owner
+     */
+    private static @NotNull ScrRunningTrigger createSetDeathsExecution(int marker) {
+        byte[] bytes = new byte[TriggerRecordCodec.RECORD_SIZE];
+        ByteBuffer record = putRecord(bytes, 0, OWNER, SET_RESOURCES_ACTION);
+        int setDeaths = TriggerRecordCodec.ACTIONS_OFFSET + SET_DEATHS_ACTION * TriggerRecordCodec.ACTION_SIZE;
+
+        putAction(record, SET_DEATHS_ACTION, TriggerActionIds.SET_DEATHS, 0);
+        record.putInt(setDeaths + TriggerRecordCodec.ACTION_LOCATION_FIELD, DEATHS_MASK);
+        record.putShort(setDeaths + TriggerRecordCodec.ACTION_MARKER_FIELD, (short) marker);
+
+        return createContext(createPlayers(), bytes).playerRecords[OWNER][0];
     }
 
 
@@ -396,5 +454,113 @@ final class ScrRunningTriggerTest {
 
         Assertions.assertThrows(IOException.class, () -> SystemSnapshotScenario.copySnapshot(shorter, shorter));
         Assertions.assertThrows(IOException.class, () -> SystemSnapshotScenario.copySnapshot(longer, longer));
+    }
+
+    /**
+     * Checks the state hash after a snapshot read of a started action.
+     * <p>
+     * The snapshot writes the started bits of an execution apart from the record bytes, whose action flags may carry other started bits.
+     */
+    @Test
+    void compute_state_hash_should_be_equal_after_a_snapshot_read_of_a_started_action() throws IOException {
+        ScrRunningTrigger running = createContext(createPlayers(), OWNER).playerRecords[OWNER][0];
+
+        running.startedActions = 1L << WAIT_ACTION;
+
+        int hash = running.computeStateHash(0);
+
+        SystemSnapshotScenario.copySnapshot(new ExecutionPart(running), new ExecutionPart(running));
+
+        Assertions.assertEquals(1L << WAIT_ACTION, running.startedActions);
+        Assertions.assertEquals(hash, running.computeStateHash(0));
+    }
+
+    @Test
+    void read_snapshot_should_keep_the_mask_marker_of_a_masked_set_deaths_action() throws IOException {
+        ScrRunningTrigger masked = createSetDeathsExecution(TriggerRecordCodec.MASK_MARKER);
+        ScrRunningTrigger unmasked = createSetDeathsExecution(UNMASKED_MARKER);
+
+        Assertions.assertTrue(masked.definition.getAction(SET_DEATHS_ACTION).isMasked());
+        Assertions.assertFalse(unmasked.definition.getAction(SET_DEATHS_ACTION).isMasked());
+        Assertions.assertNotEquals(masked.computeStateHash(0), unmasked.computeStateHash(0));
+
+        int hash = masked.computeStateHash(0);
+
+        SystemSnapshotScenario.copySnapshot(new ExecutionPart(masked), new ExecutionPart(masked));
+
+        Assertions.assertTrue(masked.definition.getAction(SET_DEATHS_ACTION).isMasked());
+        Assertions.assertEquals(hash, masked.computeStateHash(0));
+    }
+
+    @Test
+    void compute_state_hash_should_follow_the_written_record_bytes_and_the_player() throws IOException {
+        ScrTriggerContext context = createContext(createPlayers(), OWNER);
+        ScrRunningTrigger running = context.playerRecords[OWNER][0];
+
+        running.writeByte(TriggerRecordCodec.FLAGS_OFFSET, TriggerFlags.EXECUTION_DISABLED);
+        running.setDone(false);
+
+        int written = running.computeStateHash(0);
+
+        running.writeByte(TriggerRecordCodec.FLAGS_OFFSET, 0);
+
+        int writtenBack = running.computeStateHash(0);
+
+        Assertions.assertNotEquals(written, writtenBack);
+
+        running.bind(context, OTHER_PLAYER);
+
+        Assertions.assertNotEquals(writtenBack, running.computeStateHash(0));
+
+        ScrRunningTrigger other = createContext(createPlayers(), OWNER).playerRecords[OWNER][0];
+
+        other.writeByte(TriggerRecordCodec.FLAGS_OFFSET, TriggerFlags.EXECUTION_DISABLED);
+        other.setDone(false);
+
+        SystemSnapshotScenario.copySnapshot(new ExecutionPart(other), new ExecutionPart(running));
+
+        Assertions.assertEquals(other.computeStateHash(0), running.computeStateHash(0));
+    }
+
+    @Test
+    void read_snapshot_should_restore_written_record_bytes_into_an_execution_of_another_record() throws IOException {
+        ScrTriggerContext context = createContext(createPlayers(), OWNER);
+        ScrRunningTrigger written = context.playerRecords[OWNER][0];
+        ScrRunningTrigger target = createSetDeathsExecution(TriggerRecordCodec.MASK_MARKER);
+        int setResources = TriggerRecordCodec.ACTIONS_OFFSET + SET_RESOURCES_ACTION * TriggerRecordCodec.ACTION_SIZE;
+
+        written.writeDword(setResources + TriggerRecordCodec.ACTION_SECONDARY_FIELD, MINERALS + 1);
+        written.writeByte(TriggerRecordCodec.OWNERS_OFFSET + OTHER_PLAYER, 1);
+        written.startedActions     = 1L << WAIT_ACTION;
+        written.currentActionIndex = WAIT_ACTION;
+        written.setRepeating(true);
+        written.bind(context, OTHER_PLAYER);
+
+        SystemSnapshotScenario.copySnapshot(new ExecutionPart(written), new ExecutionPart(target));
+
+        Assertions.assertArrayEquals(TriggerRecordCodec.exportRecord(written), TriggerRecordCodec.exportRecord(target));
+        Assertions.assertTrue(target.isRecordBytesWritten());
+        Assertions.assertTrue(target.isWaiting());
+        Assertions.assertEquals(MINERALS + 1, target.definition.getAction(SET_RESOURCES_ACTION).getSecondaryOperand());
+        Assertions.assertEquals(written.computeStateHash(0), target.computeStateHash(0));
+        Assertions.assertArrayEquals(SystemSnapshotScenario.captureSnapshot(new ExecutionPart(written)),
+                                     SystemSnapshotScenario.captureSnapshot(new ExecutionPart(target)));
+    }
+
+    @Test
+    void read_snapshot_should_restore_an_execution_without_kept_record_bytes() throws IOException {
+        ScrRunningTrigger source = createSetDeathsExecution(TriggerRecordCodec.MASK_MARKER);
+        ScrRunningTrigger target = createContext(createPlayers(), OWNER).playerRecords[OWNER][0];
+
+        source.reset(source.definition, TriggerFlags.EXECUTION_PRESERVE, SET_DEATHS_ACTION, 1L << SET_DEATHS_ACTION);
+
+        SystemSnapshotScenario.copySnapshot(new ExecutionPart(source), new ExecutionPart(target));
+
+        Assertions.assertArrayEquals(TriggerRecordCodec.exportRecord(source), TriggerRecordCodec.exportRecord(target));
+        Assertions.assertFalse(target.isRecordBytesWritten());
+        Assertions.assertTrue(target.definition.getAction(SET_DEATHS_ACTION).isMasked());
+        Assertions.assertEquals(source.computeStateHash(0), target.computeStateHash(0));
+        Assertions.assertArrayEquals(SystemSnapshotScenario.captureSnapshot(new ExecutionPart(source)),
+                                     SystemSnapshotScenario.captureSnapshot(new ExecutionPart(target)));
     }
 }

@@ -241,7 +241,6 @@ public final class ComputerOrders {
     private static final int MERGE_SOURCE_STATES = 1 << ComputerRegionStates.IDLE | 1 << ComputerRegionStates.ALLY_TOWN |
                                                    1 << ComputerRegionStates.TOWN | 1 << ComputerRegionStates.ATTACK_GATHERING |
                                                    1 << ComputerRegionStates.ATTACK_LAUNCHED;
-
     /**
      * The region states below {@link ComputerRegionStates#ATTACK_LAUNCHED}, one bit per state, whose Dark Templar are taken first.
      */
@@ -635,7 +634,7 @@ public final class ComputerOrders {
      * switches its owner to computer behavior: the owner's player type becomes computer, both alliance BYTEs between the
      * two owners become enemy, and the unit attacks the target (with its {@code units.dat} Attack Unit order, after clearing its
      * order targets; also for its turret) when it can, otherwise it returns to its {@code units.dat} Return to Idle order. The
-     * computer AI adopts it; every other live, non-subunit unit of the owner returns to idle (a unit in a Bunker guards
+     * computer player adopts it; every other live, non-subunit unit of the owner returns to idle (a unit in a Bunker guards
      * it, another loaded unit keeps its order), its turret attacks the same target, and it is adopted too. The automatic
      * target is always cleared.
      *
@@ -1564,7 +1563,7 @@ public final class ComputerOrders {
                 this.game.getUnitPointMovement().moveToPoint(unit, terrain.getCenterX(region), terrain.getCenterY(region));
             }
         } else if (type == ScrUnitIds.TERRAN_COMSAT_STATION) {
-            // The spell routine has no Comsat case, so it only reads the countdown.
+            // The spell routine only reads the countdown for a Comsat Station.
             ComputerSpells.cast(phase, this.game, unit, false);
         } else if (type == ScrUnitIds.TERRAN_NUCLEAR_SILO) {
             // A Nuclear Silo below its define_max arms a Nuclear Missile.
@@ -1921,7 +1920,7 @@ public final class ComputerOrders {
             int position = phase.getPlacement().find(computer, worker, type, (short) origin, origin >> Short.SIZE, PLACEMENT_RADIUS);
 
             if (position == -1) {
-                // The placement error code is read without effect: the request fails and the worker branch returns.
+                // A failed placement search drops the request.
                 this.popRequest(computer, false);
 
                 return false;

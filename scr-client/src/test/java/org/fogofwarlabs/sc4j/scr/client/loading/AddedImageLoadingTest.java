@@ -23,6 +23,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.WorldSkin;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -52,9 +53,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks that the loading screen's tasks prepare the images a mod adds before a game, as they prepare the installed images: the client data loads
- * their SD frames and the HD image set uploads them and counts them in its progress, so that the game creates and first draws an added unit with no
- * frame file read and no texture upload, in the HD and the classic graphics.
+ * Checks that the loading screen's tasks prepare the images a mod adds before a game, as they prepare the installed images: the client data
+ * loads their SD frames and the HD image set uploads them and counts them in its progress; the game then creates and first draws an added unit
+ * with no frame file read and no texture upload, in HD and SD graphics.
  */
 @RequiresInstallation
 final class AddedImageLoadingTest {
@@ -117,25 +118,25 @@ final class AddedImageLoadingTest {
 
         ClientPlatform platform = new LwjglPlatform(VideoDecoder.NONE);
 
-        try (ClientHost host = platform.createHost(); ScrInstallation installation = ScrInstallation.open(ExternalInput.INSTALLATION.getPath())) {
+        try (ClientHost host = platform.createHost();
+             ScrInstallation installation = ScrInstallation.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             HostWindow window = host.createWindow(WindowSettings.builder(AddedImageLoadingTest.class.getSimpleName(), FRAME_SIZE, FRAME_SIZE)
                                                                 .build());
 
-            // As in a mod run: a mod's content extension registers the images it adds when the installation is opened, so the game data and its
-            // added images are complete before the client opens.
+            // Registers the added images as a mod's content extension does when the installation opens, before the client opens.
             GameData gameData = installation.getGameData();
             AddedGraphicsScenario added = AddedGraphicsScenario.register(gameData);
             ScrAddedGraphics graphics = gameData.getAddedGraphics();
 
-            try (ClientContext client = ClientContext.open(platform, window.getGraphicsDevice(),
+            try (ClientContext client = ClientContext.open(platform, TestWorkUtils.getScope(), window.getGraphicsDevice(),
                                                            ClientLaunchScenario.createLayout(root), installation, LOCALE,
                                                            new UiLayerStack(), () -> null,
                                                            null,
                                                            BeaconLinkAccess.NONE, ScrTextPresenter.UNCHANGED,
                                                            ReleaseStatus.of(Sc4jVersion.CURRENT, ReleaseState.UNKNOWN, null))) {
                 // As at the client start: the image set's task runs after the client data task.
-                HdImageSet images = new HdImageSet(HdAnimations.load(client.getResources(), HdRenderAssets.Quality.HD2, null), false,
-                                                   window.getGraphicsDevice());
+                HdImageSet images = new HdImageSet(client.getWork(), HdAnimations.load(client.getResources(), HdRenderAssets.Quality.HD2, null),
+                                                   false, window.getGraphicsDevice());
                 HdImageSetLoadTask imageTask = new HdImageSetLoadTask(images);
                 LoadingService loading = new LoadingService();
 
@@ -200,10 +201,11 @@ final class AddedImageLoadingTest {
                                                 "The game creates the added images without reading their frames.");
 
                         checkFirstFrame(world, skin.prepareHdScene(true, false, SCENE_TIME_MILLISECONDS), game, added, "HD2");
+
                         Assertions.assertEquals(textureBytes, images.getTextureBytes(), "HD2: the first frame uploads no image.");
 
                         world.setRenderScaleLimit(1);
-                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getResources(), map.getTileset()), game, added, "classic");
+                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getResources(), map.getTileset()), game, added, "SD");
                     } finally {
                         skin.closeHdScene();
                         skin.closeClassicScene();

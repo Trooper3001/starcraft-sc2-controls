@@ -20,9 +20,9 @@ import java.util.function.Consumer;
 
 /**
  * Issues the commands of the SC:R game interface as an engine {@link CommandIssuer}: the native command types of a command registry
- * ({@link #getCommandType}), submitted for the player whose console is shown. The input to command steps are the engine
- * {@link StandardCommandIssuer}'s, over the console's selection, the interface mode's targeting and the SC:R picker; the one standard issuer
- * asks for the shown player at each use, so it follows the console when it shows another player (a replay viewer switching players).
+ * ({@link #getCommandType}), submitted for the player whose console is shown. The steps from input to command are those of one engine
+ * {@link StandardCommandIssuer} over the console's selection, the interface mode's targeting and the SC:R picker. The standard issuer asks for
+ * the shown player at each use, so it follows the console when the console shows another player (a replay viewer switching players).
  * <p>
  * The command card, the map clicks, the hotkeys, the minimap pings and the selections submit through it; the sink decides where the commands
  * go (the outgoing turn of a live game, the replay viewer's refusal).
@@ -108,7 +108,7 @@ public final class ScrCommandIssuer implements CommandIssuer {
     }
 
     /**
-     * Sets the receiver of the refusals of the actions the player tries to run, for example to show a message.
+     * Sets the receiver of the refusals of the actions the player tries to run.
      *
      * @param refusalListener the receiver, or {@code null} for none
      */
@@ -118,7 +118,7 @@ public final class ScrCommandIssuer implements CommandIssuer {
     }
 
     /**
-     * @return the targeted action waiting for its target, or {@code null}
+     * @return the targeted action waiting for its target, or {@code null} if none
      */
     @Override
     public @Nullable CommandAction getPendingAction() {
@@ -147,7 +147,7 @@ public final class ScrCommandIssuer implements CommandIssuer {
     }
 
     /**
-     * Submits one command of the local player to the receiver of the commands; an observer's issuer submits nothing.
+     * Submits one command of the local player to the command receiver. An issuer without a player submits nothing.
      *
      * @param <C>     the command class
      * @param type    the command type
@@ -159,9 +159,8 @@ public final class ScrCommandIssuer implements CommandIssuer {
     }
 
     /**
-     * Runs an action for the selected units: an action without a target issues its commands now, a targeted one becomes the pending action;
-     * an action the player cannot run now does neither, and its refused verdict goes to the refusal listener. A key binding or a command card
-     * button calls it.
+     * Runs an action for the selected units. An action without a target issues its commands at once and a targeted one becomes the pending
+     * action; a refused action does neither and its verdict goes to the refusal listener.
      *
      * @param action the action
      * @param queued whether the commands queue after the units' current orders
@@ -184,7 +183,7 @@ public final class ScrCommandIssuer implements CommandIssuer {
 
     /**
      * Handles an input event: a bound key runs its action, Escape or a right press cancels the pending action, a left press on the map issues
-     * the pending action and a right press on the map the default action.
+     * the pending action and a right press on the map issues the default action.
      *
      * @param event the event
      * @return {@code true} if the event ran, issued or cancelled an action or a pending action refused the target, {@code false} otherwise

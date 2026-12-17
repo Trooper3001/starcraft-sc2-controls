@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrResources;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.ability.TwoUnitGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -18,8 +19,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the engine harvest view over SC:R harvesting: the resource kinds of the native container types, what a worker carries by its carrying
- * flags, the container amounts, the container and drop-off searches, the reach of a worker and the absent trip steps.
+ * Checks the engine {@link HarvestSystem} view of SC:R harvesting: container kinds, carried resources, container amounts, searches,
+ * worker reach and the absent trips.
  */
 final class ScrHarvestSystemTest {
     /**
@@ -30,6 +31,7 @@ final class ScrHarvestSystemTest {
      * The amount the mineral field and the geyser of the scenario hold.
      */
     private static final int CONTAINER_AMOUNT = 1500;
+
     /**
      * A search range that covers the scenario's map.
      */
@@ -75,7 +77,7 @@ final class ScrHarvestSystemTest {
     @Test
     @RequiresInstallation
     void resource_queries_read_the_native_containers_and_search_with_the_unit_finder() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = TwoUnitGameScenario.createGame(data, ScrUnitIds.ZERG_DRONE, ScrUnitIds.RESOURCE_MINERAL_FIELD,
                                                        ScrUnitIds.RESOURCE_VESPENE_GEYSER);
             UnitPool pool = game.getUnitSystem().requireUnitPool();
@@ -104,7 +106,7 @@ final class ScrHarvestSystemTest {
     @Test
     @RequiresInstallation
     void is_in_reach_should_use_the_mining_reach_for_minerals_and_the_trip_arrival_otherwise() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = TwoUnitGameScenario.createGame(data, ScrUnitIds.ZERG_DRONE, ScrUnitIds.RESOURCE_MINERAL_FIELD,
                                                        ScrUnitIds.RESOURCE_VESPENE_GEYSER);
             UnitPool pool = game.getUnitSystem().requireUnitPool();

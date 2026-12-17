@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.engine.client.render.Canvas;
 import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.engine.client.text.Font;
 import org.fogofwarlabs.sc4j.engine.client.text.TextColorHook;
+import org.fogofwarlabs.sc4j.engine.client.text.TextLayout;
 import org.fogofwarlabs.sc4j.engine.client.text.TextStyle;
 import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
 import org.fogofwarlabs.sc4j.engine.resource.text.FontFace;
@@ -19,23 +20,22 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Draws bitmap game-font records with a distance-field atlas or a configured TrueType fallback chain. Text color codes select the glyph tint, with a
- * bitmap drop shadow above render scale {@code 1}.
+ * Draws bitmap game-font records from an atlas texture or through a configured TrueType fallback chain. Text colour codes select the glyph tint;
+ * bitmap glyphs get a drop shadow above render scale {@code 1}.
  * <p>
- * It is the engine {@link Font} of the SC:R interface: an engine text user (a HUD block, an engine control, {@link
- * org.fogofwarlabs.sc4j.engine.client.text.TextLayout}) measures and draws FNT text through it as the native paths do. Its default
- * {@link TextStyle} has the kerning and the game's {@code tfontgam} code colors; the interface text layout ({@link InterfaceText}) draws every
- * line through the engine form with the style of the caller: the screen's code table ({@link InterfaceCodeColors}), the kerning switch of the
- * format and the screen pixels per interface pixel as the scale, the pen in screen pixels. The glyphs live in the atlas of the
- * {@link InterfaceRenderer} the font was loaded with.
+ * The font is the engine {@link Font} of the SC:R interface, used by engine text users such as
+ * {@link TextLayout}. Its default {@link TextStyle} has the kerning and the game's {@code tfontgam}
+ * code colours. {@link InterfaceText} draws every line through the engine form with the caller's style: the screen's code table
+ * ({@link InterfaceCodeColors}), the kerning switch and the screen pixels per interface pixel as the scale, with the pen in screen pixels.
+ * The glyphs live in the atlas of the {@link InterfaceRenderer} the font was loaded with.
  */
 public final class InterfaceFont implements Font {
     /**
-     * The control codes {@code 0x00..0x1F}: color, alignment and layout codes, which are not glyphs.
+     * The control codes {@code 0x00..0x1F}: colour, alignment and layout codes, which are not glyphs.
      */
     static final int CONTROL_CODE_COUNT = 0x20;
     /**
-     * The color code that restores the previous color.
+     * The colour code that restores the previous colour.
      */
     static final int RESTORE_COLOR_CODE = 0x01;
     /**
@@ -44,15 +44,15 @@ public final class InterfaceFont implements Font {
     static final int MAXIMUM_HEIGHT_OFFSET = 11;
 
     /**
-     * The color code whose color unlisted codes use.
+     * The colour code whose colour unlisted codes use.
      */
     private static final int DEFAULT_COLOR_CODE = 2;
     /**
-     * The packed color of {@link #DEFAULT_COLOR_CODE}.
+     * The packed colour of {@link #DEFAULT_COLOR_CODE}.
      */
     private static final int DEFAULT_CODE_COLOR = 0xB8B8E8FF;
     /**
-     * The colors of the text codes: the palette entry of byte {@code 1} of each {@code tfontgam} entry.
+     * The colours of the text codes: the palette entry of byte {@code 1} of each {@code tfontgam} entry.
      */
     private static final int @NotNull [] CODE_COLORS = new int[CONTROL_CODE_COUNT];
     /**
@@ -68,39 +68,42 @@ public final class InterfaceFont implements Font {
      * The mask of an unsigned {@code .fnt} byte.
      */
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The layout characters tab and space.
      */
     private static final char TAB = '\t';
     private static final char SPACE = ' ';
+
     /**
-     * The packed color of the bitmap glyphs' drop shadow: black at alpha {@code 0xBF}.
+     * The packed colour of the bitmap glyphs' drop shadow: black at alpha {@code 0xBF}.
      */
     private static final int BITMAP_SHADOW_COLOR = 0x000000BF;
     /**
-     * The {@code tfontgam} code colors: code and packed RGB.
+     * The {@code tfontgam} code colours: code and packed RGB.
      */
     private static final int @NotNull [][] TFONTGAM_COLORS = {
             {2, 0xB8B8E8}, {3, 0xDCDC3C}, {4, 0xFFFFFF}, {5, 0x847474}, {6, 0xC81818}, {7, 0x10FC18}, {8, 0xF40404},
             {0x0E, 0x0C48CC}, {0x0F, 0x2CB494}, {0x10, 0x88409C}, {0x11, 0xF88C14}, {0x15, 0x703014}, {0x16, 0xCCE0D0},
             {0x17, 0xFCFC38}, {0x18, 0x088008}, {0x19, 0xFCFC7C}, {0x1B, 0xECC4B0}, {0x1C, 0x4068D4}, {0x1D, 0x74A47C},
-            {0x1E, 0x9090B8}, {0x1F, 0x00E4FC},
-            };
+            {0x1E, 0x9090B8}, {0x1F, 0x00E4FC}
+    };
     /**
-     * The color value of a glyph drawn in the code color (no fixed color).
+     * The colour value of a glyph drawn in the code colour (no fixed colour).
      */
     private static final int NO_FIXED_COLOR = 0;
+
     /**
      * The chain slot of a font without a fallback line box.
      */
     private static final int NO_FALLBACK_SLOT = -1;
 
     /**
-     * The game's {@code tfontgam} code colors as an engine color hook.
+     * The game's {@code tfontgam} code colours as an engine colour hook.
      */
     static final @NotNull InterfaceCodeColors GAME_COLORS;
     /**
-     * The style of the engine forms without one: the game's code colors and the kerning at one screen pixel per font pixel.
+     * The style of the engine forms without one: the game's code colours and the kerning at one screen pixel per font pixel.
      */
     private static final @NotNull TextStyle DEFAULT_STYLE;
 
@@ -119,22 +122,21 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Returns the color of a text color code; unlisted codes use the color of code {@code 2}.
+     * Returns the colour of a text colour code; unlisted codes use the colour of code {@code 2}.
      *
      * @param code the code byte
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @return the packed {@code 0xRRGGBBAA} colour
      */
     public static int getCodeColor(int code) {
         return code >= 0 && code < CODE_COLORS.length ? CODE_COLORS[code] : CODE_COLORS[DEFAULT_COLOR_CODE];
     }
 
     /**
-     * Tests whether a byte is a text color code, the cases of the glyph emit that switch the tint: {@code 0x01..0x08}, {@code 0x0E..0x11},
-     * {@code 0x15..0x19} and {@code 0x1B..0x1F}. Tab, the line breaks, carriage return, the alignment codes {@code 0x12} / {@code 0x13} and
-     * {@code 0x1A} do not.
+     * Tests whether a byte is a text colour code that switches the tint: {@code 0x01..0x08}, {@code 0x0E..0x11}, {@code 0x15..0x19} and
+     * {@code 0x1B..0x1F}. Tab, the line breaks, carriage return, the alignment codes {@code 0x12} / {@code 0x13} and {@code 0x1A} are not.
      *
      * @param code the code byte
-     * @return {@code true} if the byte is a color code, including code {@code 1} (restore the previous color), {@code false} otherwise
+     * @return {@code true} if the byte is a colour code, including code {@code 1} (restore the previous colour), {@code false} otherwise
      */
     public static boolean isColorCode(int code) {
         return code >= 0 && code < CONTROL_CODE_COUNT && COLOR_CODES[code];
@@ -170,10 +172,11 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Creates an {@link InterfaceFont} instance that draws a TrueType chain only (a web page's text style, {@link TrueTypeText#getWebSlot}): no
-     * {@code .fnt} bitmap and no atlas; its maximum height is the chain's line height less the layout gap {@link InterfaceText#LINE_GAP}, so that a
-     * layout steps its lines by the chain's line height and fits one line into a rectangle of that height. The page's text shadow is drawn by the
-     * caller, so the face's own drop shadow is off.
+     * Creates an {@link InterfaceFont} instance that draws a TrueType chain only, for a web page's text style ({@link TrueTypeText#getWebSlot}),
+     * without a {@code .fnt} bitmap or an atlas.
+     * <p>
+     * The maximum height is the chain's line height less {@link InterfaceText#LINE_GAP}: a layout steps its lines by the chain's line height and
+     * fits one line into a rectangle of that height. The face's drop shadow is off; the caller draws the page's text shadow.
      *
      * @param trueType the face chains
      * @param slot     the chain's slot: its line box when a line takes its glyphs from the family face alone
@@ -242,7 +245,7 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * @return {@code true} if the TrueType text path is on for this font (the global flag of the text layout; {@link #setMode}), not only for characters outside the {@code .fnt}, {@code false} otherwise
+     * @return {@code true} if the TrueType text path is on for every character ({@link #setMode}), not only for characters outside the {@code .fnt}, {@code false} otherwise
      */
     public boolean isTrueTypeMode() {
         return this.trueTypeMode;
@@ -256,7 +259,7 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * @return the line height in font pixels: the maximum height plus {@link InterfaceText#LINE_GAP} (the {@code .fnt} header is read in TrueType mode too, as for the message area)
+     * @return the distance between the tops of two lines in font units (times the style's scale on the canvas)
      */
     @Override
     public int getLineHeight() {
@@ -264,7 +267,7 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * @return the style of the engine forms without one: the game's {@code tfontgam} code colors and the one-pixel kerning at one screen pixel per font pixel
+     * @return the style of the forms without one: the font's own colour codes and kerning at one canvas unit per font unit
      */
     @Override
     public @NotNull TextStyle getDefaultStyle() {
@@ -292,8 +295,8 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Returns the smallest glyph quad top of a TrueType line, which the single-line baseline adjustment moves the line up by half of; {@code 0} for
-     * bitmap text, which does not use it, and for a line that draws no glyph, which gets no adjustment.
+     * Returns the smallest glyph quad top of a TrueType line; the single-line baseline adjustment moves the line up by half of it. Bitmap text and
+     * a line that draws no glyph return {@code 0}.
      *
      * @param text the text
      * @return the offset in interface pixels below the line top
@@ -303,22 +306,21 @@ public final class InterfaceFont implements Font {
             return 0;
         }
 
-        float minimumTop = this.trueType.getMinimumTop(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+        float minimumTop = this.trueType.getMinimumTop(this.getTrueTypeSlot(text), text, this.getRenderScale());
 
         return minimumTop < TrueTypeText.NO_GLYPH_TOP ? minimumTop : 0;
     }
 
     /**
-     * Returns the measured height of a one-line layout, the bottom word the glyph emit keeps relative to the line top: TrueType
-     * {@code trunc(max(yoff + h / k))} (glyph quad bottom with the SDF padding); bitmap {@code max(yoff + h) - 1} (the last ink row of the lowest
-     * glyph). Spaces and color codes are not glyphs.
+     * Returns the measured height of a one-line layout relative to the line top: TrueType {@code trunc(max(yoff + h / k))}, the glyph quad bottom
+     * with the SDF padding; bitmap {@code max(yoff + h) - 1}, the last ink row of the lowest glyph. Spaces and colour codes are not glyphs.
      *
      * @param text the text
      * @return the height in interface pixels
      */
     public int getMeasuredHeight(@NotNull String text) {
         if (this.shouldUseTrueType(text)) {
-            return (int) this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+            return (int) this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getRenderScale());
         }
 
         int bottom = 0;
@@ -362,47 +364,16 @@ public final class InterfaceFont implements Font {
      */
     public float getLineBottom(@NotNull String text) {
         if (this.shouldUseTrueType(text)) {
-            return this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+            return this.trueType.getQuadBottom(this.getTrueTypeSlot(text), text, this.getRenderScale());
         }
 
         return this.getMeasuredHeight(text);
     }
 
     /**
-     * Returns the ink extent of a line below its top (diagnostics): bitmap {@code min(yoff)} and {@code max(yoff + h)}; TrueType the outline extent
-     * under the shared baseline.
-     *
-     * @param text the text
-     * @return {@code {top, bottom}} in interface pixels, or {@code null} when no glyph is drawn
+     * @return the render scale {@code k} of the TrueType glyphs: the mode's render scale in TrueType mode, otherwise {@code 1}
      */
-    public float @Nullable [] getInkBounds(@NotNull String text) {
-        if (this.shouldUseTrueType(text)) {
-            return this.trueType.getInkBounds(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
-        }
-
-        int top = Integer.MAX_VALUE;
-        int bottom = Integer.MIN_VALUE;
-
-        for (int index = 0; index < text.length(); index++) {
-            char character = text.charAt(index);
-            FontGlyph glyph = this.findGlyph(character);
-
-            if (character <= SPACE || glyph == null) {
-                continue;
-            }
-
-            if (glyph.getHeight() == 0) {
-                continue;
-            }
-
-            top    = Math.min(top, glyph.getOffsetY());
-            bottom = Math.max(bottom, glyph.getOffsetY() + glyph.getHeight());
-        }
-
-        return top == Integer.MAX_VALUE ? null : new float[]{top, bottom};
-    }
-
-    private int getEffectiveRenderScale() {
+    public int getRenderScale() {
         return this.trueTypeMode ? this.renderScale : 1;
     }
 
@@ -434,8 +405,10 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Sets the text path: TrueType in HD when {@code k > 1}, and in SD for locales whose text is not mapped onto the {@code .fnt} (Korean and CJK);
-     * otherwise the {@code .fnt} bitmap glyphs.
+     * Sets the text path: TrueType glyphs or the {@code .fnt} bitmap glyphs. A font without bitmap glyphs always draws TrueType; a font without a
+     * TrueType chain always draws bitmap glyphs.
+     * <p>
+     * {@link InterfaceFonts} selects TrueType in HD when {@code k > 1} and in SD for the Korean, Chinese and Japanese locales.
      *
      * @param trueTypeMode whether TrueType glyphs are drawn
      * @param renderScale  {@code k = clamp(ceil(outputHeight / 480), 1, 4)}
@@ -480,22 +453,35 @@ public final class InterfaceFont implements Font {
      * @return the width in font pixels
      */
     public float measure(@NotNull String text, boolean kerning) {
-        if (this.shouldUseTrueType(text)) {
-            return this.trueType.measure(this.getTrueTypeSlot(text), text, this.getEffectiveRenderScale());
+        return this.measure(text, text.length(), kerning);
+    }
+
+    /**
+     * Measures the first characters of a line as the line draws them: the line selects the glyph path and face, and on the TrueType path the
+     * last measured glyph is kerned with the glyph after it in the line.
+     *
+     * @param line    the line
+     * @param end     the UTF-16 index after the measured characters
+     * @param kerning whether the one-pixel kerning is added (not for {@code RC_NO_TEXTKERN} controls)
+     * @return the width in font pixels
+     */
+    public float measure(@NotNull String line, int end, boolean kerning) {
+        if (this.shouldUseTrueType(line)) {
+            return this.trueType.measure(this.getTrueTypeSlot(line), line, end, this.getRenderScale());
         }
 
         int width = 0;
+        int count = Math.clamp(end, 0, line.length());
 
-        for (int index = 0; index < text.length(); index++) {
-            width += this.calculateAdvance(text.charAt(index), kerning);
+        for (int index = 0; index < count; index++) {
+            width += this.calculateAdvance(line.charAt(index), kerning);
         }
 
         return width;
     }
 
     /**
-     * Measures one line in a style as the engine {@link Font} measures: {@link #measure(String, boolean)} with the style's kerning, times its scale.
-     * Characters the style's color hook takes as codes do not advance (the interface codes do not advance in any case).
+     * Measures how far the pen moves over a line in a style.
      *
      * @param text  the line, without line breaks
      * @param style the style: its colour codes do not advance, its kerning and scale apply
@@ -507,10 +493,10 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Removes the characters a color hook takes as codes that are not interface control codes, which the interface measures as glyphs.
+     * Removes the characters a colour hook takes as codes that are not interface control codes, which the interface measures as glyphs.
      *
      * @param text   the line
-     * @param colors the color hook
+     * @param colors the colour hook
      * @return the line without those characters, the same text when there are none
      */
     private static @NotNull String removeForeignCodes(@NotNull CharSequence text, @NotNull TextColorHook colors) {
@@ -563,14 +549,14 @@ public final class InterfaceFont implements Font {
 
 
     /**
-     * Draws one line with its top at {@code y}; color codes switch the tint and code {@code 1} restores the previous one.
+     * Draws one line with its top at {@code y}; colour codes switch the tint and code {@code 1} restores the previous one.
      *
      * @param renderer     the interface renderer between {@code begin} and {@code end}
      * @param text         the text
      * @param x            the left screen coordinate
      * @param y            the top screen coordinate
      * @param scale        the screen pixels per font pixel
-     * @param defaultColor the starting color code
+     * @param defaultColor the starting colour code
      * @param kerning      whether the one-pixel kerning is added
      * @return the advance in screen pixels
      */
@@ -579,16 +565,13 @@ public final class InterfaceFont implements Font {
     }
 
     /**
-     * Draws one line in a style as the engine {@link Font} draws: the pen starts at {@code x} in screen pixels and moves by each advance times the
-     * style's scale (the screen pixels per font pixel); the style's color hook switches the tint ({@link InterfaceCodeColors} for a screen's code
-     * table, whose code {@code 1} restores the previous color), its kerning switch adds the one-pixel kerning and its pixel snapping places each
-     * glyph on whole screen pixels. Bitmap text receives a drop shadow above render scale one, TrueType text the face's shadow.
+     * Draws a line in a style. The pen starts at {@code x} and moves by each advance times the style's scale, in canvas units.
      *
-     * @param canvas the interface renderer the font was loaded with, between its {@code begin} and {@code end}
+     * @param canvas the canvas that draws, between its {@link Canvas#begin} and {@link Canvas#end}
      * @param text   the line, without line breaks
-     * @param x      the left screen coordinate of the pen
-     * @param y      the top screen coordinate of the line
-     * @param color  the packed {@code 0xRRGGBBAA} starting color
+     * @param x      the left edge of the pen in canvas units
+     * @param y      the line top in canvas units
+     * @param color  the packed {@code 0xRRGGBBAA} colour the line starts in
      * @param style  the style of the line
      * @return the pen position after the line
      * @throws IllegalArgumentException if the canvas is not an interface renderer
@@ -615,7 +598,7 @@ public final class InterfaceFont implements Font {
         if (this.shouldUseTrueType(text)) {
             return this.trueType.drawColored(this.getTrueTypeSlot(text), text,
                                              x, y,
-                                             scale, this.getEffectiveRenderScale(),
+                                             scale, this.getRenderScale(),
                                              color, colors,
                                              !this.trueTypeOnly, pixelSnapped);
         }

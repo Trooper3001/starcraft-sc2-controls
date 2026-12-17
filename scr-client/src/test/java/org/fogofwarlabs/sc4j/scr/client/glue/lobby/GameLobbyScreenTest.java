@@ -27,19 +27,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Checks the LAN lobby's disabled Start of occupied slots with an unchosen race, that a lobby screen without a joined game shows the join
- * error, and which room chat lines the text presenter shows.
+ * Verifies that the lobby screen of a LAN room disables Start while an occupied slot has an unchosen race, that a lobby screen without a joined
+ * game shows the join error, and which room chat lines the text presenter shows.
  */
 final class GameLobbyScreenTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     private static final int OPEN = LobbyResolution.TYPE_OPEN;
     private static final int SELF_KEY = 1;
     private static final int SMALL_WIDTH = 640;
     private static final int SMALL_HEIGHT = 480;
 
     /**
-     * The player ids of a slot without a player, of the host and of the joiner.
+     * The network player IDs of a slot without a player, of the host and of the joiner.
      */
     private static final int NO_PLAYER = -1;
     private static final int HOST_PLAYER = 0;
@@ -55,10 +56,10 @@ final class GameLobbyScreenTest {
     private static final int NO_TEAM = 0;
 
     /**
-     * Creates all lobby slots, retaining occupied records and filling the rest as open.
+     * Creates the player records of all playable slots: the occupied records in slot order, then open slots.
      *
-     * @param occupied the occupied slots in their existing order
-     * @return the fully populated lobby records
+     * @param occupied the records of the occupied slots, in slot order
+     * @return the player records of the playable slots
      */
     private static @NotNull PlayerRecord @NotNull [] createLobbyRecords(@NotNull PlayerRecord @NotNull ... occupied) {
         PlayerRecord[] records = new PlayerRecord[PlayerTable.PLAYABLE_PLAYER_SLOTS];

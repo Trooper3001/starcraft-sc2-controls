@@ -3,7 +3,9 @@ package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.host.TextComposition;
 import org.fogofwarlabs.sc4j.engine.client.input.InputEvent;
+import org.fogofwarlabs.sc4j.engine.client.ui.ScaledUiSpace;
 import org.fogofwarlabs.sc4j.engine.client.ui.UiLayer;
+import org.fogofwarlabs.sc4j.engine.client.ui.UiLayerStack;
 import org.fogofwarlabs.sc4j.engine.client.ui.Widget;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogBuilder;
@@ -33,8 +35,8 @@ import java.util.function.Function;
  * A screen turns a built control into a widget ({@link ListBox}, {@link ComboBox}, {@link Slider}, {@link EditControl}, a flic
  * button) with {@link #attach}, and draws the plain controls through its procedure painter ({@link #setPainter}).
  * <p>
- * An open dialog is a layer of the client's layer stack ({@link org.fogofwarlabs.sc4j.engine.client.ui.UiLayerStack}) in the interface pixels
- * of its screen, a space that the screen places where it shows them ({@link org.fogofwarlabs.sc4j.engine.client.ui.ScaledUiSpace},
+ * An open dialog is a layer of the client's layer stack ({@link UiLayerStack}) in the interface units
+ * of its screen, a space that the screen places where it shows them ({@link ScaledUiSpace},
  * {@link DialogSpaceUtils#place}); the stack routes the pointer by its order and modality, and the screen places the dialog in its interface
  * ({@link #setAnchor}). The stack dispatches the dialog's input: the pointer, key and character events it hands the dialog and the moves of
  * a press the dialog holds go to the dialog's input procedure ({@link #setInputProcedure}), which runs the native procedures; the composition
@@ -78,15 +80,15 @@ public final class ScrDialog extends UiLayer {
          * Draws a plain control of the dialog.
          *
          * @param control the control
-         * @param x       the control's left edge in interface pixels, the shift included
-         * @param y       the control's top edge in interface pixels, the vertical shift included
+         * @param x       the control's left edge in interface units, the shift included
+         * @param y       the control's top edge in interface units, the vertical shift included
          * @throws IOException if a sheet frame or image the control draws cannot be read
          */
         void drawControl(@NotNull ScrControl control, float x, float y) throws IOException;
     }
 
     /**
-     * Places an open dialog where the screen that shows it puts it now, in interface pixels ({@link UiLayer#setPosition}): the glue centres
+     * Places an open dialog where the screen that shows it puts it now, in interface units ({@link UiLayer#setPosition}): the glue centers
      * its screens on the interface width, the console follows the console's placement.
      */
     @FunctionalInterface
@@ -146,6 +148,8 @@ public final class ScrDialog extends UiLayer {
     }
 
     /**
+     * Tests whether a control takes presses.
+     *
      * @param control a control
      * @return {@code true} if the control takes presses (buttons, lists, combo boxes, scroll bars and edit controls), {@code false} otherwise
      */
@@ -376,8 +380,8 @@ public final class ScrDialog extends UiLayer {
      * Draws a plain control of the dialog through the procedure painter; nothing while none is set.
      *
      * @param control the control
-     * @param x       the control's left edge in interface pixels, the shift included
-     * @param y       the control's top edge in interface pixels, the vertical shift included
+     * @param x       the control's left edge in interface units, the shift included
+     * @param y       the control's top edge in interface units, the vertical shift included
      * @throws IOException if a sheet frame or image the control draws cannot be read
      */
     void drawControl(@NotNull ScrControl control, float x, float y) throws IOException {
@@ -524,12 +528,14 @@ public final class ScrDialog extends UiLayer {
     }
 
     /**
-     * Finds the widget a press at a point goes to.
+     * Finds the widget a press at a point goes to: an open list first, else the topmost shown widget there that is solid or takes presses while
+     * enabled, when that widget is enabled and takes presses. A solid widget that is disabled or takes no presses keeps the press from the
+     * widgets under it.
      *
      * @param x the x relative to the layer
      * @param y the y relative to the layer
      * @return the widget, or {@code null}
-     * @implSpec Returns the native press target ({@link #findControlAt}); the presses and releases of the layer use it.
+     * @implSpec Returns the native press target ({@link #findControlAt}).
      */
     @Override
     public @Nullable Widget findWidgetAt(float x, float y) {
@@ -549,12 +555,13 @@ public final class ScrDialog extends UiLayer {
     }
 
     /**
-     * Finds the control the pointer hovers at a point: the last visible pressable or hit-testable top-level control there,
-     * disabled controls included.
+     * Finds the widget the pointer hovers at a point. The default is the widget a press there goes to ({@link #findWidgetAt}).
+     * <p>
+     * Finds the last visible top-level control there that is pressable or hit-testable, disabled controls included.
      *
-     * @param x the dialog-relative x
-     * @param y the dialog-relative y
-     * @return the hovered control, or {@code null}
+     * @param x the x relative to the layer
+     * @param y the y relative to the layer
+     * @return the widget, or {@code null}
      */
     public @Nullable ScrControl findHoverAt(float x, float y) {
         return this.findControlAt(x, y, false);
@@ -582,7 +589,7 @@ public final class ScrDialog extends UiLayer {
      * Checks whether a press moves the focus to the pressed widget.
      *
      * @param widget the pressed widget
-     * @return {@code false}: the native dialogs move the focus only through their procedures
+     * @return {@code false}
      */
     @Override
     protected boolean isFocusedOnPress(@NotNull Widget widget) {
@@ -590,12 +597,12 @@ public final class ScrDialog extends UiLayer {
     }
 
     /**
-     * Returns whether typed text goes to a widget of the layer that edits text, so the client lets the input method compose text: by default
-     * whether the focused widget is shown, enabled and edits text ({@link Widget#isTextInput}).
+     * Returns whether the layer takes typed text; the client enables input method composition while it does. The default checks whether the
+     * focused widget is shown, enabled and edits text ({@link Widget#isTextInput}).
      *
      * @return {@code true} if the layer takes text, {@code false} otherwise
      * @implSpec Whether the dialog has a text input control ({@link #setTextInput}), else whether the client's own text route takes text
-     *         ({@link InputProcedure#isTakingText}); the layer's focus stays with the push buttons.
+     *         ({@link InputProcedure#isTakingText}).
      */
     @Override
     public boolean isTakingText() {
@@ -632,13 +639,14 @@ public final class ScrDialog extends UiLayer {
     }
 
     /**
-     * Handles an input event the layer stack hands the dialog: an event of the input method's composition goes to {@link #handleComposition},
-     * dropped files to the control under the pointer ({@link Widget#handleFilesDropped}), and every other event and the dropped files no
-     * control takes to the dialog's input procedure ({@link #setInputProcedure}), which runs the native procedures. Pointer positions are
-     * relative to the layer's surface; the layer's position is subtracted for the control under the pointer.
+     * Handles an input event whose pointer position is relative to the layer's surface.
+     * <p>
+     * A composition event goes to {@link #handleComposition} and dropped files to the control under the pointer
+     * ({@link Widget#handleFilesDropped}); every other event and the dropped files no control takes go to the dialog's input procedure
+     * ({@link #setInputProcedure}).
      *
      * @param event the event
-     * @return {@code true} if the dialog used the event, {@code false} otherwise and without an input procedure
+     * @return {@code true} if the layer used the event, {@code false} otherwise
      */
     @Override
     public boolean handleInput(@NotNull InputEvent event) {
@@ -661,9 +669,7 @@ public final class ScrDialog extends UiLayer {
 
     /**
      * Handles a pointer move while the layer holds a press and the hover goes on to another layer ({@link MoveRouting#HOVER_UNDER_POINTER}):
-     * the move drags the pressed widget, and the layer's hover stays as the stack set it. A layer that handles its input by procedures of its own
-     * ({@link #handleInput}) takes these moves here too. The pointer position is relative to the layer's surface; the layer's position is
-     * subtracted.
+     * the move drags the pressed widget, and the layer's hover stays as the stack set it. The pointer position is relative to the layer's surface.
      *
      * @param event the pointer move
      * @implSpec The move goes to the dialog's input procedure ({@link #setInputProcedure}), which drags the pressed control natively; the

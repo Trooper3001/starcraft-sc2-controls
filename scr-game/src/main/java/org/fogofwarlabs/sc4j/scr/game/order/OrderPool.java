@@ -7,6 +7,10 @@ import org.fogofwarlabs.sc4j.engine.entity.EntityFactory;
 import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
 import org.fogofwarlabs.sc4j.engine.entity.pool.*;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
@@ -30,10 +34,9 @@ import java.util.List;
  * The orders are the slots of an engine order pool ({@link Order#KIND}, {@link OrderPoolLayout}): the game's pool, or a pool of its own outside an
  * engine game. Its slot policy keeps the native free list in the pool's links ({@link OrderSlotPolicy}), and the queue of each unit lives in the
  * links of its allocated orders. The game establishes the pool with its order limit ({@link GameSetup#ORDER_LIMIT}). Allocation commits the
- * free-list head; a freed order is inserted after the head, so the free list is not in index order. The pool is created before its slots, because
- * its orders name it: it is bound to the allocator of its slots ({@link #bind}) and then grows to its capacity ({@link #establishCapacity}). The
- * engine pool snapshots the orders and their links; the native capacity and the units of the orders are the pool's snapshot side
- * ({@link #writeSnapshot}).
+ * free-list head; a freed order is inserted after the head, so the free list is not in index order. The pool is created before its slots: it is
+ * bound to the allocator of its slots ({@link #bind}) and then grows to its capacity ({@link #establishCapacity}). The engine pool snapshots the
+ * orders and their links; the native capacity and the units of the orders are the pool's snapshot side ({@link #writeSnapshot}).
  */
 public final class OrderPool {
     /**
@@ -42,7 +45,7 @@ public final class OrderPool {
     public static final int SAVE_RECORD_SIZE = 0x14;
 
     /**
-     * The entity index of the first order: the native table index.
+     * The entity index of the first order: {@code 0}, as in the native order table.
      */
     static final int INDEX_BASE = 0;
 
@@ -99,9 +102,9 @@ public final class OrderPool {
      * queue owner.
      * <p>
      * The order is an engine {@link Entity} of an order pool ({@link #KIND}): its index is the pool index, and its links of the free list or queue
-     * are the links of its pool's slot ({@link OrderSlotPolicy}). The snapshot and the state hash of the order are its order BYTE, target unit type
-     * and target point; its owner and target unit are references the SC:R state hash and saved games carry and the pool's snapshot side writes
-     * ({@link OrderPool#writeSnapshot}).
+     * are the links of its pool's slot ({@link OrderSlotPolicy}). The snapshot of the order is its order BYTE, target unit type and target point;
+     * its owner and target unit are references that saved games carry and the pool's snapshot side writes ({@link OrderPool#writeSnapshot}). The
+     * state hash of the order holds these fields and its previous link, which the pool's state hash leaves out.
      */
     public static final class Order extends Entity {
         /**
@@ -299,18 +302,43 @@ public final class OrderPool {
 
 
         /**
-         * Mixes this part of the simulation state into the hash.
+         * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
          * <p>
-         * Mixes the order BYTE, the target unit type and the target point.
+         * Mixes the order BYTE, the target unit type, the target point, the previous link (the slot position, {@link SlotList#NONE} for none), and
+         * the indices of the owner and the target unit ({@code 0} for none).
          *
-         * @param hash the hash being computed
+         * @param hash  the hash being computed
+         * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
          */
         @Override
-        public void contributeStateHash(@NotNull StateHash hash) {
+        public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+            Unit owner = this.owner;
+            Unit targetUnit = this.targetUnit;
+
             hash.mix(this.orderId);
             hash.mix(this.unitType);
             hash.mix(this.targetX);
             hash.mix(this.targetY);
+            hash.mix(this.pool.requireSlots().links.getPrevious(this.getIndex() + 1));
+            hash.mix(owner == null ? 0 : owner.getIndex());
+            hash.mix(targetUnit == null ? 0 : targetUnit.getIndex());
+        }
+
+        /**
+         * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+         * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+         * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+         * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+         * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+         * every part before it and before every part after it, as a single writer writes it.
+         * <p>
+         * Writing reads only the fields of this entity.
+         *
+         * @return {@code true}
+         */
+        @Override
+        public boolean canCaptureConcurrently() {
+            return true;
         }
 
         /**
@@ -334,7 +362,7 @@ public final class OrderPool {
          * Reads the order BYTE, the target unit type and the target point; the order type follows the order BYTE.
          *
          * @param reader the reader of the snapshot
-         * @throws IOException if the snapshot ends early
+         * @throws IOException if the snapshot ends early or its values do not fit this part
          */
         @Override
         public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

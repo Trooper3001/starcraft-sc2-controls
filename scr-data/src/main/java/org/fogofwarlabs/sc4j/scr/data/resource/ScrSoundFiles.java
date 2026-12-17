@@ -14,15 +14,16 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Reads the installed sound files of the sound types: the file name of a sound type is a string of {@code arr/sfxdata.tbl}, which the resource
- * provider loads, and its file is read through the sound path resolver of the locale and audio set ({@link #setPaths}), or without one as the
- * provider's raw file below the {@code sound} folder.
+ * Reads the installed sound files of the sound types. The file name of a sound type is a string of {@code arr/sfxdata.tbl}, which the resource
+ * provider loads. The file is read through the sound path resolver of the locale and audio set ({@link #setPaths}), or, without a resolver, as
+ * the provider's raw file below the {@code sound} folder.
  */
 public final class ScrSoundFiles {
     private static final @NotNull ResourceKey FILE_NAMES = ScrResourceKeys.ofTable("arr/sfxdata.tbl");
     private static final @NotNull String SOUND_FOLDER = "sound/";
 
     private final @NotNull ResourceProvider resources;
+
     private @Nullable SoundPathResolver paths;
 
     /**
@@ -32,7 +33,8 @@ public final class ScrSoundFiles {
      */
     public ScrSoundFiles(@NotNull ResourceProvider resources) {
         this.resources = resources;
-        this.paths     = null;
+
+        this.paths = null;
     }
 
     /**

@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayLimits;
@@ -30,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks mining projectile signals, recycling, a bullet whose image ends before its order signal, and the creation limits: a full bullet pool and
+ * Checks mining bullet signals, recycling, a bullet whose image ends before its order signal, and the creation limits: a full bullet pool and
  * the Halo Rockets limit.
  */
 @RequiresInstallation
@@ -55,6 +56,7 @@ final class ProjectileLifetimeTest {
      * An EUD-written active bullet count of {@code 2^32 - 1}, the largest unsigned DWORD.
      */
     private static final int LARGEST_ACTIVE_COUNT = -1;
+
     /**
      * The launch position of the created bullets.
      */
@@ -85,6 +87,7 @@ final class ProjectileLifetimeTest {
      * The pool index of the sprite of the second source unit, in the same bound sprite pool.
      */
     private static final int SECOND_SOURCE_SPRITE_INDEX = 2;
+
     /**
      * The bullet capacity of the mining bullet test.
      */
@@ -97,6 +100,7 @@ final class ProjectileLifetimeTest {
      * The pool index of the target of the full bullet pool test; the pool holds the worker at index {@code 1} and the target.
      */
     private static final int TARGET_POOL_INDEX = 2;
+
     /**
      * The image type of the created mining bullet.
      */
@@ -113,6 +117,7 @@ final class ProjectileLifetimeTest {
      * The order state of a bullet waiting for its order signal.
      */
     private static final int INIT_ORDER_STATE = 0;
+
     /**
      * The {@code iscript.bin} entry whose Init animation shows a frame, waits two frames and ends without an order signal.
      */
@@ -129,6 +134,7 @@ final class ProjectileLifetimeTest {
      * The frames a bullet whose image ended is updated.
      */
     private static final int SPRITELESS_UPDATE_FRAMES = 10;
+
     /**
      * The mask of a heading.
      */
@@ -142,7 +148,7 @@ final class ProjectileLifetimeTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

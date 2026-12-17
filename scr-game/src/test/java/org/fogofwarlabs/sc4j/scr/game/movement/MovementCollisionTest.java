@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.movement;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -44,6 +45,7 @@ final class MovementCollisionTest {
 
     private static final int BOUNDARIES_PER_DIRECTION = 32;
     private static final int SAVED_SIZE_FIELDS_PER_DIRECTION = 2;
+
     private static final int SEGMENT_CASE_COUNT = 4096;
     private static final int RECTANGLE_HALF_EXTENT = 128;
     private static final long WORD_MASK = 0xFFFFL;
@@ -58,7 +60,7 @@ final class MovementCollisionTest {
 
         Assertions.assertEquals(UNIT_MOTION_CAPTURE_HASH, MovementCheck.formatDigest(capture));
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = Game.create(data, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
             game.getUnitSystem().initializeUnitPool(CAPTURED_UNIT_COUNT);

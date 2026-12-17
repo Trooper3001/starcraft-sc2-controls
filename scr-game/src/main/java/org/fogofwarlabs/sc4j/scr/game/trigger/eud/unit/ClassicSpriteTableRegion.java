@@ -19,11 +19,6 @@ import java.io.IOException;
  */
 public final class ClassicSpriteTableRegion implements ClassicRegion {
     /**
-     * The mask that reads a DWORD as an unsigned value.
-     */
-    private static final long DWORD_MASK = 0xFFFFFFFFL;
-
-    /**
      * The classic address of the sprite table.
      */
     public static final int BASE = 0x629D98;
@@ -35,6 +30,11 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
      * The number of classic entries.
      */
     public static final int ENTRY_COUNT = 2500;
+
+    /**
+     * The mask that reads a DWORD as an unsigned value.
+     */
+    private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     private static final int PREVIOUS_LINK = 0x00;
     private static final int NEXT_LINK = 0x04;
@@ -50,6 +50,11 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
      */
     private static final int STORED_ID_LIMIT = 0xE4;
     private static final int DWORDS_PER_ENTRY = ENTRY_SIZE / Integer.BYTES;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
 
     /**
@@ -82,6 +87,12 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
     private final int @NotNull [] idShadows;
     private final boolean @NotNull [] idShadowSet;
 
+    /**
+     * The hash of the shadows and the storage ({@link #computeStateHash}), kept until the next write or snapshot read.
+     */
+    private int stateHash;
+    private boolean stateHashCurrent;
+
 
     /**
      * Creates a {@link ClassicSpriteTableRegion} instance.
@@ -101,6 +112,9 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
 
         this.idShadows   = new int[ENTRY_COUNT];
         this.idShadowSet = new boolean[ENTRY_COUNT];
+
+        this.stateHash        = 0;
+        this.stateHashCurrent = false;
     }
 
 
@@ -203,6 +217,9 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
             return;
         }
 
+        // Every write of the region's own state reaches this aligned store.
+        this.stateHashCurrent = false;
+
         int entry = offset / ENTRY_SIZE;
         int field = offset % ENTRY_SIZE;
 
@@ -251,6 +268,31 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
     }
 
     /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the flagged link, owner and id shadows ({@link ClassicSnapshotUtils#computeShadowsHash}) and the nonzero storage DWORDs; the sprites
+     * are the pool's. Their hash is computed again only after a write or a snapshot read.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        if (!this.stateHashCurrent) {
+            int state = ClassicSnapshotUtils.computeShadowsHash(0, this.linkShadows, this.linkShadowSet);
+
+            state = ClassicSnapshotUtils.computeNonZeroHash(state, this.storage);
+            state = ClassicSnapshotUtils.computeShadowsHash(state, this.ownerShadows, this.ownerShadowSet);
+            state = ClassicSnapshotUtils.computeShadowsHash(state, this.idShadows, this.idShadowSet);
+
+            this.stateHash        = state;
+            this.stateHashCurrent = true;
+        }
+
+        return HASH_MULTIPLIER * hash + this.stateHash;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the flagged link, owner and id shadows ({@link ClassicSnapshotUtils#writeShadows}) and the nonzero storage DWORDs; the sprites
@@ -270,10 +312,12 @@ public final class ClassicSpriteTableRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early or holds a shadow or DWORD outside the table
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.stateHashCurrent = false;
+
         ClassicSnapshotUtils.readShadows(reader, this.linkShadows, this.linkShadowSet);
         ClassicSnapshotUtils.readNonZero(reader, this.storage);
         ClassicSnapshotUtils.readShadows(reader, this.ownerShadows, this.ownerShadowSet);

@@ -16,8 +16,8 @@ import java.util.List;
 
 /**
  * Draws the status texts over every screen, the menus, the lobby, the loading screen and the game alike, after the
- * screen is complete and below the cursor: the frame rate ({@code ShowFPS}) and, in a running network game, the turn
- * rate with the latency ({@code ShowTurnRate}).
+ * screen is complete and below the cursor: the frame rate ({@code ShowFPS}) and, in a running network game, the turns
+ * per second with the latency ({@code ShowTurnRate}).
  * <p>
  * The turn rate line starts at the top left of the screen's interface and the frame rate line one font height below it,
  * both in opaque white, placed by the interface transform of the screen they are drawn over. The frame rate is the
@@ -147,9 +147,8 @@ public final class StatusOverlay {
         return id == GameAccelerators.SHOW_FPS || id == GameAccelerators.SHOW_TURN_RATE ? id : GameAccelerators.NONE;
     }
 
-    private static void drawLine(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform,
-                                 @NotNull InterfaceFont font, @NotNull String text,
-                                 int top) {
+    private static void drawLine(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform, @NotNull InterfaceFont font,
+                                 @NotNull String text, int top) {
         InterfaceText.drawColored(renderer,
                                   transform,
                                   font,

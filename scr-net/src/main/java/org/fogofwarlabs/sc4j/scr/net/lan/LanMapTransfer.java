@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.zip.CRC32;
 
 /**
- * Transfers LAN lobby map files through message {@code 0x4f}.
+ * Transfers the map files of a LAN room through message {@code 0x4f}.
  * <p>
  * Owners pair idle players missing bytes with idle holders. Transfers retain newest-first player and file order, resume from reported byte counts,
  * and verify the complete checksum before writing. Mismatched chunks stop the sender and report progress; checksum mismatches restart from zero.
@@ -293,7 +293,7 @@ public final class LanMapTransfer {
         }
 
         /**
-         * @return the owner's player id
+         * @return the owner's network player ID
          */
         public int getOwner() {
             return this.owner;
@@ -364,8 +364,8 @@ public final class LanMapTransfer {
     }
 
     /**
-     * Creates the match of a map file of a size and checksum: a file of that size whose {@link #calculateChecksum} is the checksum, whatever
-     * its name.
+     * Creates a {@link MapFileMatch} instance that accepts a file of the given size whose {@link #calculateChecksum} is the given checksum,
+     * whatever its name.
      *
      * @param size     the map file's size
      * @param checksum the map file's checksum
@@ -426,7 +426,7 @@ public final class LanMapTransfer {
     /**
      * Creates a {@link LanMapTransfer} instance.
      *
-     * @param localPlayer the local player id
+     * @param localPlayer the local network player ID
      * @param sender      the send callback
      * @param messageSize the provider's largest message less {@code 4}; the chunk size is {@code 9} less
      */
@@ -551,7 +551,7 @@ public final class LanMapTransfer {
      * Adds a player to a shared file and sends it the information; a player already added is left as it is.
      *
      * @param shared the shared file
-     * @param player the player id
+     * @param player the network player ID
      */
     public void addPlayer(@NotNull SharedFile shared, int player) {
         for (PlayerState state : shared.players) {
@@ -577,10 +577,12 @@ public final class LanMapTransfer {
     }
 
     /**
-     * Removes a player that left: its record leaves every shared file; the first transfer it owned is deleted, and
-     * transfers that it fed or that fed it stop; every transfer then reports its status, except one a downloader took over.
+     * Removes a player that left.
+     * <p>
+     * Removes its record from every shared file, deletes the first transfer it owned and stops the transfers it fed or that fed it.
+     * Every transfer then reports its status, except one a downloader took over.
      *
-     * @param player the player id
+     * @param player the network player ID
      */
     public void removePlayer(int player) {
         for (SharedFile shared : this.sharedFiles) {
@@ -628,7 +630,7 @@ public final class LanMapTransfer {
     }
 
     /**
-     * @return {@code true} if a transfer failed (the lobby step then shows {@code chatFDERROR}), {@code false} otherwise
+     * @return {@code true} if a transfer failed, {@code false} otherwise
      */
     public boolean hasFailed() {
         for (Transfer transfer : this.transfers) {
@@ -667,9 +669,11 @@ public final class LanMapTransfer {
     }
 
     /**
-     * Handles a status ({@code 8} bytes, the owner byte must be the local player): the player's state and bytes, then while an
-     * idle player without all bytes and an idle player with all bytes exist, the first holder is ordered to send to the
-     * first needer from its byte count; the needer's state becomes {@link #FLAG_RECEIVING}, the holder's {@link #FLAG_SENDING}.
+     * Handles a status of {@code 8} bytes whose owner byte is the local player.
+     * <p>
+     * Stores the player's state and bytes. While an idle player without all bytes and an idle player with all bytes exist, orders the first
+     * holder to send to the first needer from its byte count and sets the needer's state to {@link #FLAG_RECEIVING} and the holder's to
+     * {@link #FLAG_SENDING}.
      *
      * @param sender the reporting player
      * @param data   the status
@@ -737,10 +741,10 @@ public final class LanMapTransfer {
     }
 
     /**
-     * Handles an information (at least {@code 10} bytes, size not {@code 0}, a valid name that fits a map folder's path and passes the
-     * file name check): a new transfer; the local copy is searched (the shared file when the local player owns it, else
-     * the first file of the same size and checksum in the map folders, whatever its name) and loaded, else the transfer
-     * keeps the name for the download; then the status goes to the owner, unless the downloader took the download over.
+     * Handles an information of at least {@code 10} bytes with a size other than {@code 0} and a valid file name that fits a map folder's path.
+     * <p>
+     * Creates a transfer and loads its local copy ({@link #findLocalFile}); without one the transfer keeps the name for the download.
+     * The status then goes to the owner, unless the downloader took the download over.
      *
      * @param sender the transfer's owner
      * @param data   the information
@@ -768,7 +772,7 @@ public final class LanMapTransfer {
             return;
         }
 
-        // The English bad characters: the lobby has no localized text, and the installed locales hold the same text.
+        // Refuses a name that holds a character of the English bad file characters text.
         if (!FileNameUtils.isValidFileName(data, INFORMATION_NAME_OFFSET, nameLength, FileNameUtils.BAD_CHARACTERS)) {
             return;
         }
@@ -867,10 +871,11 @@ public final class LanMapTransfer {
     }
 
     /**
-     * Handles a chunk ({@code 9} bytes and its length): taken only at the bytes held and within the size; then the
-     * acknowledgement with the new byte count goes to the sender, and once complete the checksum is checked (a mismatch
-     * drops all bytes) and the file written. Any other chunk makes the receiver tell the sender to stop and report its status.
-     * A chunk of a transfer a downloader took over is dropped.
+     * Handles a chunk of {@code 9} header bytes and its data.
+     * <p>
+     * A chunk at the bytes held and within the size is taken and acknowledged with the new byte count; once complete the checksum is
+     * checked (a mismatch drops all bytes) and the file written. Any other chunk makes the receiver tell the sender to stop and report its
+     * status. A chunk of a transfer a downloader took over is dropped.
      *
      * @param sender the sending player
      * @param data   the chunk
@@ -1073,6 +1078,7 @@ public final class LanMapTransfer {
 
         transfer.bytes       = 0;
         transfer.downloading = false;
+
         this.sendStatus(transfer);
     }
 

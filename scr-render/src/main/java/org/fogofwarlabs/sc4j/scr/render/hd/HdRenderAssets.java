@@ -32,11 +32,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Loads HD or HD2 terrain, animation, overlay and color assets for one tileset.
+ * Loads HD or HD2 terrain, animation, overlay and colour assets for one tileset.
  */
 public final class HdRenderAssets {
     /**
-     * The components of a team color: red, green and blue.
+     * The components of a team colour: red, green and blue.
      */
     static final int COLOR_COMPONENTS = 3;
 
@@ -79,7 +79,7 @@ public final class HdRenderAssets {
     };
 
     /**
-     * The player colors of {@code game/tminimap.pcx}, one palette index each.
+     * The player colours of {@code game/tminimap.pcx}, one palette index each.
      */
     private static final int TEAM_COLOR_COUNT = 16;
 
@@ -115,15 +115,15 @@ public final class HdRenderAssets {
     private static final int BYTE_MASK = 0xFF;
 
     /**
-     * Selects the installed remastered asset quality: one of the remastered sets of the shared resolver ({@link AssetResolver.AssetSet}).
+     * Selects the installed HD asset quality: one of the HD sets of the shared resolver ({@link AssetResolver.AssetSet}).
      */
     public enum Quality {
         /**
-         * {@code anim/} and {@code TileSet/}: four texture pixels per game pixel.
+         * {@code anim/} and {@code TileSet/}: four texture pixels per map pixel.
          */
         HD(AssetResolver.AssetSet.HD),
         /**
-         * {@code HD2/anim/} and {@code HD2/TileSet/}: two texture pixels per game pixel.
+         * {@code HD2/anim/} and {@code HD2/TileSet/}: two texture pixels per map pixel.
          */
         HD2(AssetResolver.AssetSet.HD2);
 
@@ -141,7 +141,7 @@ public final class HdRenderAssets {
         }
 
         /**
-         * @return the texture pixels per game pixel
+         * @return the texture pixels per map pixel
          */
         public int getScale() {
             return this.assetSet.getScale();
@@ -171,7 +171,7 @@ public final class HdRenderAssets {
     }
 
     /**
-     * Creates an {@link HdRenderAssets} instance by loading the tileset assets with animation and light overrides from an optional skin descriptor.
+     * Creates an {@link HdRenderAssets} instance by loading the tileset assets with the anim and light overrides of an optional skin.
      *
      * @param resources the resource provider of the installation, kept open while the assets are used
      * @param content   the content definition of the games, whose image types the assets draw
@@ -187,7 +187,7 @@ public final class HdRenderAssets {
     }
 
     /**
-     * Creates an {@link HdRenderAssets} instance by loading the assets of a tileset around already loaded anims (shared with an {@link HdImageSet}).
+     * Creates an {@link HdRenderAssets} instance by loading the assets of a tileset around loaded anims, which an {@link HdImageSet} may share.
      *
      * @param content    the content definition of the games, whose image types the assets draw
      * @param tileset    the map tileset index from {@code 0} through {@code 7}
@@ -283,8 +283,8 @@ public final class HdRenderAssets {
     }
 
     /**
-     * Reads the Bunker attack overlay's first-frame signed offsets, one pair per position: the {@code images.tbl} file the Bunker image's attack
-     * overlay names in the content definition.
+     * Reads the signed frame {@code 0} offsets of the Bunker image's attack overlay, one pair per position, from the image-overlay file that
+     * the content definition names through {@code arr/images.tbl}.
      *
      * @param resources the resource provider of the installation
      * @param content   the content definition of the games
@@ -342,6 +342,7 @@ public final class HdRenderAssets {
 
         return LittleEndianUtils.readUnsigned16(groups, TerrainTileset.getMegatileOffset(tileId));
     }
+
 
     private final @NotNull ScrResourceProvider resources;
     private final @NotNull Quality quality;
@@ -482,11 +483,12 @@ public final class HdRenderAssets {
     }
 
     /**
-     * @return the classic selection-circle frames and circle/bar color tables
+     * @return the classic selection-circle frames and circle/bar colour tables
      */
     @NotNull OverlayAssets getOverlayAssets() {
         return this.overlayAssets;
     }
+
 
     /**
      * Returns the installed Bunker fire overlay offset to subtract from an image position. The frame direction selects an attack-overlay position,
@@ -536,8 +538,7 @@ public final class HdRenderAssets {
     }
 
     /**
-     * Resolves a tile ID to its VX4 megatile through the tileset CV5 group without the HD megatile range check, as the foliage placement
-     * does.
+     * Resolves a tile ID to its VX4 megatile through the tileset CV5 group without the HD megatile range check.
      *
      * @param tileId the map tile value
      * @return the megatile index, or {@code -1} when the CV5 group is outside the tileset
@@ -569,9 +570,9 @@ public final class HdRenderAssets {
 
 
     /**
-     * Writes a player color's team color as linear {@code 0..1} RGB.
+     * Writes a player colour's team colour as RGB components from {@code 0} through {@code 1}.
      *
-     * @param color       the player color index, clamped to {@code 0..15}
+     * @param color       the player colour index, clamped to {@code 0..15}
      * @param destination the array receiving three components
      * @param offset      the first destination index
      */
@@ -580,7 +581,7 @@ public final class HdRenderAssets {
     }
 
     /**
-     * Writes a palette entry as linear {@code 0..1} RGB.
+     * Writes a tileset palette entry as RGB components from {@code 0} through {@code 1}.
      *
      * @param paletteIndex the palette index {@code 0..255}
      * @param destination  the array receiving three components

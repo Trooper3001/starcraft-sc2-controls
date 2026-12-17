@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrSounds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.SfxdataDat;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SoundIds;
 import org.fogofwarlabs.sc4j.scr.game.ability.TwoUnitGameScenario;
@@ -29,8 +30,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that unit sounds and sprite sounds at a position play only where the local view sees them, that a sound at a position without a source
- * always plays, and that the game's sound effects hold each raised sound with its sound type and its native values until they are dropped.
+ * Checks which unit, sprite and position sounds play for the local view and how the game's sound effects hold them until they are cleared.
  */
 @RequiresInstallation
 final class UnitSoundsTest {
@@ -43,6 +43,11 @@ final class UnitSoundsTest {
      */
     private static final int SILENT_SOUND = 0;
     /**
+     * The first sound id past the sound table, a sound of a game plugin.
+     */
+    private static final int PLUGIN_SOUND = SfxdataDat.SOUND_COUNT;
+
+    /**
      * The vision bit of the player who owns the units.
      */
     private static final int OWNER_BIT = 1 << TwoUnitGameScenario.PLAYER;
@@ -50,6 +55,7 @@ final class UnitSoundsTest {
      * The vision bit of the other player.
      */
     private static final int OTHER_BIT = 1 << TwoUnitGameScenario.OTHER_PLAYER;
+
     /**
      * A position on the test map, on tile {@code (3, 2)}.
      */
@@ -70,6 +76,7 @@ final class UnitSoundsTest {
      * A horizontal position past the right edge of the {@code 32} tile wide test map.
      */
     private static final int OUTSIDE_POSITION_X = 32 * 32;
+
     /**
      * The sprite type of the sprite that raises a position sound, which the sound does not depend on.
      */
@@ -78,10 +85,6 @@ final class UnitSoundsTest {
      * The number of sounds held in order.
      */
     private static final int HELD_SOUND_COUNT = 100;
-    /**
-     * The first sound id past the sound table, a sound of a game plugin.
-     */
-    private static final int PLUGIN_SOUND = SfxdataDat.SOUND_COUNT;
 
     private static @Nullable GameData gameData;
 
@@ -96,7 +99,7 @@ final class UnitSoundsTest {
         }
 
         /**
-         * @return the animated entity; an effect checks its class, such as {@code Unit}, to reach the rest of its state
+         * @return the animated entity
          */
         @Override
         public @NotNull Entity getEntity() {
@@ -120,9 +123,9 @@ final class UnitSoundsTest {
         }
 
         /**
-         * Shows a frame on the entity's visual.
+         * Shows a frame on the entity's visual. Changes nothing else and draws no random value.
          *
-         * @param frame the frame number of the visual; how it maps to a picture (facing, mirroring) is up to the client that draws it
+         * @param frame the frame number of the visual
          */
         @Override
         public void showFrame(int frame) {
@@ -131,7 +134,7 @@ final class UnitSoundsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

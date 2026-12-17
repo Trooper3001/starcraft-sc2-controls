@@ -22,9 +22,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Checks the input-language mapping of keyboard layout locales, the language marks, the unbound input method, the caret of a composition shown in
- * an edit control, a composition while no edit control takes text, the edit control's text input state and the composition a dialog hands its
- * text input edit control.
+ * Verifies the input language mapping of keyboard layout locales, the language marks, the unbound input method, the caret of a composition in
+ * an edit control, a composition while no edit control takes text, the text input state and the composition a dialog hands its text input
+ * edit control.
  */
 final class InputMethodTest {
     private static final int NO_LANGUAGE = 0;
@@ -38,6 +38,7 @@ final class InputMethodTest {
 
     private static final int MAXIMUM_LENGTH = 78;
     private static final long TIME = 0;
+
     private static final int FONT_SLOT = 0;
     private static final float EDIT_RIGHT = 400;
     private static final float EDIT_HEIGHT = 20;
@@ -47,6 +48,7 @@ final class InputMethodTest {
      */
     private static final @NotNull String HANGUL_INITIAL = "ㄱ";
     private static final @NotNull String HANGUL_SYLLABLE = "한";
+
     /**
      * Two kana in one clause, as a Japanese input method composes them.
      */
@@ -134,10 +136,14 @@ final class InputMethodTest {
      * Binds a Korean input method that types into an edit text, with text input on.
      *
      * @param edit the edit text the input method types into
+     * @return the bound input method
      */
-    private static void install(@NotNull EditText edit) {
-        InputMethod.install(new KoreanTextInputMethod(), new EditSink(edit));
+    private static @NotNull InputMethod install(@NotNull EditText edit) {
+        InputMethod method = InputMethod.install(new KoreanTextInputMethod(), new EditSink(edit));
+
         InputMethod.setTextInput(true);
+
+        return method;
     }
 
     private static boolean change(@NotNull TextComposition composition) {
@@ -158,7 +164,7 @@ final class InputMethodTest {
         RecordingDialogPainter painter = new RecordingDialogPainter();
 
         ControlPainterUtils.drawEditText(painter, FONT_SLOT, edit, EditText.ScrollMode.CARET, 0, 0, EDIT_RIGHT, EDIT_HEIGHT, EDIT_RIGHT, true,
-                                         DialogPainter.CODE_TEXT);
+                                         EditTextStyle.CLASSIC);
 
         // The language mark is drawn first, the edit text second.
         return painter.getCodeTexts().get(1);
@@ -224,8 +230,7 @@ final class InputMethodTest {
     @Test
     void composition_with_clauses_should_move_the_caret_to_its_cursor() {
         EditText edit = createEdit("ab");
-
-        install(edit);
+        InputMethod method = install(edit);
 
         try {
             Assertions.assertTrue(change(new TextComposition(KANA, 0, KANA.length(), 1)));
@@ -234,6 +239,7 @@ final class InputMethodTest {
             Assertions.assertEquals(3, edit.getCaret());
             Assertions.assertEquals("ab" + KANA.charAt(0) + EditText.CARET + KANA.charAt(1), drawEditText(edit));
             Assertions.assertArrayEquals(new int[]{0, KANA.length(), 1}, InputMethod.getCompositionClause());
+            Assertions.assertTrue(method.isComposing());
 
             // The next update takes the composition back from its end.
             Assertions.assertTrue(commit(KANA));
@@ -241,6 +247,7 @@ final class InputMethodTest {
             Assertions.assertEquals("ab" + KANA, edit.getText());
             Assertions.assertEquals(4, edit.getCaret());
             Assertions.assertNull(InputMethod.getCompositionClause());
+            Assertions.assertFalse(method.isComposing());
         } finally {
             InputMethod.install(new NoTextInputMethod(), new EditSink(edit));
         }

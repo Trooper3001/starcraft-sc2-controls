@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UpgradesDat;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -44,7 +45,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Tests the replay inspection and initialized replay worlds of {@link ReplayLoaderUtils} against replays and maps of a real installation.
+ * Verifies the replay inspection states and initialized replay worlds of {@link ReplayLoaderUtils} on replays and maps of the installation.
  */
 @RequiresInstallation
 final class ReplayLoaderUtilsTest {
@@ -105,6 +106,7 @@ final class ReplayLoaderUtilsTest {
      */
     private static final int EXPANSION_UPGRADE_RECORD_SIZE = 38;
     private static final int EXPANSION_UPGRADES_SIZE = UpgradesDat.UPGRADE_COUNT * EXPANSION_UPGRADE_RECORD_SIZE;
+
     /**
      * The offset of the final version WORD in two consecutive version sections.
      */
@@ -115,10 +117,12 @@ final class ReplayLoaderUtilsTest {
      * The starting minerals of the fixture players.
      */
     private static final int FIXTURE_STARTING_MINERALS = 50;
+
     /**
      * The random source drawn from a disabled random state.
      */
     private static final int DRAWN_RANDOM_SOURCE = 14;
+
     /**
      * The units the replay's map and melee startup allocate.
      */
@@ -129,7 +133,7 @@ final class ReplayLoaderUtilsTest {
     private static final int FIRST_SELECTION_FRAME = 6;
 
     /**
-     * The slots of {@link GameTestResources#REPLAY_TEAM_MELEE}: the first team's Protoss leader (its lowest player id) and its Terran
+     * The slots of {@link GameTestResources#REPLAY_TEAM_MELEE}: the first team's Protoss leader (its lowest network player ID) and its Terran
      * teammate, and the computers of the second, third and fourth teams.
      */
     private static final int TEAM_LEADER_SLOT = 3;
@@ -143,7 +147,7 @@ final class ReplayLoaderUtilsTest {
     private static final int TEAM_WORKERS = 4;
     private static final int TEAM_WORKERS_PER_RACE = 2;
     /**
-     * The lobby slot races the playback of {@link GameTestResources#REPLAY_TEAM_MELEE} is given instead of the ones of the game: the first
+     * The room slot races the playback of {@link GameTestResources#REPLAY_TEAM_MELEE} is given instead of the ones of the game: the first
      * team's Terran player in the first slot.
      */
     private static final int @NotNull [] SWAPPED_TEAM_SLOT_RACES = {
@@ -173,7 +177,7 @@ final class ReplayLoaderUtilsTest {
      */
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     /**
@@ -346,7 +350,7 @@ final class ReplayLoaderUtilsTest {
     }
 
     /**
-     * Finds replay files using the existing unsorted traversal and limit.
+     * Finds the replay files of the replay folder in traversal order.
      *
      * @param limit the maximum file count
      * @return the replay paths collected in traversal order up to the limit
@@ -360,6 +364,7 @@ final class ReplayLoaderUtilsTest {
                        .collect(Collectors.toList());
         }
     }
+
 
     @Test
     void create_replay_inspection_state_should_build_uninitialized_state_deterministically() throws IOException {
@@ -512,8 +517,7 @@ final class ReplayLoaderUtilsTest {
             for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
                 for (int upgradeId = 0; upgradeId < UpgradesDat.UPGRADE_COUNT; upgradeId++) {
                     Assertions.assertEquals(0, upgrades.getLevel(playerIndex, upgradeId));
-                    Assertions.assertEquals(gameData.getUpgrades().get("Max Repeats", upgradeId),
-                                            upgrades.getMaximumLevel(playerIndex, upgradeId));
+                    Assertions.assertEquals(gameData.getUpgrades().get("Max Repeats", upgradeId), upgrades.getMaximumLevel(playerIndex, upgradeId));
                 }
             }
 
@@ -560,7 +564,7 @@ final class ReplayLoaderUtilsTest {
     void create_initialized_replay_world_should_resolve_first_selection_handles() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayInitialization initialization = ReplayInitialization.createFreshReplay(replay.getHeader());
             byte[] mapData = replay.getMapData();
 

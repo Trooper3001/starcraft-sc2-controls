@@ -1,9 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.region;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.MachineInputSource;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAddressSpace;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.GameStructureView;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
 
 /**
  * Holds local screen and mouse positions, camera movement history, drawn tile coordinates and alert positions.
@@ -12,8 +18,10 @@ import org.fogofwarlabs.sc4j.scr.game.trigger.eud.GameStructureView;
  * {@link ClassicAddressSpace} ignores screen-position and drawn-tile writes while admitting mouse writes.
  * Region reads and direct writes require a supplied, start-placed ({@link #placeStartScreen}) or restored view. Alert access has a
  * separate supplied-state check.
+ * <p>
+ * The view is a per-frame machine input of the game ({@link #writeMachineInputs}): a rerun of a frame reads the view its first run read.
  */
-public final class LocalView {
+public final class LocalView implements MachineInputSource {
     /**
      * The classic address of the moved screen X (the screen X of the last camera move).
      */
@@ -126,7 +134,7 @@ public final class LocalView {
     private int screenTileY;
 
     /**
-     * The drawn screen tile WORDs: the context tile of the last drawn frame.
+     * The drawn screen tile WORDs: the context tile when the view was last supplied.
      */
     private int drawnTileX;
     private int drawnTileY;
@@ -260,7 +268,7 @@ public final class LocalView {
     }
 
     /**
-     * Sets the view of the current interface frame. A screen position that differs from the last supplied one is a
+     * Sets the view that the next frame reads. A screen position that differs from the last supplied one is a
      * camera move of the interface: it stores the screen tile of each moved axis in the game context and the moved screen
      * position; an EUD write of the moved position stays until the next move. The first view also starts the alert screen
      * position if that position is still unknown.
@@ -293,7 +301,7 @@ public final class LocalView {
             this.setAlertScreen(screenX, screenY);
         }
 
-        // The frame's drawing steps the drawn tile to the context tile, including one an EUD write stored.
+        // Drawing the screen steps the drawn tile to the context tile, including one an EUD write stored.
         this.drawnTileX = this.screenTileX;
         this.drawnTileY = this.screenTileY;
         this.known      = true;
@@ -500,6 +508,77 @@ public final class LocalView {
         this.written = false;
 
         return result;
+    }
+
+    /**
+     * Writes the current values that the next tick reads.
+     * <p>
+     * Writes the view, the screen tiles, the display geometry and the alert screen position; the written mark stays out.
+     *
+     * @param writer the writer of the values
+     */
+    @Override
+    public void writeMachineInputs(@NotNull StateSnapshotWriter writer) {
+        writer.writeBoolean(this.known);
+        writer.writeInt(this.screenX);
+        writer.writeInt(this.screenY);
+        writer.writeInt(this.movedScreenX);
+        writer.writeInt(this.movedScreenY);
+        writer.writeInt(this.suppliedScreenX);
+        writer.writeInt(this.suppliedScreenY);
+        writer.writeInt(this.mouseX);
+        writer.writeInt(this.mouseY);
+
+        writer.writeInt(this.screenTileX);
+        writer.writeInt(this.screenTileY);
+        writer.writeInt(this.drawnTileX);
+        writer.writeInt(this.drawnTileY);
+
+        writer.writeBoolean(this.geometryKnown);
+        writer.writeInt(this.screenWidth);
+        writer.writeInt(this.screenHeight);
+        writer.writeInt(this.playViewRows);
+        writer.writeInt(this.maximumScreenX);
+        writer.writeInt(this.maximumScreenY);
+
+        writer.writeBoolean(this.alertKnown);
+        writer.writeInt(this.alertScreenX);
+        writer.writeInt(this.alertScreenY);
+    }
+
+    /**
+     * Reads values that {@link #writeMachineInputs} wrote and sets them as the values the next tick reads.
+     *
+     * @param reader the reader of the values
+     * @throws IOException if the values end early or do not fit this source
+     */
+    @Override
+    public void readMachineInputs(@NotNull StateSnapshotReader reader) throws IOException {
+        this.known           = reader.readBoolean();
+        this.screenX         = reader.readInt();
+        this.screenY         = reader.readInt();
+        this.movedScreenX    = reader.readInt();
+        this.movedScreenY    = reader.readInt();
+        this.suppliedScreenX = reader.readInt();
+        this.suppliedScreenY = reader.readInt();
+        this.mouseX          = reader.readInt();
+        this.mouseY          = reader.readInt();
+
+        this.screenTileX = reader.readInt();
+        this.screenTileY = reader.readInt();
+        this.drawnTileX  = reader.readInt();
+        this.drawnTileY  = reader.readInt();
+
+        this.geometryKnown  = reader.readBoolean();
+        this.screenWidth    = reader.readInt();
+        this.screenHeight   = reader.readInt();
+        this.playViewRows   = reader.readInt();
+        this.maximumScreenX = reader.readInt();
+        this.maximumScreenY = reader.readInt();
+
+        this.alertKnown   = reader.readBoolean();
+        this.alertScreenX = reader.readInt();
+        this.alertScreenY = reader.readInt();
     }
 
     /**

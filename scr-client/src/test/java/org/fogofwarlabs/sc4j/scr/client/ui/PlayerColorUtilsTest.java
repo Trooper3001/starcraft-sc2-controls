@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.ui;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.jetbrains.annotations.NotNull;
@@ -13,7 +14,7 @@ import java.io.IOException;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Checks the colors players are shown in under the player color modes, on a player table with the installed player color tables.
+ * Checks the colours players are shown in under the player colour modes, on a player table with the installed player colour tables.
  */
 @RequiresInstallation
 final class PlayerColorUtilsTest {
@@ -24,7 +25,7 @@ final class PlayerColorUtilsTest {
     private static final int LAST_PLAYABLE_PLAYER = 7;
 
     /**
-     * The color IDs of teal, yellow, red and white.
+     * The colour IDs of teal, yellow, red and white.
      */
     private static final int TEAL = 2;
     private static final int YELLOW = 7;
@@ -32,11 +33,11 @@ final class PlayerColorUtilsTest {
     private static final int WHITE = 6;
 
     /**
-     * The color of each playable slot: teal in slot 1, red in slot 2 and yellow in slot 3, so no color ID names the slot that holds it.
+     * The colour of each playable slot: teal in slot 1, red in slot 2 and yellow in slot 3; no colour ID names the slot that holds it.
      */
     private static final int @NotNull [] SLOT_COLORS = {5, TEAL, RED, YELLOW, 1, 3, 4, WHITE};
     /**
-     * The colors of {@link #SLOT_COLORS} with color {@code 9} in place of yellow.
+     * The colours of {@link #SLOT_COLORS} with colour {@code 9} in place of yellow.
      */
     private static final int @NotNull [] SLOT_COLORS_WITHOUT_YELLOW = {5, TEAL, RED, 9, 1, 3, 4, WHITE};
     /**
@@ -44,13 +45,13 @@ final class PlayerColorUtilsTest {
      */
     private static final int @NotNull [] SLOT_TEAMS = {1, 1, 2, 2, 3, 3, 4, 0};
     /**
-     * The team colors of {@link #SLOT_TEAMS}: red, red, blue, blue, teal, teal, purple and yellow for team zero.
+     * The team colours of {@link #SLOT_TEAMS}: red, red, blue, blue, teal, teal, purple and yellow for team zero.
      */
     private static final int @NotNull [] SLOT_TEAM_COLORS = {0xF40404FF, 0xF40404FF, 0x0C48CCFF, 0x0C48CCFF,
                                                              0x2CB494FF, 0x2CB494FF, 0x88409CFF, 0xFCFC38FF};
     private static final int NO_TEAM_COLOR = 0xFCFC38FF;
     /**
-     * The team color IDs of {@link #SLOT_TEAMS}: red, red, blue, blue, teal, teal, purple and yellow for team zero.
+     * The team colour IDs of {@link #SLOT_TEAMS}: red, red, blue, blue, teal, teal, purple and yellow for team zero.
      */
     private static final int @NotNull [] SLOT_TEAM_COLOR_IDS = {0, 0, 1, 1, 2, 2, 3, 7};
     private static final int NO_TEAM_COLOR_ID = 7;
@@ -62,7 +63,11 @@ final class PlayerColorUtilsTest {
 
     /**
      * Creates a player table of a human in slot {@code 0}, computers in the other playable slots but a rescuable one in slot {@code 6}, with the
-     * given colors; the local player is allied with slot {@code 4}.
+     * given colours; the local player is allied with slot {@code 4}.
+     *
+     * @param gameData the game data
+     * @param colors   the colour of each playable slot
+     * @return the created {@link PlayerTable} instance
      */
     private static @NotNull PlayerTable createPlayers(@NotNull GameData gameData, int @NotNull [] colors) {
         PlayerTable players = new PlayerTable(gameData);
@@ -115,7 +120,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_colors_show_the_local_player_teal_its_allies_yellow_and_the_other_players_red() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
 
@@ -128,7 +133,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_colors_show_the_neutral_player_and_a_rescuable_player_yellow() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
 
@@ -139,11 +144,11 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_colors_take_the_row_the_color_id_names_when_no_slot_has_that_color() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS_WITHOUT_YELLOW);
             int[][] tables = gameData.getPlayerColorTables();
 
-            // Yellow is the color ID 7, so the ally takes the row of slot 7, which is white.
+            // Yellow is the colour ID 7, so the ally takes the row of slot 7, which is white.
             Assertions.assertEquals(tables[WHITE][0], getAllyColor(players, ALLY_PLAYER));
             Assertions.assertEquals(tables[TEAL][0], getAllyColor(players, LOCAL_PLAYER));
         }
@@ -151,7 +156,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_colors_show_team_colors_in_a_replay_or_for_an_observer() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             PlayerColorRows rows = requireRows(players);
 
@@ -169,7 +174,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void player_colors_and_minimap_ally_colors_show_the_player_color() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             PlayerColorRows rows = requireRows(players);
 
@@ -188,7 +193,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_color_rows_show_the_local_player_teal_its_allies_yellow_and_the_other_players_red() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
             byte[] shown = copyShownRows(players, tables, PlayerColorMode.ALLY_COLORS, false);
@@ -200,7 +205,7 @@ final class PlayerColorUtilsTest {
             assertRow(tables[RED], shown, ENEMY_PLAYER);
             assertRow(tables[RED], shown, LAST_PLAYABLE_PLAYER);
 
-            // The first byte of every shown row gives the color the player is shown in.
+            // The first byte of every shown row gives the colour the player is shown in.
             for (int slot = 0; slot < PlayerTable.PLAYER_SLOTS; slot++) {
                 Assertions.assertEquals(getAllyColor(players, slot), Byte.toUnsignedInt(shown[slot * PlayerColorRows.UNIT_ROW]), "slot " + slot);
             }
@@ -209,12 +214,12 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_color_rows_take_the_row_the_color_id_names_when_no_slot_has_that_color() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS_WITHOUT_YELLOW);
             int[][] tables = gameData.getPlayerColorTables();
             byte[] shown = copyShownRows(players, tables, PlayerColorMode.ALLY_COLORS, false);
 
-            // Yellow is the color ID 7, so the ally takes the row of slot 7, which is white.
+            // Yellow is the colour ID 7, so the ally takes the row of slot 7, which is white.
             assertRow(tables[WHITE], shown, ALLY_PLAYER);
             assertRow(tables[TEAL], shown, LOCAL_PLAYER);
         }
@@ -222,7 +227,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_color_rows_show_team_color_rows_in_a_replay_or_for_an_observer() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
             byte[] shown = copyShownRows(players, tables, PlayerColorMode.ALLY_COLORS, true);
@@ -237,7 +242,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void player_colors_and_minimap_ally_colors_keep_the_player_color_rows() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
             byte[] own = new byte[PlayerColorRows.UNIT_ROW * PlayerTable.PLAYER_SLOTS];
@@ -253,7 +258,7 @@ final class PlayerColorUtilsTest {
 
     @Test
     void ally_color_rows_leave_the_player_color_rows_unchanged() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             PlayerTable players = createPlayers(gameData, SLOT_COLORS);
             int[][] tables = gameData.getPlayerColorTables();
             byte[] before = new byte[PlayerColorRows.UNIT_ROW * PlayerTable.PLAYER_SLOTS];

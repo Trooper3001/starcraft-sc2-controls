@@ -21,7 +21,7 @@ import java.util.*;
  * The {@code weapons.dat} id of the {@code n}-th added weapon is {@link #FIRST_WEAPON_ID}{@code  + n}: above the native entries {@code 0..129}
  * and the none id {@code 130}, within the BYTE weapon fields of {@code units.dat} and of the bullet records. The engine content registers the
  * added weapons right after the native ones, so the engine index of an added weapon is its id minus {@link #WEAPON_CONTENT_INDEX_SHIFT}. A
- * game's weapon view reads an added weapon's values from its own columns ({@code WeaponsDat}); the native ids keep their DAT memory.
+ * game's weapon view reads an added weapon's values from its own columns ({@link WeaponsDat}); the native ids keep their DAT memory.
  * <p>
  * The registration is open until the content of the games is built from it ({@link #freeze()}); with no added type every table, replay and
  * hash is the native one. A replay holds the ids only: it plays back with the same registration.
@@ -39,6 +39,7 @@ public final class ScrAddedUnitTypes {
      * The difference between the SC:R id and the engine content index of an added type: the ids {@code 228..232} have no content type.
      */
     public static final int CONTENT_INDEX_SHIFT = FIRST_ID - ScrUnits.COUNT;
+
     /**
      * The {@code weapons.dat} id of the first added weapon, the first id after the none id.
      */
@@ -96,6 +97,13 @@ public final class ScrAddedUnitTypes {
      */
     public @NotNull List<@NotNull ScrAddedUnitType> getTypes() {
         return Collections.unmodifiableList(this.types);
+    }
+
+    /**
+     * @return the added weapons in registration order, the order of their ids
+     */
+    public @NotNull List<@NotNull ScrAddedWeapon> getWeapons() {
+        return Collections.unmodifiableList(this.weapons);
     }
 
     /**
@@ -167,25 +175,6 @@ public final class ScrAddedUnitTypes {
     }
 
     /**
-     * @return the added weapons in registration order, the order of their ids
-     */
-    public @NotNull List<@NotNull ScrAddedWeapon> getWeapons() {
-        return Collections.unmodifiableList(this.weapons);
-    }
-
-    /**
-     * Tests whether an id names an added weapon.
-     *
-     * @param weaponId a {@code weapons.dat} id or any other value
-     * @return {@code true} if the id names an added weapon, {@code false} otherwise
-     */
-    public boolean containsWeapon(int weaponId) {
-        int index = weaponId - FIRST_WEAPON_ID;
-
-        return index >= 0 && index < this.weapons.size();
-    }
-
-    /**
      * Closes the registration; the content of the games is built from the closed registration.
      */
     public void freeze() {
@@ -195,7 +184,7 @@ public final class ScrAddedUnitTypes {
     /**
      * Tests whether an id names an added unit type.
      *
-     * @param unitTypeId a SC:R unit type id or any other value
+     * @param unitTypeId an SC:R unit type id or any other value
      * @return {@code true} if the id names an added type, {@code false} otherwise
      */
     public boolean contains(int unitTypeId) {
@@ -246,5 +235,17 @@ public final class ScrAddedUnitTypes {
         }
 
         return id;
+    }
+
+    /**
+     * Tests whether an id names an added weapon.
+     *
+     * @param weaponId a {@code weapons.dat} id or any other value
+     * @return {@code true} if the id names an added weapon, {@code false} otherwise
+     */
+    public boolean containsWeapon(int weaponId) {
+        int index = weaponId - FIRST_WEAPON_ID;
+
+        return index >= 0 && index < this.weapons.size();
     }
 }

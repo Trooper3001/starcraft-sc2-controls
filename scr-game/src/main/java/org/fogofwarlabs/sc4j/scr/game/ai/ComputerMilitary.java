@@ -32,7 +32,7 @@ import java.util.Arrays;
 /**
  * Retains the computer guard and military record pools and the routines that bind combat units to them.
  * <p>
- * Guard records remember a unit's original position; each owner keeps its active guards in a list. Military records
+ * Guard records remember a unit's home position; each owner keeps its active guards in a list. Military records
  * link a unit to a region record. Both pools are single global free lists of {@code 1000} records initialized in index order.
  */
 public final class ComputerMilitary {
@@ -71,7 +71,7 @@ public final class ComputerMilitary {
     private static final int FIRST_REFILL_DELAY = 5;
     private static final int REFILL_BUILD_TIME_DIVISOR = 15;
     /**
-     * The clock ticks a guard that was refilled before waits after its request.
+     * The clock ticks a guard that has been refilled waits after its request.
      */
     private static final int REFILL_DELAY = 300;
     /**
@@ -156,7 +156,7 @@ public final class ComputerMilitary {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Refills a guard: the unit takes the record and the guard returns to its original position.
+     * Refills a guard: the unit takes the record and the guard returns to its home position.
      */
     static void refillGuard(@NotNull ComputerUnitRecord guard, @NotNull Unit unit) {
         guard.guardX = guard.homeX;
@@ -364,14 +364,14 @@ public final class ComputerMilitary {
         }
 
         if ((unit.getStatus() & UnitStatusFlags.IN_BUNKER) != 0) {
-            // A bunkered unit unloads instead of taking the sieging or move early return.
+            // A bunkered unit unloads and skips the early return of a sieging or moving unit.
             this.game.getUnitTransport().unload(unit.getOwnerIndex(), unit, instructionLimit);
         } else if (primaryOrder == ScrOrderIds.SIEGING || primaryOrder == ScrOrderIds.MOVE) {
             return;
         }
 
-        // A sieged Siege Tank stays sieged while threatened and attacks instead; otherwise it unsieges and the region
-        // order is queued behind the unsieging.
+        // A threatened sieged Siege Tank stays sieged and attacks; otherwise it unsieges and the region order is queued
+        // behind the unsieging.
         boolean unsieging = false;
 
         if (this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_SIEGE_TANK_SIEGE_MODE) {
@@ -709,7 +709,7 @@ public final class ComputerMilitary {
 
     /**
      * Guards a computer unit at its position: reuses the owner's empty guard for the same type and position or takes a
-     * new one.
+     * free one.
      *
      * @param unit the unit
      * @throws IllegalStateException if a computer unit to guard has no sprite

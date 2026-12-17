@@ -49,7 +49,8 @@ public final class UnitNydus {
     }
 
     /**
-     * Tests same-owner, non-flying Zerg travel through completed paired canals.
+     * Tests whether a unit may travel through a Nydus Canal: a non-flying Zerg unit of the canal's owner, and a completed canal with a completed
+     * exit.
      *
      * @param unit   the entering unit
      * @param target the candidate Nydus Canal
@@ -78,7 +79,7 @@ public final class UnitNydus {
      * Creates the incomplete exit at the target and links both ends. A blocked exit site raises the blocked build location error; a failed creation
      * notifies the canal's owner before the order ends.
      * <p>
-     * Rejected placement still requests order completion. The links are written only after creep registration returns.
+     * The links are written after the creep provider is added.
      *
      * @param canal            the completed Nydus Canal
      * @param instructionLimit the creation, construction image and order budget
@@ -149,7 +150,7 @@ public final class UnitNydus {
     /**
      * Walks into the canal, then reappears beside its exit, or where it entered when no place beside the exit is free.
      * <p>
-     * Rejected targets still request order completion.
+     * A unit that cannot enter the canal finishes the order.
      *
      * @param unit             the entering unit
      * @param instructionLimit the order budget

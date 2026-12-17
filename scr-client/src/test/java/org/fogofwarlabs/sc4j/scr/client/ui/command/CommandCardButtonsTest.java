@@ -28,10 +28,11 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 /**
- * Checks the engine buttons of the command card: the hotkey of a button string's first character, and the cells, labels, states, hotkeys and
- * actions of the buttons of a shown set of plugin buttons and of the installed buttons.
+ * Verifies that the command card's engine buttons take the hotkey of a button string's first character and show the cells, labels, states,
+ * hotkeys and actions of plugin and installed buttons, with no button in a slot whose control is hidden.
  */
 final class CommandCardButtonsTest {
     private static final char ESCAPE_CHARACTER = 27;
@@ -69,8 +70,16 @@ final class CommandCardButtonsTest {
     private static final @NotNull Hotkey MARK_HOTKEY = Hotkey.ofCharacter(';', 0);
     private static final @NotNull Hotkey BACK_HOTKEY = Hotkey.of(Key.ESCAPE);
 
+    private static final @NotNull IntPredicate ALL_SLOTS_SHOWN = slot -> true;
+
     /**
-     * Creates a plugin button of a slot: the button's plugin state value is its position.
+     * Creates a plugin button of a slot whose plugin state value is its position.
+     *
+     * @param slot        the command card slot
+     * @param action      the button action
+     * @param actionValue the value of the action
+     * @param text        the button string
+     * @return the created button
      */
     private static @NotNull HostButtonSets.Button createButton(int slot, @NotNull ButtonAction action, int actionValue, @NotNull String text) {
         int position = slot + 1;
@@ -87,7 +96,11 @@ final class CommandCardButtonsTest {
     }
 
     /**
-     * Copies the installed table into the game's table, then puts the buttons in place of a set's buttons.
+     * Copies the installed table into the game's table and puts the buttons in place of a set's buttons.
+     *
+     * @param host    the game's button sets
+     * @param set     the set whose buttons are replaced
+     * @param buttons the buttons of the set
      */
     private static void installButtons(@NotNull HostButtonSets host, int set, @NotNull HostButtonSets.Button @NotNull ... buttons) {
         HostButtonSets.Button[][] installed = HostButtonSets.createDefaultButtons();
@@ -163,7 +176,7 @@ final class CommandCardButtonsTest {
             setState(states, BACK_SLOT, ScrButtonStates.ENABLED);
 
             refresh(model);
-            buttons.update(profile, null);
+            buttons.update(profile, ALL_SLOTS_SHOWN, null);
 
             List<CommandButton> shown = buttons.getButtons();
 
@@ -182,9 +195,16 @@ final class CommandCardButtonsTest {
             Assertions.assertEquals(BACK_SLOT, buttons.findSlot(BACK_HOTKEY));
             Assertions.assertEquals(CommandCardButtons.NO_SLOT, buttons.findSlot(Hotkey.of(Key.X)));
 
+            buttons.update(profile, slot -> slot != FIRST_ZAP_SLOT, null);
+
+            Assertions.assertEquals(List.of(DISABLED_ZAP_SLOT, SECOND_ZAP_SLOT, MARK_SLOT, BACK_SLOT),
+                                    buttons.getButtons().stream().map(CommandCardButtonsTest::findSlot).toList(), "a hidden slot shows no button");
+            Assertions.assertEquals(SECOND_ZAP_SLOT, buttons.findSlot(ZAP_HOTKEY), "a hidden slot leaves its hotkey to the next one");
+            Assertions.assertFalse(buttons.pressButton(FIRST_ZAP_SLOT, false), "a hidden slot does not run");
+
             setState(states, FIRST_ZAP_SLOT, ScrButtonStates.DISABLED);
             refresh(model);
-            buttons.update(profile, null);
+            buttons.update(profile, ALL_SLOTS_SHOWN, null);
 
             Assertions.assertEquals(SECOND_ZAP_SLOT, buttons.findSlot(ZAP_HOTKEY), "a disabled slot leaves its hotkey to the next one");
             Assertions.assertEquals(List.of(false, false, true, true, true), buttons.getButtons().stream().map(CommandButton::isEnabled).toList());
@@ -215,7 +235,7 @@ final class CommandCardButtonsTest {
             CommandCard card = model.getCommandCard();
 
             refresh(model);
-            buttons.update(new HotkeyProfile(text, HotkeyProfile.DEVICE, Map.of()), null);
+            buttons.update(new HotkeyProfile(text, HotkeyProfile.DEVICE, Map.of()), ALL_SLOTS_SHOWN, null);
 
             Assertions.assertFalse(buttons.getButtons().isEmpty());
 
@@ -223,7 +243,7 @@ final class CommandCardButtonsTest {
                 Assertions.assertFalse(hasControlCharacter(button.getLabel()), "the label of a string with its key appended: " + button.getLabel());
             }
 
-            buttons.update(new HotkeyProfile(text, HotkeyProfile.NO_HOTKEYS, Map.of()), null);
+            buttons.update(new HotkeyProfile(text, HotkeyProfile.NO_HOTKEYS, Map.of()), ALL_SLOTS_SHOWN, null);
 
             for (CommandButton button : buttons.getButtons()) {
                 ButtonDefinition definition = card.getButton(findSlot(button));
@@ -248,12 +268,12 @@ final class CommandCardButtonsTest {
             ScrCommandDisplay replacing = new ScrCommandDisplay();
 
             refresh(model);
-            buttons.update(profile, display);
+            buttons.update(profile, ALL_SLOTS_SHOWN, display);
 
             Assertions.assertFalse(buttons.getButtons().isEmpty());
             Assertions.assertEquals(buttons.getButtons(), display.getButtons());
 
-            buttons.update(profile, replacing);
+            buttons.update(profile, ALL_SLOTS_SHOWN, replacing);
 
             Assertions.assertEquals(buttons.getButtons(), replacing.getButtons());
         }

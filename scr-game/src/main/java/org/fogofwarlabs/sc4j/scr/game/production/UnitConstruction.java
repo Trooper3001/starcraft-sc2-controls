@@ -35,7 +35,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Applies construction reservations, Probe placement, and the Zerg Drone construction lifecycle.
+ * Applies construction reservations, Probe placement, the Zerg Drone construction lifecycle and the cancellation of incomplete units.
  */
 public final class UnitConstruction {
     /**
@@ -98,7 +98,7 @@ public final class UnitConstruction {
      */
     private static final int SECOND_STAGE_DIVISOR = 2;
     /**
-     * A canceled building refunds these quarters of its cost.
+     * A cancelled building refunds these quarters of its cost.
      */
     private static final int REFUND_QUARTERS = 3;
     /**
@@ -138,7 +138,7 @@ public final class UnitConstruction {
      * {@code false} even after earlier cancellations.
      *
      * @param request     the request of the command
-     * @param allSelected whether every selected unit is canceled rather than only a single selection
+     * @param allSelected whether every selected unit is cancelled rather than only a single selection
      * @return {@code true} if the command reports success, {@code false} otherwise
      * @throws IllegalArgumentException      if the request is a preview
      * @throws UnsupportedOperationException if the selection storage is missing or no frame runs
@@ -191,8 +191,8 @@ public final class UnitConstruction {
      * Checks whether the cancellation of an incomplete unit or building ({@link #cancelBuildingUnit}) takes a unit, without its side effects.
      * <p>
      * A dying or completed unit, a Guardian, Lurker, Devourer, Mutalisk or Hydralisk, and a Nydus Canal linked to an exit
-     * ({@link UnitQueries#getLinkedUnit}) are not canceled; a Nydus Canal without an exit is. An incomplete unit that is not a grounded building
-     * is canceled only when it can queue the {@link ScrOrderIds#DIE} order ({@link OrderPool#canQueueDieOrder}).
+     * ({@link UnitQueries#getLinkedUnit}) are not cancelled; a Nydus Canal without an exit is. An incomplete unit that is not a grounded building
+     * is cancelled only when it can queue the {@link ScrOrderIds#DIE} order ({@link OrderPool#canQueueDieOrder}).
      *
      * @param unit the incomplete unit
      * @return {@code true} if the cancellation takes the unit, {@code false} otherwise
@@ -212,7 +212,7 @@ public final class UnitConstruction {
             return false;
         }
 
-        // A Nydus Canal linked to an exit cannot be canceled.
+        // A Nydus Canal linked to an exit cannot be cancelled.
         if (unitType == ScrUnitIds.ZERG_NYDUS_CANAL && UnitQueries.getLinkedUnit(unit) != null) {
             return false;
         }
@@ -231,23 +231,23 @@ public final class UnitConstruction {
             throw Exceptions.newIllegalStateException("Unit cancellation requires an established order pool.");
         }
 
-        // A unit that cannot queue the Die order is not canceled.
+        // A unit that cannot queue the Die order is not cancelled.
         return orders.canQueueDieOrder(unit);
     }
 
     /**
      * Cancels an eligible incomplete unit or building, shared by cancel commands, production queue cancellation and the computer's reaction to a hit.
      * <p>
-     * The unit is canceled when {@link #canCancelBuildingUnit} takes it. Incomplete Terran and Protoss buildings refund {@code 3/4} and die;
+     * The unit is cancelled when {@link #canCancelBuildingUnit} takes it. Incomplete Terran and Protoss buildings refund {@code 3/4} and die;
      * incomplete units refund fully and die. An Egg, Cocoon or Lurker Egg refunds the type in its current queue slot
      * ({@link UnitQueries#getQueueSlotType}), the empty type {@code 228} included; a Cocoon or Lurker Egg reverts to its previous unit through a
      * {@link ScrOrderIds#ZERG_BIRTH} order. An incomplete Zerg building morph reverts to its completed previous building with its hit points
      * retained; a Drone-built Zerg building refunds {@code 3/4}, restores the Drone with its hit points before construction and removes the
-     * building's creep provider, and a canceled Extractor instead creates a new Drone and dies.
+     * building's creep provider, and a cancelled Extractor instead creates a new Drone and dies.
      *
      * @param unit             the incomplete unit
      * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
-     * @return {@code true} if the unit was canceled, {@code false} otherwise
+     * @return {@code true} if the unit was cancelled, {@code false} otherwise
      * @throws IllegalStateException if the order pool is missing for a unit that is not a grounded building, or if a reverting Cocoon or Lurker Egg has no sprite
      * @throws NullPointerException  if the world was built without game data
      */
@@ -319,8 +319,9 @@ public final class UnitConstruction {
      * Cancels an incomplete Zerg building.
      * <p>
      * A building morph reverts to its completed previous building with its hit points retained. A Drone-built building refunds {@code 3/4}, restores
-     * the Drone with its hit points before construction, and removes the building's creep provider; a canceled Extractor instead creates a new Drone
-     * and dies.
+     * the Drone with its hit points before construction, and removes the building's creep provider; a cancelled Extractor instead creates a new Drone
+     * and dies. The building morph plays the Zerg building placement sound before its almost-built animation, the Drone-built building before its
+     * morph to the Drone.
      *
      * @param building         the incomplete Zerg building
      * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
@@ -357,12 +358,12 @@ public final class UnitConstruction {
             this.game.getUnitCompletion().initializeBeforePlacement(context, building, instructionLimit);
             this.game.getUnitCompletion().completeAfterPlacement(context, building, player.getType(), instructionLimit);
             this.game.getUnitHealth().setHitPoints(building, hitPoints, instructionLimit);
+            this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
             this.game.getIscriptExecutor().runSpriteAnimation(building.requireSprite(),
                                                               building,
                                                               IscriptExecutor.ANIMATION_ALMOST_BUILT,
                                                               1,
                                                               instructionLimit);
-            this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
 
             return;
         }
@@ -416,6 +417,7 @@ public final class UnitConstruction {
             SpriteVisibility.updatePositionTile(spawnSprite, this.game.getMap(), this.game.getLocalVision().getComparisonMask());
         }
 
+        this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
         this.game.getUnitMorphing().morph(building, ScrUnitIds.ZERG_DRONE, instructionLimit);
         this.game.getComputerUnits().notifyBuildingTransformed(building, instructionLimit);
         this.game.getUnitCompletion().initializeBeforePlacement(context, building, instructionLimit);
@@ -438,7 +440,6 @@ public final class UnitConstruction {
         }
 
         creep.removeProvider(this.game, unitType, positionX, positionY, false);
-        this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
     }
 
 
@@ -732,7 +733,6 @@ public final class UnitConstruction {
             }
 
             if (!success) {
-                // The landing-interrupted notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.LANDING_INTERRUPTED, drone);
                 this.game.getOrders().removeQueued(drone, ScrOrderIds.DRONE_BUILD);
                 this.game.getOrders().issueUntargeted(drone, units.getReturnToIdleOrder(drone.getUnitId()), instructionLimit);
@@ -762,7 +762,6 @@ public final class UnitConstruction {
                     this.game.getOrders().queueFront(drone, ScrOrderIds.RESET_COLLISION, null, 0, 0, ScrUnitIds.NONE);
                 }
             } else {
-                // The landing-interrupted notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.LANDING_INTERRUPTED, drone);
                 this.game.getOrders().removeQueued(drone, ScrOrderIds.DRONE_BUILD);
 
@@ -971,8 +970,8 @@ public final class UnitConstruction {
 
     /**
      * Advances an incomplete Zerg building or building morph through the {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_1} and
-     * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_2} animations at {@code 3/4} and {@code 1/2} of the remaining build time,
-     * {@link IscriptExecutor#ANIMATION_ALMOST_BUILT} at completion, and completion when the script signals.
+     * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_2} animations once the remaining build time falls below {@code 3/4} and {@code 1/2} of the
+     * build time, {@link IscriptExecutor#ANIMATION_ALMOST_BUILT} at completion, and completion when the script signals.
      * <p>
      * A building morph into an added unit type that is no building completes as a unit: the building's creep and Larvae are left behind.
      *
@@ -1034,7 +1033,6 @@ public final class UnitConstruction {
             case MORPH_STATE_ALMOST_BUILT -> {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite, building, IscriptExecutor.ANIMATION_ALMOST_BUILT, 1, instructionLimit);
                 building.setPrimaryOrderState(MORPH_STATE_FINISHING);
-                // The building's work-done notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.WORK_DONE, building);
             }
             case MORPH_STATE_FINISHING -> {
@@ -1112,10 +1110,9 @@ public final class UnitConstruction {
     }
 
     /**
-     * Completes a Zerg building that morphed into a unit: the building's Larvae and Eggs lose their parent, so a Larva dies once the creep under it
-     * recedes; the unit stops spawning Larvae and growing creep and the building stops providing creep, so its creep recedes; a ground unit restores
-     * its ground collision and returns to its idle order, as a Drone does after a canceled construction; a flying unit (its type flies, so the
-     * reinitialization made it a flyer with the air units' elevation) has no ground collision and returns to its idle order at once.
+     * Completes a Zerg building that morphed into a unit: the building's Larvae and Eggs lose their parent, the unit stops spawning Larvae and
+     * growing creep, and the building's creep provider is removed. A ground unit restores its ground collision and returns to its idle order; a
+     * flying unit returns to its idle order at once.
      *
      * @param unit             the unit the building morphed into, whose previous type is the building type
      * @param positionX        the building center X
@@ -1138,7 +1135,7 @@ public final class UnitConstruction {
             }
         }
 
-        // The unit stops the building's Larva spawning and creep growth, as the stop-creep-growth order does, and its creep recedes.
+        // Stops Larva spawning and creep growth and removes the building's creep provider.
         ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.NOTHING);
         creep.removeProvider(this.game, unit.getPreviousUnitType(), positionX, positionY, true);
 

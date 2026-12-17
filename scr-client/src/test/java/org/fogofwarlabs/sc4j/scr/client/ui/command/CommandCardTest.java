@@ -17,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
@@ -46,8 +47,8 @@ import java.io.IOException;
 import java.util.Map;
 
 /**
- * Tests the command card in replay and live game states: the game's button set table, a chosen button set, the active
- * order highlight, a Drone build submenu kept through colony construction and the production buttons of added unit types with their texts.
+ * Verifies that the command card follows the game's button set table, a chosen button set, the active order highlight, a Drone build submenu
+ * kept through colony construction and the production buttons of added unit types with their texts.
  */
 @RequiresInstallation
 final class CommandCardTest {
@@ -56,6 +57,10 @@ final class CommandCardTest {
     private static final int FASTEST_SPEED = 6;
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
+    private static final int SETTLE_FRAMES = 60;
+    private static final int COMMAND_FRAMES = 3;
+    private static final int BUILD_FRAMES = 3000;
+
     private static final int NO_CONNECTED_SET = 0xFFFF;
     private static final int STOP_POSITION = 1;
     private static final int STOP_ICON = 229;
@@ -68,14 +73,12 @@ final class CommandCardTest {
      * The state of a button that the player can press.
      */
     private static final int ENABLED_STATE = 1;
+
     /**
      * A button set the test chooses through the card's Change Buttons action.
      */
     private static final int CHOSEN_SET = 238;
     private static final int HIGHLIGHT_ID_MASK = 0xFFFF;
-    private static final int SETTLE_FRAMES = 60;
-    private static final int COMMAND_FRAMES = 3;
-    private static final int BUILD_FRAMES = 3000;
     private static final int SUNKEN_COLONY_ICON = 146;
     private static final int BASIC_STRUCTURES_SET = 238;
     /**
@@ -83,9 +86,11 @@ final class CommandCardTest {
      */
     private static final int NO_SET = 228;
     private static final int CREEP_COLONY_SET = 143;
+
     private static final int TILE_SIZE = 32;
     private static final int MINIMUM_PLACEMENT_DISTANCE = 6;
     private static final int MAXIMUM_PLACEMENT_DISTANCE = 12;
+
     /**
      * The building morph button of an added unit type on the Hatchery card, at a position the Hatchery's own buttons leave free.
      */
@@ -93,6 +98,7 @@ final class CommandCardTest {
     private static final char MORPH_BUTTON_HOTKEY = 'u';
     private static final @NotNull String MORPH_RESULT_NAME = "Test Titan";
     private static final @NotNull String MORPH_BUTTON_TEXT = "Mutate into " + MORPH_RESULT_NAME;
+
     /**
      * A second building morph button whose requirement script asks for an Ultralisk Cavern, which the player does not have, with its texts in
      * English and Korean.
@@ -104,6 +110,7 @@ final class CommandCardTest {
     private static final @NotNull String LOCKED_BUTTON_DISABLED_TEXT = LOCKED_RESULT_NAME + " Requires:\n   Ultralisk Cavern";
     private static final @NotNull String KOREAN_LOCKED_BUTTON_TEXT = "잠긴 타이탄으로 변이";
     private static final @NotNull String KOREAN_LOCKED_BUTTON_DISABLED_TEXT = "잠긴 타이탄 요구 사항:\n   울트라리스크 캐번";
+
     private static final @NotNull String ENGLISH_LOCALE = "enUS";
     private static final @NotNull String KOREAN_LOCALE = "koKR";
 
@@ -230,9 +237,25 @@ final class CommandCardTest {
         return false;
     }
 
+    private static @NotNull ButtonTooltip buildTooltip(@NotNull ScrGameView view, @NotNull StatText text, @NotNull CommandCard card, int slot,
+                                                       @NotNull Unit active) {
+        ButtonDefinition button = card.getButton(slot);
+
+        Assertions.assertNotNull(button);
+
+        ButtonTooltip tooltip = ButtonTooltip.build(view, text, new HotkeyProfile(text, HotkeyProfile.DEVICE, Map.of()), button,
+                                                    card.getState(slot) == CommandCard.DISABLED, card.getDisabledString(slot), active,
+                                                    active.getOwnerIndex(), ScrRaceIds.ZERG);
+
+        Assertions.assertNotNull(tooltip);
+
+        return tooltip;
+    }
+
     @Test
     void replaced_host_button_sets_drive_command_card_until_defaults_restore() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(REPLAY))) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
+                                                        GameTestResources.getPath(REPLAY))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -298,7 +321,8 @@ final class CommandCardTest {
 
     @Test
     void selecting_same_unit_again_closes_chosen_button_set() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(REPLAY))) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
+                                                        GameTestResources.getPath(REPLAY))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -335,7 +359,7 @@ final class CommandCardTest {
 
     @Test
     void hold_position_button_is_highlighted_while_holding() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  "bw-terran-1", "Tester", FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  "enUS")) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
@@ -411,7 +435,7 @@ final class CommandCardTest {
      */
     @Test
     void drone_build_submenu_survives_colony_morph_until_reselected() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  "zerg-2", "Tester", FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  "enUS")) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
@@ -430,6 +454,7 @@ final class CommandCardTest {
 
             Assertions.assertNotNull(drone);
             Assertions.assertNotNull(hatchery);
+
             console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
             world.getCommandInput().select(drone);
             stepFrames(session, COMMAND_FRAMES);
@@ -488,7 +513,7 @@ final class CommandCardTest {
 
     @Test
     void train_button_of_an_added_unit_type_follows_the_producer_buttons_of_its_position() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             AddedGraphicsScenario added = AddedGraphicsScenario.register(gameData);
             Game game = RunningGameScenario.start(gameData).getGame();
             Unit commandCenter = findUnit(game, RunningGameScenario.HUMAN, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -520,7 +545,7 @@ final class CommandCardTest {
 
     @Test
     void train_button_of_an_added_unit_type_shows_its_own_command_icon() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             AddedGraphicsScenario added = AddedGraphicsScenario.registerWithInterfaceArt(gameData);
             Game game = RunningGameScenario.start(gameData).getGame();
             Unit commandCenter = findUnit(game, RunningGameScenario.HUMAN, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -548,7 +573,7 @@ final class CommandCardTest {
 
     @Test
     void morph_button_of_an_added_unit_type_issues_a_building_morph() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrAddedUnitType.TrainButton button = new ScrAddedUnitType.TrainButton(ScrUnits.ZERG_HATCHERY, MORPH_BUTTON_POSITION,
                                                                                    ScrAddedUnitType.ProductionAction.BUILDING_MORPH,
                                                                                    MORPH_BUTTON_HOTKEY, MORPH_BUTTON_TEXT);
@@ -594,8 +619,8 @@ final class CommandCardTest {
 
     @Test
     void button_of_an_added_unit_type_shows_its_texts_in_the_client_language() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrAddedUnitType.TrainButton.Text open = new ScrAddedUnitType.TrainButton.Text(MORPH_BUTTON_TEXT, null);
             ScrAddedUnitType.TrainButton.Text locked = new ScrAddedUnitType.TrainButton.Text(LOCKED_BUTTON_TEXT, LOCKED_BUTTON_DISABLED_TEXT);
             ScrAddedUnitType.TrainButton.Text koreanLocked = new ScrAddedUnitType.TrainButton.Text(KOREAN_LOCKED_BUTTON_TEXT,
@@ -661,20 +686,5 @@ final class CommandCardTest {
             Assertions.assertEquals(MORPH_BUTTON_TEXT, enabled.getText());
             Assertions.assertEquals(game.requireGameData().getUnitTypes().getMineralCost(openType), enabled.getCosts().getFirst().getAmount());
         }
-    }
-
-    private static @NotNull ButtonTooltip buildTooltip(@NotNull ScrGameView view, @NotNull StatText text, @NotNull CommandCard card, int slot,
-                                                       @NotNull Unit active) {
-        ButtonDefinition button = card.getButton(slot);
-
-        Assertions.assertNotNull(button);
-
-        ButtonTooltip tooltip = ButtonTooltip.build(view, text, new HotkeyProfile(text, HotkeyProfile.DEVICE, Map.of()), button,
-                                                    card.getState(slot) == CommandCard.DISABLED, card.getDisabledString(slot), active,
-                                                    active.getOwnerIndex(), ScrRaceIds.ZERG);
-
-        Assertions.assertNotNull(tooltip);
-
-        return tooltip;
     }
 }

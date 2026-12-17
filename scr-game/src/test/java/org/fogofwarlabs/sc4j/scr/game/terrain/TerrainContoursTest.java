@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
@@ -32,18 +33,21 @@ final class TerrainContoursTest {
     private static final int TILESET_GROUP_COUNT = 3;
     private static final int TILES_PER_GROUP = 16;
     private static final int LISTED_TILE_COUNT = 32;
+
     /**
      * The pixel margin around the map and the pixel steps of the placement query grid.
      */
     private static final int QUERY_MARGIN = 8;
     private static final int QUERY_STEP_X = 3;
     private static final int QUERY_STEP_Y = 5;
+
     /**
      * The number of unit types of the extent table input, which is also the first unit type past that table, and the number of extent WORDs of
      * each unit type.
      */
     private static final int UNIT_TYPE_COUNT = 1;
     private static final int UNIT_EXTENT_WORDS = 4;
+
     /**
      * The number of footprint control WORDs.
      */
@@ -260,7 +264,7 @@ final class TerrainContoursTest {
         String[] expected = {"c087695e0fab95897465e7db5e511a2c1a17a28f419c89830aace51a715e03d7",
                              "9519cf3c91d5a4e501501a54f0c97481eca7ba0b4fad9f17d23785c6c87a3081"};
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int caseIndex = 0; caseIndex < replayFiles.length; caseIndex++) {
                 ReplayMapScenario replayMap = ReplayMapScenario.load(storage, replayFiles[caseIndex]);
                 TerrainContours collision = TerrainContours.create(replayMap.getMap(), replayMap.getTerrain());

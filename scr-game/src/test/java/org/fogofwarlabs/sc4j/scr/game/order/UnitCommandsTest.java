@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -38,9 +39,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks how the order, right-click, rally, stop, return cargo, hold position, siege and building commands change the orders and rally targets
- * of the selected units, including a selected enemy turret of a Siege Tank, and that a Right Click Action move that starts a computer transport
- * pickup keeps the start state.
+ * Checks how the order, right-click, rally, stop, return cargo, hold position, siege and build commands change the orders and rally targets of
+ * the selected units.
  */
 @RequiresInstallation
 final class UnitCommandsTest {
@@ -52,7 +52,7 @@ final class UnitCommandsTest {
      */
     private static final int WORKER_POSITION = WorkerCommandScenario.WORKER_POSITION;
     /**
-     * The pool indices of the worker and of the second unit of {@link WorkerCommandScenario}, a Mineral Field unless a test changes its type.
+     * The pool slots of the worker and of the second unit of {@link WorkerCommandScenario}, a Mineral Field unless a test changes its type.
      */
     private static final int WORKER_INDEX = WorkerCommandScenario.WORKER_POOL_INDEX;
     private static final int RESOURCE_INDEX = WorkerCommandScenario.RESOURCE_POOL_INDEX;
@@ -66,7 +66,7 @@ final class UnitCommandsTest {
     private static final int PAST_UNITS_DAT_TYPE = 230;
 
     /**
-     * The horizontal position past the map, whose width is {@code 1024} pixels.
+     * The horizontal position past the map, whose width is {@code 1024} map pixels.
      */
     private static final int OUT_OF_MAP_X = 1024;
     /**
@@ -128,7 +128,7 @@ final class UnitCommandsTest {
     private static final int TANK_POSITION_X = 200;
     private static final int MARINE_POSITION_X = 300;
     /**
-     * The pool indices of the siege tank, of its turret and of the enemy marine.
+     * The pool slots of the siege tank, of its turret and of the enemy marine.
      */
     private static final int TANK_INDEX = 1;
     private static final int TURRET_INDEX = 2;
@@ -163,6 +163,7 @@ final class UnitCommandsTest {
      * The unit type id that names no unit type.
      */
     private static final int NO_UNIT_TYPE = 228;
+
     /**
      * The user action flag of a commanded unit.
      */
@@ -171,6 +172,7 @@ final class UnitCommandsTest {
      * The carrying flags of a worker that carries a powerup.
      */
     private static final int CARRIED_POWERUP_FLAGS = 0x4;
+
     /**
      * The first tile of a free Supply Depot site that the human player of the running game explored, and the first column of a site whose
      * footprint leaves the map.
@@ -186,12 +188,13 @@ final class UnitCommandsTest {
      * The divisor of a placement box size that gives the distance from the box's center to its first edge.
      */
     private static final int CENTER_DIVISOR = 2;
+
     /**
      * The slot of the first player, who owns and selects the unit of the selected-unit game.
      */
     private static final int SELECTED_UNIT_PLAYER = SelectedUnitScenario.FIRST_PLAYER;
     /**
-     * The pool index of the unit of the selected-unit game.
+     * The pool slot of the unit of the selected-unit game.
      */
     private static final int SELECTED_UNIT_INDEX = SelectedUnitScenario.UNIT_POOL_INDEX;
 
@@ -199,7 +202,7 @@ final class UnitCommandsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -208,6 +211,7 @@ final class UnitCommandsTest {
             gameData.close();
         }
     }
+
 
     private static @NotNull Game createState(int workerType) {
         Assertions.assertNotNull(gameData);

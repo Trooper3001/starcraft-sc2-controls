@@ -9,10 +9,12 @@ import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.SavedGameStart;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.replay.WorldStart;
+import org.fogofwarlabs.sc4j.scr.game.save.SaveGameUtils;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -262,7 +264,7 @@ public final class GameSetup {
         /**
          * Sets the player of a slot.
          *
-         * @param slotId the slot ID
+         * @param slotId the player slot
          * @param player the player
          * @return this instance for chaining
          */
@@ -366,7 +368,7 @@ public final class GameSetup {
     }
 
     /**
-     * Returns the scenario ({@code .chk}) the map was built from; for a saved game, the scenario built from the save.
+     * Returns the scenario ({@code .chk}) the map was built from; for a saved game, the scenario built from the saved game.
      *
      * @return the scenario, or {@code null} for a setup without one (previews and synthetic test worlds)
      */
@@ -376,7 +378,7 @@ public final class GameSetup {
 
     /**
      * Returns the archive of the map file a live game starts from (single player, a network host, or a joiner with the map it received), which
-     * holds the scenario. The archive holds the whole file content, shared with the game's start and not copied.
+     * holds the scenario. The archive reads the map file only while it reads from it ({@link MpqArchive#readArchiveBytes} for raw bytes).
      *
      * @return the archive, or {@code null} for a replay, a saved game, a campaign mission, a raw scenario file or a setup without one
      */
@@ -389,7 +391,7 @@ public final class GameSetup {
      * ({@link Game#setReplaySection}). Each call decodes the section anew. A live game, whose own recording holds no mod section, and a setup
      * without a replay read none.
      *
-     * @param tag the section tag: four printable ASCII characters other than SC:R's own tags ({@link ReplayFile#isModSectionTag})
+     * @param tag the section tag: four printable ASCII characters other than the reserved tags ({@link ReplayFile#isModSectionTag})
      * @return the section data, or {@code null} if the replay has no section of the tag
      * @throws IOException              if the section is malformed or fails its checksum
      * @throws IllegalArgumentException if the tag is not a mod section tag
@@ -407,6 +409,17 @@ public final class GameSetup {
     }
 
     /**
+     * Returns the saved game a live game loaded from a saved game starts from ({@link ReplayFile#getSavedGameStart()}), whose parts a saved-game
+     * layout added ({@link SavedGameStart#readModSection}) and which names the map the saved game was played on. The game's own state comes from
+     * the saved game after the game started ({@link SaveGameUtils#read}).
+     *
+     * @return the saved game, or {@code null} for a game that does not start from a saved game and for a setup without a replay
+     */
+    public @Nullable SavedGameStart getSavedGameStart() {
+        return this.replay == null ? null : this.replay.getSavedGameStart();
+    }
+
+    /**
      * @return the initial state of the game's random generator, the seed of its engine setup
      */
     public int getRandomSeed() {
@@ -421,7 +434,7 @@ public final class GameSetup {
     }
 
     /**
-     * @return the setup seed of the replay header or lobby, independent of the random generator's state (foliage and map object initialization read it)
+     * @return the setup seed of the replay header or lobby, independent of the random generator's state; foliage and map objects read it
      */
     public int getSeed() {
         return this.seed;
@@ -465,7 +478,7 @@ public final class GameSetup {
     }
 
     /**
-     * @param slotId the slot ID
+     * @param slotId the player slot
      * @return the player of the slot, or {@code null} for an empty slot; the game installs and changes this same instance
      */
     public @Nullable Player getPlayer(int slotId) {
@@ -475,14 +488,14 @@ public final class GameSetup {
 
     /**
      * Creates an engine {@link org.fogofwarlabs.sc4j.engine.game.GameSetup} instance for the game created from this setup: a map reference
-     * without name or digest (the SC:R map is this setup's {@link GameMap}), a player slot for every player record whose type is neither none
+     * without name, size or digest (the SC:R map is this setup's {@link GameMap}), a player slot for every player record whose type is neither none
      * nor closed, the random seed as its seed, the {@link PlayerTable#PLAYER_SLOTS} player slots of the SC:R rules, the unit limit as the unit
      * slots of the engine unit pool of a setup with limits and this setup as the value of {@link #OPTION}.
      *
      * @return the created engine {@link org.fogofwarlabs.sc4j.engine.game.GameSetup} instance
      */
     public org.fogofwarlabs.sc4j.engine.game.@NotNull GameSetup createEngineSetup() {
-        MapReference map = new MapReference("", new byte[0]);
+        MapReference map = new MapReference("", 0L, new byte[0]);
         org.fogofwarlabs.sc4j.engine.game.GameSetup.Builder setup = new org.fogofwarlabs.sc4j.engine.game.GameSetup.Builder(map);
 
         for (int slotId = 0; slotId < this.players.length; slotId++) {

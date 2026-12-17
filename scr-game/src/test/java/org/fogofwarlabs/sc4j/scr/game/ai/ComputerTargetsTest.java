@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -51,7 +52,7 @@ final class ComputerTargetsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
 
         gameData     = installedData;
         addedMarine  = addType(installedData, "Marine copy", ScrUnits.TERRAN_MARINE);
@@ -119,6 +120,10 @@ final class ComputerTargetsTest {
      * Plays the scripted fight with a wave of one unit type and returns, for every frame, the units of every player without their types: pool
      * index, owner, position, hit points, primary order and order target. The computer player decides the same in two fights exactly when the
      * lists are equal.
+     *
+     * @param unitType the unit type of the wave
+     * @return the units of every frame
+     * @throws IOException if the running game cannot be started
      */
     private static @NotNull List<String> playFight(int unitType) throws IOException {
         ReplayRuntime runtime = start();

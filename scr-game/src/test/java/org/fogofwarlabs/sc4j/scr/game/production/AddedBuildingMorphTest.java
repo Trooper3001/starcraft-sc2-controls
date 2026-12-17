@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
@@ -43,10 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks a Zerg building morph into an added unit type in a live melee game: the Hatchery of the human Zerg player morphs into a test-only copy of
- * the Ultralisk through its own requirement script, is charged once, can be canceled with a refund, and completes as a unit that leaves the
- * Hatchery's supply, depot, creep and Larvae behind and walks away from the Hatchery's place, in a game whose saved replay plays back with equal
- * state hashes.
+ * Checks the building morph of a Hatchery into an added unit type in a live melee game and the playback of its saved replay.
  */
 @RequiresInstallation
 final class AddedBuildingMorphTest {
@@ -105,7 +103,7 @@ final class AddedBuildingMorphTest {
     private static final int ARRIVAL_DISTANCE = 32;
     private static final int WALK_FRAME_LIMIT = 600;
     /**
-     * The quarters of the cost a canceled building morph refunds.
+     * The quarters of the cost a cancelled building morph refunds.
      */
     private static final int REFUND_QUARTERS = 3;
     private static final int QUARTER_DIVISOR = 4;
@@ -188,8 +186,7 @@ final class AddedBuildingMorphTest {
         }
 
         /**
-         * Submits the selection of a Drone and its Extractor on the Vespene Geyser nearest to a building, so the player keeps a building and is not
-         * defeated once the building morphs into a unit.
+         * Submits the selection of a Drone and its Extractor on the Vespene Geyser nearest to a building.
          */
         private void buildExtractor(@NotNull Unit drone, @NotNull Unit building) {
             UnitPool pool = this.game.getUnitSystem().requireUnitPool();
@@ -300,7 +297,7 @@ final class AddedBuildingMorphTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         ScrAddedUnitType titan = new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of(TITAN_NAME)), TITAN_NAME, ScrUnits.ZERG_ULTRALISK,
                                                               installedData.getUnits())
                 .setValue(UnitsDat.MINERAL_COST, TITAN_MINERAL_COST)
@@ -396,7 +393,7 @@ final class AddedBuildingMorphTest {
         Assertions.assertFalse(zerg.findUnits(ScrUnitIds.ZERG_LARVA).isEmpty());
         Assertions.assertTrue(creepTiles > 0);
 
-        // The player keeps a building, the Extractor, so the morph does not defeat it.
+        // The Extractor keeps the player undefeated after the morph.
         zerg.runTo(EXTRACTOR_FRAME);
         zerg.grantResources();
         zerg.buildExtractor(zerg.findUnits(ScrUnitIds.ZERG_DRONE).getFirst(), hatchery);
@@ -474,7 +471,7 @@ final class AddedBuildingMorphTest {
         ZergGame zerg = new ZergGame();
         Unit hatchery = zerg.requireUnit(ScrUnitIds.ZERG_HATCHERY);
 
-        // The player keeps a building, the Extractor, so the morph does not defeat it.
+        // The Extractor keeps the player undefeated after the morph.
         zerg.runTo(EXTRACTOR_FRAME);
         zerg.grantResources();
         zerg.buildExtractor(zerg.findUnits(ScrUnitIds.ZERG_DRONE).getFirst(), hatchery);

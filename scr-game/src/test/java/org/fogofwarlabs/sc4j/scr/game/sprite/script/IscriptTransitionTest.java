@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -36,6 +37,7 @@ final class IscriptTransitionTest {
      * The wait set before a request; an ignored request keeps it.
      */
     private static final int RETAINED_WAIT = 17;
+
     /**
      * The largest animation byte.
      */
@@ -44,6 +46,7 @@ final class IscriptTransitionTest {
      * The range of the animation byte, by which a request wraps.
      */
     private static final int ANIMATION_BYTE_RANGE = 256;
+
     /**
      * A script ID that no iscript uses.
      */
@@ -56,6 +59,11 @@ final class IscriptTransitionTest {
      * The instruction limit of a single instruction.
      */
     private static final int SINGLE_INSTRUCTION_LIMIT = 1;
+    /**
+     * An instruction limit that is not positive.
+     */
+    private static final int INVALID_INSTRUCTION_LIMIT = 0;
+
     /**
      * The GndAttkInit animation.
      */
@@ -88,6 +96,7 @@ final class IscriptTransitionTest {
      * The IsWorking animation.
      */
     private static final int IS_WORKING_ANIMATION = 19;
+
     /**
      * The iscript whose attack entries start with a {@code playfram} and a {@code wait}.
      */
@@ -120,6 +129,7 @@ final class IscriptTransitionTest {
      * The program counter advance over the {@code playfram} and the {@code wait} at an animation entry.
      */
     private static final int ENTRY_ADVANCE = 5;
+
     /**
      * The iscript whose Init entry is a {@code playfram} and a {@code wait 1}, and whose Death entry reaches {@code end}.
      */
@@ -144,6 +154,11 @@ final class IscriptTransitionTest {
      * The frame base before the Init restart.
      */
     private static final int FRAME_BASE = 7;
+    /**
+     * The frame index of the image after the Init restart.
+     */
+    private static final int RESTARTED_FRAME = 0;
+
     /**
      * The iscript whose Death entry is a sound instruction.
      */
@@ -188,18 +203,7 @@ final class IscriptTransitionTest {
      * The image count of the sounding sprite: its only image.
      */
     private static final int SINGLE_IMAGE_COUNT = 1;
-    /**
-     * The frame index of the image after the Init restart.
-     */
-    private static final int RESTARTED_FRAME = 0;
-    /**
-     * An instruction limit that is not positive.
-     */
-    private static final int INVALID_INSTRUCTION_LIMIT = 0;
-    /**
-     * The image flag of an image that runs every animation of its script.
-     */
-    private static final int USES_FULL_ISCRIPT_FLAG = 0x10;
+
     /**
      * The width and height of the test map in tiles.
      */
@@ -216,6 +220,7 @@ final class IscriptTransitionTest {
      * The seed of the game random generator and of the expected random generator.
      */
     private static final int RANDOM_SEED = 0;
+
     /**
      * The sprite type of the owning sprites, which the animation requests do not depend on.
      */
@@ -224,12 +229,16 @@ final class IscriptTransitionTest {
      * The image type of the requesting images, which the animation requests do not depend on.
      */
     private static final int IMAGE_TYPE = 0;
+    /**
+     * The image flag of an image that runs every animation of its script.
+     */
+    private static final int USES_FULL_ISCRIPT_FLAG = 0x10;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -389,8 +398,9 @@ final class IscriptTransitionTest {
             case PLAY_SOUND_OPCODE -> operands[PLAY_SOUND_OPERAND];
             case PLAY_RANDOM_SOUND_OPCODE -> operands[RANDOM_SOUND_FIRST_OPERAND +
                                                       expectedRandom.next(SOUND_RANDOM_SOURCE) % operands[RANDOM_SOUND_COUNT_OPERAND]];
-            case PLAY_SOUND_BETWEEN_OPCODE -> operands[SOUND_RANGE_FIRST_OPERAND] + expectedRandom.next(SOUND_RANGE_RANDOM_SOURCE) %
-                                                                                    (operands[SOUND_RANGE_LAST_OPERAND] - operands[SOUND_RANGE_FIRST_OPERAND] + 1);
+            case PLAY_SOUND_BETWEEN_OPCODE -> operands[SOUND_RANGE_FIRST_OPERAND] +
+                                              expectedRandom.next(SOUND_RANGE_RANDOM_SOURCE) %
+                                              (operands[SOUND_RANGE_LAST_OPERAND] - operands[SOUND_RANGE_FIRST_OPERAND] + 1);
             default -> throw Exceptions.newAssertionError("The captured Death entry must remain a sound instruction.");
         };
 

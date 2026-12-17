@@ -1,9 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityPool;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.GameSetup;
@@ -22,7 +24,7 @@ import java.util.function.Function;
 /**
  * Checks that a game's sprite and image storage are the slots of its engine sprite and image pools, its secondary sprite effect storage the slots
  * of its local engine pool, and that the state snapshot of the sprite system with the images, sprites and sprite effects restores a running game to
- * equal ticks.
+ * an equal state hash, also after each following frame.
  */
 final class SpriteSystemTest {
     /**
@@ -37,6 +39,7 @@ final class SpriteSystemTest {
      * The number of entries a free-list commit adds to each pool.
      */
     private static final int EXPANSION_COUNT = 2;
+
     /**
      * The random seed of the game.
      */
@@ -126,8 +129,8 @@ final class SpriteSystemTest {
         SpriteEffectPool secondaryPool = game.getSpriteSystem().requireSecondarySpriteEffectPool();
         long hash = engineGame.computeStateHash();
 
-        Assertions.assertTrue(engineGame.isLocalPool(SpriteEffect.SECONDARY_KIND));
-        Assertions.assertFalse(engineGame.isLocalPool(SpriteEffect.KIND));
+        Assertions.assertEquals(StateScope.LOCAL, engineGame.getPoolScope(SpriteEffect.SECONDARY_KIND));
+        Assertions.assertEquals(StateScope.SHARED, engineGame.getPoolScope(SpriteEffect.KIND));
         Assertions.assertEquals(LIMITS[GameSetup.SECONDARY_SPRITE_EFFECT_LIMIT], secondaryPool.getCapacity());
 
         SpriteEffect spriteEffect = secondaryPool.allocate(false);
@@ -145,7 +148,7 @@ final class SpriteSystemTest {
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
         Function<Game, CombinedSnapshotPart> part = SpriteSystemTest::createSnapshotPart;
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(gameData, part, SnapshotRoundTripScenario.copyFromLaterGame(gameData, part));
         }
     }

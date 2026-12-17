@@ -32,6 +32,7 @@ public final class GameLocaleUtils {
     private static final int LANGUAGE_LENGTH = 2;
 
     private static final @NotNull Logger LOGGER = Logger.of(GameLocaleUtils.class);
+
     private static final @NotNull Pattern TEXT_TAG = Pattern.compile("([a-zA-Z]{4}) text\\?");
     private static final @NotNull Pattern LOCALE_FILE = Pattern.compile("(?i)^locales/([a-z]{4})/assets/rez/stat_txt\\.json$");
 
@@ -131,7 +132,9 @@ public final class GameLocaleUtils {
     }
 
     /**
-     * Resolves the locale to use.
+     * Selects the locale of the installed interface text: the requested locale if its text is installed, otherwise the installed text locale
+     * other than {@value #FALLBACK} ({@link #readInstalledLocale}) if its text is installed, otherwise {@value #FALLBACK}. Logs a warning when
+     * the requested locale is not installed.
      *
      * @param requested     the requested locale such as {@code koKR} (any letter case), or {@code null} for the default
      * @param gameDirectory the installation directory holding {@code .build.info}

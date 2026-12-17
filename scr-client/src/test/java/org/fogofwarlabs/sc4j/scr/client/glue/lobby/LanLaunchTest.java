@@ -4,19 +4,22 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.beaconlink.api.LinkFailure;
 import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
-import org.fogofwarlabs.sc4j.scr.net.discovery.LanDiscovery;
 import org.fogofwarlabs.sc4j.scr.net.discovery.LanRecord;
 import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanGameOptions;
 import org.fogofwarlabs.sc4j.scr.net.lan.LanLobby;
+import org.fogofwarlabs.sc4j.scr.net.lan.LobbyTable;
 import org.fogofwarlabs.sc4j.scr.net.lan.NetworkProvider;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ListedGame;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -28,9 +31,8 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Tests the setup a launched LAN game asks of a hosted melee lobby without a network peer: the local race and the computer slots with their
- * races, applied by the lobby's own commands; the create game errors of a launch whose host fails; and the game type and port of a launched
- * game.
+ * Verifies that a launched LAN game asks a hosted melee room for the local race and the computer slots, answers the create game errors of a
+ * failed host, and hosts the game type of its map on its own port.
  */
 final class LanLaunchTest {
     private static final int CLOCK_BASE = 10_000_000;
@@ -50,8 +52,8 @@ final class LanLaunchTest {
     private static final int FORCE_FLAGS_SIZE = 8;
     private static final @NotNull String TEMPLATE = "060606060000000000000000";
     /**
-     * The native lobby data of command {@code 0x69} after its id: the custom color flag, eight map color bytes, eight color locks, then the eight
-     * slot colors.
+     * The native lobby data of message {@code 0x69} after its id: the custom colour flag, eight map colour bytes, eight colour locks, then the eight
+     * slot colours.
      */
     private static final int LOBBY_DATA_SIZE = 153;
     private static final int LOBBY_DATA_COLORS = 17;
@@ -65,12 +67,12 @@ final class LanLaunchTest {
      */
     private static final class NoGamePortNetwork implements NetworkProvider {
         @Override
-        public @NotNull List<LanDiscovery.Game> getGames() {
+        public @NotNull List<ListedGame> getGames() {
             return List.of();
         }
 
         @Override
-        public LanDiscovery.@Nullable Game getConnectedGame() {
+        public @Nullable ListedGame getConnectedGame() {
             return null;
         }
 
@@ -107,7 +109,7 @@ final class LanLaunchTest {
         }
 
         @Override
-        public void connect(LanDiscovery.@NotNull Game game) {
+        public void connect(@NotNull ListedGame game) {
         }
 
         @Override
@@ -119,42 +121,44 @@ final class LanLaunchTest {
         }
     }
 
-    private int now;
-
     /**
      * Creates a melee lobby setup: the host in slot {@code 0}, slots {@code 1..3} open, the other player slots unused, two open observer slots.
+     *
+     * @return the created lobby setup
      */
     private static @NotNull LanLobby.Setup createMeleeSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
 
         records[HOST_SLOT] = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.RANDOM, MELEE_FORCE, "host");
 
         for (int slot = FIRST_OPEN_SLOT; slot <= LAST_OPEN_SLOT; slot++) {
-            records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
+            records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
         }
 
         for (int slot = LAST_OPEN_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
         }
 
-        for (int index = PlayerTable.PLAYABLE_PLAYER_SLOTS; index < LanLobby.RECORDS; index++) {
-            records[index] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OBSERVER_OPEN, 0, 0, "");
+        for (int index = PlayerTable.PLAYABLE_PLAYER_SLOTS; index < LobbyTable.RECORDS; index++) {
+            records[index] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OBSERVER_OPEN, 0, 0, "");
         }
 
         byte[] lobbyData = new byte[LOBBY_DATA_SIZE];
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            lobbyData[LOBBY_DATA_COLORS + slot] = (byte) LanLobby.COLOR_DEFAULT;
+            lobbyData[LOBBY_DATA_COLORS + slot] = (byte) LobbyTable.COLOR_DEFAULT;
         }
 
         return new LanLobby.Setup(TILESET,
                                   MAP_SIZE, MAP_SIZE,
                                   HexFormat.of().parseHex(TEMPLATE), HexFormat.of().parseHex(TEMPLATE), HexFormat.of().parseHex(TEMPLATE),
-                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                   lobbyData,
                                   records,
                                   "melee.scm", 1, 1);
     }
+
+    private int now;
 
     /**
      * Hosts the lobby alone and calls {@link LanLaunch#prepare} on every step of the lobby until it holds the setup.
@@ -178,7 +182,7 @@ final class LanLaunchTest {
             session.update();
             lobby.update();
 
-            prepared = lobby.getState() == LanLobby.STATE_LOBBY && launch.prepare(lobby, lobby.getPlayerSlot(session.getLocalId()));
+            prepared = lobby.getState() == ScrGameRoom.State.LOBBY && launch.prepare(lobby, lobby.getPlayerSlot(session.getLocalId()));
         }
 
         Assertions.assertTrue(prepared, "the lobby holds the setup of the launch");
@@ -196,7 +200,7 @@ final class LanLaunchTest {
         Assertions.assertEquals(ScrRaceIds.PROTOSS, lobby.getRecord(FIRST_OPEN_SLOT).getRace());
         Assertions.assertEquals(MeleeGameSetup.TYPE_COMPUTER, lobby.getRecord(SECOND_OPEN_SLOT).getType());
         Assertions.assertEquals(ScrRaceIds.TERRAN, lobby.getRecord(SECOND_OPEN_SLOT).getRace());
-        Assertions.assertEquals(LanLobby.TYPE_OPEN, lobby.getRecord(LAST_OPEN_SLOT).getType(), "a slot no computer asked for stays open");
+        Assertions.assertEquals(LobbyTable.TYPE_OPEN, lobby.getRecord(LAST_OPEN_SLOT).getType(), "a slot no computer asked for stays open");
         Assertions.assertTrue(GameLobbyScreen.areRacesChosen(lobby::getRecord));
     }
 
@@ -206,7 +210,7 @@ final class LanLaunchTest {
         LanLaunch absent = new LanLaunch(melee.resolveSibling("absent.scm"), false, ScrRaceIds.TERRAN, new int[0], GameSpeed.FASTEST);
         LanLaunch taken = new LanLaunch(melee, false, ScrRaceIds.TERRAN, new int[0], GameSpeed.FASTEST);
 
-        try (LanClient client = LanClient.open("host", new NoGamePortNetwork(), new MapFolders(List.of(), null))) {
+        try (LanClient client = LanClient.open(TestWorkUtils.getScope(), "host", new NoGamePortNetwork(), new MapFolders(List.of(), null))) {
             Assertions.assertEquals(CreateGameScreen.INVALID_MAP_KEY, absent.host(client, true));
             Assertions.assertEquals(CreateGameScreen.CREATE_ERROR_KEY, taken.host(client, true));
             Assertions.assertNull(client.getLobby(), "no game was created");
@@ -218,8 +222,8 @@ final class LanLaunchTest {
         LanLaunch melee = new LanLaunch(Path.of("melee.scm"), false, ScrRaceIds.TERRAN, new int[0], GameSpeed.FASTEST);
         LanLaunch ums = new LanLaunch(Path.of("ums.scx"), true, ScrRaceIds.TERRAN, new int[0], GameSpeed.FASTEST);
 
-        Assertions.assertSame(LanGameOptions.MELEE, melee.getOptions());
-        Assertions.assertSame(LanGameOptions.USE_MAP_SETTINGS, ums.getOptions());
+        Assertions.assertSame(RoomGameOptions.MELEE, melee.getOptions());
+        Assertions.assertSame(RoomGameOptions.USE_MAP_SETTINGS, ums.getOptions());
         Assertions.assertNotEquals(GameProxySocket.GAME_PORT, LanLaunch.PORT);
     }
 }

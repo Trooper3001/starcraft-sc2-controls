@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Imports a GRP file as an engine {@link SpriteSheet}: the GRP canvas is the frame box with its anchor at the centre
+ * Imports a GRP file as an engine {@link SpriteSheet}: the GRP canvas is the frame box with its anchor at the center
  * ({@code width / 2}, {@code height / 2}), each GRP frame is one {@link SpriteFrame} of its encoded rectangle, and the
  * decoded palette indices are one {@link org.fogofwarlabs.sc4j.engine.resource.graphics.PixelFormat#INDEXED_8} layer.
  * <p>
@@ -29,7 +29,7 @@ public final class GrpSheetUtils {
      */
     private static final int FRAME_DATA_OFFSET_MASK = 0x7FFFFFFF;
     /**
-     * The divisor that halves the canvas size to its centre.
+     * The divisor that halves the canvas size to its center.
      */
     private static final int HALF_DIVISOR = 2;
     /**
@@ -38,10 +38,10 @@ public final class GrpSheetUtils {
     private static final int SIZE_BITS = 16;
 
     /**
-     * Creates a sprite sheet of every frame of a GRP file.
+     * Creates a {@link SpriteSheet} instance of every frame of a GRP file.
      *
      * @param file the GRP file
-     * @return the sprite sheet
+     * @return the created {@link SpriteSheet} instance
      * @throws IOException if the canvas is empty or a frame cannot be decoded
      */
     public static @NotNull SpriteSheet createSheet(@NotNull GrpFile file) throws IOException {

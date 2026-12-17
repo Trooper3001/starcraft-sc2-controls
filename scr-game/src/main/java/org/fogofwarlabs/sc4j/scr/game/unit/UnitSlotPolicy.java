@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.entity.EntityRef;
 import org.fogofwarlabs.sc4j.engine.entity.pool.GenerationTiming;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotList;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotPolicy;
@@ -10,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Orders the free unit slots and advances their generations as the native unit pool does.
  * <p>
- * Every list write is a raw link write, so a free list that EUD writes corrupted is relinked exactly as natively: the
+ * Every list write is a raw link write, so a free list that EUD writes corrupted is relinked as the native unit pool relinks it: the
  * size of the engine free list is not kept. The free list starts as {@code 1, capacity, capacity - 1, ..., 2}; a commit
  * moves the head to the next slot, relinks both neighbors and replaces the tail only when the slot is the tail; a freed
  * slot goes right after the head, or becomes head and tail of an empty list with its links unchanged. The generation
@@ -59,11 +60,13 @@ final class UnitSlotPolicy implements SlotPolicy {
     }
 
     /**
-     * Returns the generation that follows a generation; the pool keeps all {@code 32} bits of the result, which an encoded reference holds
-     * ({@link org.fogofwarlabs.sc4j.engine.entity.EntityRef#encode()}). The unit generation counts up by one modulo {@code 32}.
+     * Returns the generation that follows a generation. The pool keeps all {@code 32} bits of the result
+     * ({@link EntityRef#encode()}).
+     * <p>
+     * The unit generation counts up by one modulo {@code 32} ({@link UnitHandle#nextGeneration(int)}).
      *
      * @param generation the current generation
-     * @return the next generation, {@link UnitHandle#nextGeneration(int)}
+     * @return the next generation
      */
     @Override
     public int advanceGeneration(int generation) {
@@ -72,8 +75,10 @@ final class UnitSlotPolicy implements SlotPolicy {
 
 
     /**
-     * Links every slot of a new pool into the empty free list: {@code 1, capacity, capacity - 1, ..., 2}, with slot
-     * {@code 2} as the tail when it exists.
+     * Links every slot of a new pool into the empty free list.
+     * <p>
+     * Links the slots in the order {@code 1, capacity, capacity - 1, ..., 2}, with slot {@code 2} as the tail when it exists, and keeps the free
+     * list ({@link #getFreeSlots()}).
      *
      * @param freeSlots the empty free list
      * @param capacity  the pool capacity; the slots are {@code 1} up to it
@@ -97,8 +102,9 @@ final class UnitSlotPolicy implements SlotPolicy {
     }
 
     /**
-     * Unlinks the first free slot when an allocation commits it: the head becomes the slot's next link, the tail becomes
-     * its previous link only when the slot is the tail, both neighbors are relinked and the slot's links are cleared.
+     * Unlinks the first free slot when an allocation commits it.
+     * <p>
+     * Moves the head to the next slot, links both neighbors, replaces the tail only when the slot is the tail and clears the slot's links.
      *
      * @param freeSlots the free list
      * @param index     the first free slot
@@ -127,8 +133,10 @@ final class UnitSlotPolicy implements SlotPolicy {
     }
 
     /**
-     * Links a freed slot into the free list: right after the head, becoming the tail when the head was the tail; into an
-     * empty list the slot becomes head and tail with its links unchanged.
+     * Links a freed slot into the free list.
+     * <p>
+     * Links the slot right after the head, as the tail when the head was the tail; into an empty list the slot becomes head and tail with its
+     * links unchanged.
      *
      * @param freeSlots the free list
      * @param index     the freed slot, not linked

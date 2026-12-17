@@ -19,8 +19,8 @@ import java.util.*;
  * Holds the interface selection, its count and active unit.
  * The replay viewer reads the recorded command selection; a local game reads the selection produced by its commands.
  * <p>
- * It is the engine {@link Selection} of the SC:R input: the selection is synchronized game state changed by selection commands, so the engine
- * translator and readers see it through the read-only interface; the slots keep their native holes, and the engine view lists the units in
+ * It is the engine {@link Selection} of the SC:R input. The selection is shared game state that selection commands change, so the engine
+ * translator and other readers see it read-only. The slots keep their native holes; the engine view ({@link #getUnits()}) lists the units in
  * slot order without them. Every change of the slots or the shown player counts as a change ({@link #getChangeCount()}).
  */
 public final class InterfaceSelection implements Selection {
@@ -93,7 +93,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * @return the number of slots, {@link #CAPACITY}
+     * @return the most units the selection holds, {@link #CAPACITY}
      */
     @Override
     public int getCapacity() {
@@ -101,7 +101,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * @return the selected units in slot order without the empty slots, a read-only list
+     * @return the selected units in selection order, a read-only list
      */
     @Override
     public @NotNull List<org.fogofwarlabs.sc4j.engine.entity.Unit> getUnits() {
@@ -119,7 +119,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * @return the number of selected units, the empty slots not counted
+     * @return the number of selected units
      */
     @Override
     public int getSize() {
@@ -135,7 +135,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * @return {@code true} if no slot holds a unit, {@code false} otherwise
+     * @return {@code true} if no unit is selected, {@code false} otherwise
      */
     @Override
     public boolean isEmpty() {
@@ -143,7 +143,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * @return {@code true} if every slot holds a unit, {@code false} otherwise
+     * @return {@code true} if the selection holds {@link #getCapacity} units, {@code false} otherwise
      */
     @Override
     public boolean isFull() {
@@ -151,10 +151,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * Returns how often the selection changed, for a part that notices a change by comparing it with an earlier count (the command card, the
-     * screen's selection notice); a change that left the units as they were may count as well.
-     * <p>
-     * Each write of a slot, replacement and selection counts, and each game read that changed the slots or the shown player.
+     * Returns how often the selection changed. A change that left the units as they were may count as well.
      *
      * @return the number of changes since the selection was created
      */
@@ -167,7 +164,7 @@ public final class InterfaceSelection implements Selection {
      * Tells whether a unit is selected.
      *
      * @param unit the unit
-     * @return {@code true} if a slot holds the unit, {@code false} otherwise
+     * @return {@code true} if the unit is selected, {@code false} otherwise
      */
     @Override
     public boolean contains(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit) {
@@ -274,7 +271,7 @@ public final class InterfaceSelection implements Selection {
     }
 
     /**
-     * Reads the synchronized selection of a player from the game state.
+     * Reads the shared selection of a player from the game state. A change of the units or of the shown player counts as a change.
      *
      * @param view   the game view
      * @param player the player slot from {@code 0} through {@code 7}
@@ -309,7 +306,8 @@ public final class InterfaceSelection implements Selection {
     /**
      * Selects explicit units as a local selection change does before its command is sent ({@link LocalSelection#replaceSlots}): the slots before
      * the first empty slot become empty and the units fill the first slots, while the slots after the first empty slot that the units do not reach
-     * keep their units. Increments the refresh count, even when the selected units did not change.
+     * keep their units. Increments the selection count ({@link #getSelectionCount}) and the change count, even when the selected units did not
+     * change.
      *
      * @param player the local player
      * @param units  up to twelve selected units

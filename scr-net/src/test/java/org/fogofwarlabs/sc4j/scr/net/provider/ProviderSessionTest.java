@@ -187,8 +187,7 @@ final class ProviderSessionTest {
     }
 
     /**
-     * Lists data packets in order, retaining the first unflagged transmission of each class and sequence.
-     * Optionally removes acknowledgements from unflagged packet descriptions.
+     * Describes the data packets in order: the first unflagged transmission of each class and sequence, and every flagged packet.
      *
      * @param packets              the packets to describe
      * @param dataAcknowledgements {@code true} to keep the acknowledgements of unflagged packets, {@code false} to remove them
@@ -254,7 +253,7 @@ final class ProviderSessionTest {
             Assertions.assertTrue(host.receiveTurns(0, PLAYER_COUNT, 0).isComplete());
         }
 
-        // Turns 19 and 20 were queued before the join; the host only resends them.
+        // Turns 19 and 20 stay queued from before the join; the host only resends them.
         Set<Integer> produce = new HashSet<>(List.of(createPacketKey(ProviderPacket.TURN, LAST_CONSUMED_TURN + 1),
                                                      createPacketKey(ProviderPacket.TURN, LAST_SEEDED_TURN)));
         int next = 0;
@@ -304,8 +303,8 @@ final class ProviderSessionTest {
         Assertions.assertEquals("A", host.getPeers().getFirst().getName());
         Assertions.assertEquals(expected, actual);
 
-        // The fixture's times are the joiner's: the host's fourth request for turn 21 (344 milliseconds) left the host before the
-        // joiner's turn 21 (sent at 336 milliseconds) reached it, while the replay delivers that turn at 336 milliseconds.
+        // Skips the host's fourth request for turn 21: the fixture times are the joiner's, and the replay delivers the joiner's turn 21
+        // at 336 milliseconds, before that request at 344 milliseconds.
         List<ProviderPacket> expectedHost = new ArrayList<>();
 
         for (ProviderTestResources.CapturedPacket captured : capture) {

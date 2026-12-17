@@ -14,6 +14,11 @@ import java.io.IOException;
  * executable's constant ({@link NativeCodeConstants}) and which a write replaces for the rest of the game.
  */
 public final class ClassicCodeConstantRegion implements ClassicRegion {
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
+
     private final int base;
     private final @NotNull NativeCodeConstants constants;
 
@@ -75,7 +80,6 @@ public final class ClassicCodeConstantRegion implements ClassicRegion {
     @Override
     public void writeByte(int offset, int value) {
         int shift = offset * Byte.SIZE;
-
         int previous = this.written ? this.storedValue : this.constants.getValue(this.base);
 
         this.storedValue = LittleEndianUtils.replaceByte(previous, shift, value);
@@ -116,6 +120,21 @@ public final class ClassicCodeConstantRegion implements ClassicRegion {
     }
 
     /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds whether a write replaced the constant and the stored DWORD.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        hash = HASH_MULTIPLIER * hash + (this.written ? 1 : 0);
+
+        return HASH_MULTIPLIER * hash + this.storedValue;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes whether a write replaced the constant and the stored DWORD.
@@ -132,7 +151,7 @@ public final class ClassicCodeConstantRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

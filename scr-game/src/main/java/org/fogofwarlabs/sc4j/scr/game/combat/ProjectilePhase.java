@@ -5,6 +5,9 @@ import org.fogofwarlabs.sc4j.engine.entity.Projectile;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityAllocator;
 import org.fogofwarlabs.sc4j.engine.entity.pool.EntityPool;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotList;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -18,6 +21,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponBehaviors;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugin;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.movement.*;
+import org.fogofwarlabs.sc4j.scr.game.save.SaveLayout;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveReferences;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
@@ -75,7 +79,7 @@ public final class ProjectilePhase {
     private static final int BULLET_PREVIOUS = 0x00;
     private static final int BULLET_NEXT = 0x04;
     /**
-     * The offset of the thingy life DWORD, {@link #BULLET_CREATED_LIFE} in every saved bullet.
+     * The offset of the life DWORD, {@link #BULLET_CREATED_LIFE} in every saved bullet.
      */
     private static final int BULLET_LIFE = 0x08;
     /**
@@ -243,7 +247,7 @@ public final class ProjectilePhase {
      * Retains bounded bullet storage, intrusive lists and alternating launch direction.
      * <p>
      * The bullets are the slots of an engine projectile pool ({@link BulletPoolLayout}): the game's pool, or a pool of the context's own outside an
-     * engine game. Its slot policy keeps the native free list and the active list in the same links ({@link BulletSlotPolicy}); a creation
+     * engine game. Its slot policy keeps the free list and the active list in the same links ({@link BulletSlotPolicy}); a creation
      * commits the first free slot and a released bullet is freed through the allocator. The engine pool snapshots the bullets and their links and
      * motion columns; the list state of the context and the references of the bullets are the context's snapshot side ({@link #writeSnapshot}).
      */
@@ -310,7 +314,7 @@ public final class ProjectilePhase {
          * @param allocator the allocator of the empty pool, for example the game's ({@link Game#findBulletAllocator()})
          * @param capacity  the effective bullet limit
          * @throws IllegalArgumentException if {@code capacity} is not positive or the pool lacks a flingy motion column
-         * @throws IllegalStateException    if the pool is not empty or its policy is not the native bullet policy
+         * @throws IllegalStateException    if the pool is not empty or its policy is not the bullet slot policy
          */
         public Context(@NotNull EntityAllocator<Projectile> allocator, int capacity) {
             if (capacity <= 0) {
@@ -390,6 +394,22 @@ public final class ProjectilePhase {
         }
 
         /**
+         * @return the generation of the latest bullet that joined the active list or the one set last, {@code 0} before either
+         */
+        public long getGeneration() {
+            return this.generation;
+        }
+
+        /**
+         * Sets the generation of the latest bullet that joined the active list, as a restored game had it; the next bullet takes the following one.
+         *
+         * @param generation the generation
+         */
+        public void setGeneration(long generation) {
+            this.generation = generation;
+        }
+
+        /**
          * @return the number of active bullets
          */
         public int getActiveCount() {
@@ -440,8 +460,8 @@ public final class ProjectilePhase {
 
         /**
          * Appends {@code count + 1} initialized entries and replaces the free head with the first new entry. Later entries are inserted after that
-         * head, giving {@code new[0], new[count], ..., new[1]}. Previously free entries leave the free list; active entries keep their list and
-         * return to the new free list when released.
+         * head, giving {@code new[0], new[count], ..., new[1]}. The entries free before the call leave the free list; active entries keep their
+         * list and return to the new free list when released.
          *
          * @param count the length of the classic chain the map built
          * @return the pool index of {@code new[0]}
@@ -653,7 +673,8 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Folds the projectile lists and the retained bullet state into a state hash.
+         * Folds the projectile lists and the retained bullet state into a state hash. The sprite of a bullet mixes only whether the bullet has one,
+         * as the sprite pool is machine state.
          *
          * @param hash the preceding domain hash
          * @return the hash including projectile lists and retained bullet state
@@ -671,7 +692,7 @@ public final class ProjectilePhase {
 
                 hash = HASH_MULTIPLIER * hash + this.getNext(index);
                 hash = HASH_MULTIPLIER * hash + this.getPrevious(index);
-                hash = HASH_MULTIPLIER * hash + (bullet.sprite == null ? -1 : bullet.sprite.getPoolIndex());
+                hash = HASH_MULTIPLIER * hash + (bullet.sprite == null ? 0 : 1);
                 hash = HASH_MULTIPLIER * hash + (bullet.ownerUnit == null ? -1 : bullet.ownerUnit.getIndex());
                 hash = HASH_MULTIPLIER * hash + (bullet.targetUnit == null ? -1 : bullet.targetUnit.getIndex());
                 hash = HASH_MULTIPLIER * hash + bullet.owner;
@@ -709,7 +730,7 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Writes the state of the context that the bullets and their pool do not hold: the native capacity, the list state, the previous spinning
+         * Writes the state of the context that the bullets and their pool do not hold: the created capacity, the list state, the previous spinning
          * launch, and the sprite and units of every bullet. No bullet runs between two ticks, so the current bullet is not written.
          *
          * @param writer the writer of the snapshot
@@ -741,7 +762,7 @@ public final class ProjectilePhase {
 
         /**
          * Reads the state written by {@link #writeSnapshot} into the context, after the bullets, the units and the sprites were read. No bullet runs
-         * after the read. The snapshot fits the context when its native capacity and capacity are the context's and the first active bullet, the
+         * after the read. The snapshot fits the context when its created capacity and capacity are the context's and the first active bullet, the
          * sprites and the units name entries the game has.
          *
          * @param reader  the reader of the snapshot
@@ -790,6 +811,9 @@ public final class ProjectilePhase {
 
         /**
          * Sets the next link of a bullet without relinking its neighbors.
+         *
+         * @param index the bullet index
+         * @param next  the index of the following bullet, or {@code -1}
          */
         private void setNext(int index, int next) {
             this.links.setNext(index + 1, next + 1);
@@ -797,6 +821,9 @@ public final class ProjectilePhase {
 
         /**
          * Sets the previous link of a bullet without relinking its neighbors.
+         *
+         * @param index    the bullet index
+         * @param previous the index of the preceding bullet, or {@code -1}
          */
         private void setPrevious(int index, int previous) {
             this.links.setPrevious(index + 1, previous + 1);
@@ -804,6 +831,10 @@ public final class ProjectilePhase {
 
         /**
          * Sets both links of a bullet without relinking its neighbors.
+         *
+         * @param index    the bullet index
+         * @param previous the index of the preceding bullet, or {@code -1}
+         * @param next     the index of the following bullet, or {@code -1}
          */
         private void setLinks(int index, int previous, int next) {
             this.setPrevious(index, previous);
@@ -812,8 +843,8 @@ public final class ProjectilePhase {
     }
 
     /**
-     * Holds the state of one bullet: its list links, owner and weapon, order state, target and native flingy type WORD; its position and motion
-     * are the inherited engine projectile fields at their native widths, moved by the flingy motion ({@link FlingyMotionUtils}).
+     * Holds the state of one bullet: its list links, owner and weapon, order state, target and flingy type WORD; its position and motion are
+     * the inherited engine projectile fields at their saved widths, moved by the flingy motion ({@link FlingyMotionUtils}).
      * <p>
      * A bullet that joins the active list takes the next generation of its context ({@link #getGeneration()}), a serial that tells bullets
      * apart that reuse an entry. The generations are bookkeeping of the bullet table: no simulation rule reads them, the state hash and saved
@@ -929,10 +960,19 @@ public final class ProjectilePhase {
         }
 
         /**
-         * @return the generation the bullet took when it joined the active list, {@code 0} for a bullet of a saved game or an entry never used
+         * @return the generation the bullet took on joining the active list or the one set last, {@code 0} for a new or reset entry
          */
         public long getGeneration() {
             return this.generation;
+        }
+
+        /**
+         * Sets the generation of the bullet, as a restored game had it; the bullet's list links and fields stay as they are.
+         *
+         * @param generation the generation
+         */
+        public void setGeneration(long generation) {
+            this.generation = generation;
         }
 
         /**
@@ -1007,7 +1047,8 @@ public final class ProjectilePhase {
          * Sets whether the bullet is held. A held bullet runs neither its image script nor its order state (movement, remaining time, bounces,
          * hit, damage over time) from the next frame on; its sprite's tile visibility is still updated and it keeps its place in the active list.
          * The death of its target or source clears the reference as for every bullet, and the released bullet goes on without it. A created
-         * bullet starts released. A saved game does not keep the flag, so an extension that holds bullets refuses the saves that would release
+         * bullet starts released. The native parts of a saved game do not keep the flag: an extension that holds bullets keeps it in the parts its
+         * saved-game layout adds ({@link SaveLayout#createModParts}) or refuses the saves that would release
          * them ({@link ScrSimulationPlugin#allowsSave()}).
          *
          * @param held {@code true} to hold the bullet, {@code false} to release it
@@ -1090,7 +1131,7 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the movement control, narrowed to its native BYTE.
+         * Sets the movement control, narrowed to a BYTE.
          *
          * @param movementControl the movement control, truncated to eight bits
          */
@@ -1100,7 +1141,7 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the movement flags, narrowed to its native BYTE.
+         * Sets the movement flags, narrowed to a BYTE.
          *
          * @param movementFlags the movement flags, truncated to eight bits
          */
@@ -1110,9 +1151,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the direction the object faces, narrowed to its native BYTE.
+         * Sets the direction the object faces, narrowed to a BYTE.
          *
-         * @param heading the direction the object faces, truncated to eight bits
+         * @param heading the direction, truncated to eight bits
          */
         @Override
         public void setHeading(int heading) {
@@ -1120,9 +1161,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the direction the object turns to, narrowed to its native BYTE.
+         * Sets the direction the object turns to, narrowed to a BYTE.
          *
-         * @param targetHeading the direction the object turns to, truncated to eight bits
+         * @param targetHeading the direction, truncated to eight bits
          */
         @Override
         public void setTargetHeading(int targetHeading) {
@@ -1130,7 +1171,7 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the turn rate, narrowed to its native BYTE.
+         * Sets the turn rate, narrowed to a BYTE.
          *
          * @param turnRate the turn rate, truncated to eight bits
          */
@@ -1140,9 +1181,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the direction the object moves in, narrowed to its native BYTE.
+         * Sets the direction the object moves in, narrowed to a BYTE.
          *
-         * @param movementDirection the direction the object moves in, truncated to eight bits
+         * @param movementDirection the direction, truncated to eight bits
          */
         @Override
         public void setMovementDirection(int movementDirection) {
@@ -1150,9 +1191,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the direction toward the current waypoint, narrowed to its native BYTE.
+         * Sets the direction toward the current waypoint, narrowed to a BYTE.
          *
-         * @param desiredMovementDirection the direction toward the current waypoint, truncated to eight bits
+         * @param desiredMovementDirection the direction, truncated to eight bits
          */
         @Override
         public void setDesiredMovementDirection(int desiredMovementDirection) {
@@ -1160,9 +1201,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the acceleration per frame, narrowed to its native WORD.
+         * Sets the acceleration per frame, narrowed to a WORD.
          *
-         * @param acceleration the acceleration per frame, truncated to sixteen bits
+         * @param acceleration the acceleration, fixed-point with eight fraction bits, truncated to sixteen bits
          */
         @Override
         public void setAcceleration(int acceleration) {
@@ -1170,9 +1211,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the horizontal map position of the movement destination, narrowed to its native WORD.
+         * Sets the horizontal map position of the movement destination, narrowed to a WORD.
          *
-         * @param movementDestinationX the horizontal map position of the movement destination, truncated to sixteen bits
+         * @param movementDestinationX the position, truncated to sixteen bits
          */
         @Override
         public void setMovementDestinationX(int movementDestinationX) {
@@ -1180,9 +1221,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the vertical map position of the movement destination, narrowed to its native WORD.
+         * Sets the vertical map position of the movement destination, narrowed to a WORD.
          *
-         * @param movementDestinationY the vertical map position of the movement destination, truncated to sixteen bits
+         * @param movementDestinationY the position, truncated to sixteen bits
          */
         @Override
         public void setMovementDestinationY(int movementDestinationY) {
@@ -1190,9 +1231,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the horizontal map position of the current waypoint, narrowed to its native WORD.
+         * Sets the horizontal map position of the current waypoint, narrowed to a WORD.
          *
-         * @param movementWaypointX the horizontal map position of the current waypoint, truncated to sixteen bits
+         * @param movementWaypointX the position, truncated to sixteen bits
          */
         @Override
         public void setMovementWaypointX(int movementWaypointX) {
@@ -1200,9 +1241,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the vertical map position of the current waypoint, narrowed to its native WORD.
+         * Sets the vertical map position of the current waypoint, narrowed to a WORD.
          *
-         * @param movementWaypointY the vertical map position of the current waypoint, truncated to sixteen bits
+         * @param movementWaypointY the position, truncated to sixteen bits
          */
         @Override
         public void setMovementWaypointY(int movementWaypointY) {
@@ -1210,9 +1251,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the horizontal map position the object turns to when it stands on its waypoint, narrowed to its native WORD.
+         * Sets the horizontal map position the object turns to when it stands on its waypoint, narrowed to a WORD.
          *
-         * @param directionTargetX the horizontal map position the object turns to when it stands on its waypoint, truncated to sixteen bits
+         * @param directionTargetX the position, truncated to sixteen bits
          */
         @Override
         public void setDirectionTargetX(int directionTargetX) {
@@ -1220,9 +1261,9 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Sets the vertical map position the object turns to when it stands on its waypoint, narrowed to its native WORD.
+         * Sets the vertical map position the object turns to when it stands on its waypoint, narrowed to a WORD.
          *
-         * @param directionTargetY the vertical map position the object turns to when it stands on its waypoint, truncated to sixteen bits
+         * @param directionTargetY the position, truncated to sixteen bits
          */
         @Override
         public void setDirectionTargetY(int directionTargetY) {
@@ -1230,7 +1271,24 @@ public final class ProjectilePhase {
         }
 
         /**
-         * Writes this part of the simulation state.
+         * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+         * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+         * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+         * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+         * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+         * every part before it and before every part after it, as a single writer writes it.
+         * <p>
+         * Writing reads only the fields of this entity.
+         *
+         * @return {@code true}
+         */
+        @Override
+        public boolean canCaptureConcurrently() {
+            return true;
+        }
+
+        /**
+         * Writes this part of the simulation state: the position.
          * <p>
          * Writes the position, whether the bullet is active and its generation, the owner, weapon and behavior, the order state and signal, the
          * remaining time, the hit flags and whether the bullet is held, the target position, the remaining bounces and the near target index, and
@@ -1296,7 +1354,8 @@ public final class ProjectilePhase {
     }
 
     /**
-     * Applies the retained empty-list branch for callers without a simulation state.
+     * Runs the bullet step for a caller without a simulation state. The step only checks that the lists are initialized and hold no active
+     * bullet.
      *
      * @param context the initialized projectile context
      * @throws UnsupportedOperationException if the context is missing or its lists were not initialized
@@ -1313,7 +1372,7 @@ public final class ProjectilePhase {
     }
 
     /**
-     * Applies the established empty independent-flingy branch.
+     * Runs the step of the independent flingy objects. The game holds none, so the step only checks that the lists are initialized.
      *
      * @param context the initialized projectile context
      * @throws UnsupportedOperationException if the lists were not initialized
@@ -1756,8 +1815,9 @@ public final class ProjectilePhase {
         int headingOffset = (byte) weapons.getLaunchSpin(weapon);
 
         if (headingOffset != 0) {
-            boolean clockwise = context.previousSource == source ? !context.previousClockwise
-                                                                 : (this.game.getRandom().next(LAUNCH_SPIN_RANDOM_SOURCE) & CLOCKWISE_SPIN_BIT) != 0;
+            boolean clockwise = context.previousSource == source
+                                ? !context.previousClockwise
+                                : (this.game.getRandom().next(LAUNCH_SPIN_RANDOM_SOURCE) & CLOCKWISE_SPIN_BIT) != 0;
 
             bullet.setTargetHeading((bullet.getTargetHeading() + (clockwise ? headingOffset : -headingOffset)) & BYTE_MASK);
             bullet.setHeading(bullet.getTargetHeading());
@@ -2246,8 +2306,8 @@ public final class ProjectilePhase {
     }
 
     /**
-     * Applies the bullet hit through {@link UnitDamage#hitBullet}; a bouncing weapon multiplies the damage divisor by {@code 3} once for each
-     * step its remaining bounces lie below {@code 2}.
+     * Reports the bullet hit to the simulation plugins, then applies it through {@link UnitDamage#hitBullet}. A bouncing bullet divides its
+     * damage by {@code 3} once per target it hit before ({@code 2} minus its remaining bounces).
      *
      * @param bullet           the hitting bullet
      * @param instructionLimit the image and order instruction budget

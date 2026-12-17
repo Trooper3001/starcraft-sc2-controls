@@ -13,7 +13,8 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Builds terrain contours and retains the placement-query extent state.
+ * Holds the terrain contours of a map, the edges of its walkability grid sorted into four direction arrays, and the footprint control WORDs that
+ * the placement tests set and read.
  */
 public final class TerrainContours {
     /**
@@ -54,11 +55,11 @@ public final class TerrainContours {
     private static final int OUTER_CORNER_TURN = 1;
 
     /**
-     * The mini-tiles of one tile row and column, the grid cells of a tile.
+     * The minitiles of one tile row and column, the grid cells of a tile.
      */
     private static final int MINI_TILES_PER_ROW = TerrainRegions.MINI_TILES_PER_ROW;
     /**
-     * The mini-tiles of one tile.
+     * The minitiles of one tile.
      */
     private static final int MINI_TILES_PER_TILE = MINI_TILES_PER_ROW * MINI_TILES_PER_ROW;
     /**
@@ -236,12 +237,12 @@ public final class TerrainContours {
     private static final int MIDPOINT_SHIFT = 1;
 
     /**
-     * Creates a {@link TerrainContours} instance through the represented grid and contour production.
+     * Creates a {@link TerrainContours} instance for a map: builds the walkability grid and its regions, then traces and sorts the contours.
      *
-     * @param map     the normalized original map tiles
-     * @param tileset the original CV5 and VF4 data
+     * @param map     the normalized map tiles
+     * @param tileset the CV5 and VF4 data
      * @return the created {@link TerrainContours} instance
-     * @throws UnsupportedOperationException if the map size, the contour count or the boundary ordering is unsupported, or the contour traversal does not terminate
+     * @throws UnsupportedOperationException if the map size, contour count or boundary ordering is unsupported, or the traversal does not end
      */
     public static @NotNull TerrainContours create(@NotNull GameMap map, @NotNull TerrainTileset tileset) {
         int width = map.getWidth() * MINI_TILES_PER_ROW;
@@ -425,25 +426,25 @@ public final class TerrainContours {
     }
 
     /**
-     * Creates a {@link TerrainContours} instance with miniature-grid and region storage but without contour records, before a saved game replaces the
-     * pathing data.
+     * Creates a {@link TerrainContours} instance with the minitile grid and the regions but without contour records, before a saved game replaces
+     * the pathing data.
      *
-     * @param map     the normalized original map tiles
-     * @param tileset the original CV5 and VF4 data
+     * @param map     the normalized map tiles
+     * @param tileset the CV5 and VF4 data
      * @return the created {@link TerrainContours} instance with no contour records
-     * @throws UnsupportedOperationException if the map is too small or too large for the grid or the regions exceed the represented storage
+     * @throws UnsupportedOperationException if the map is too small or too large for the grid or the regions exceed the region storage
      */
     public static @NotNull TerrainContours createWithoutBoundaries(@NotNull GameMap map, @NotNull TerrainTileset tileset) {
         return new TerrainContours(TerrainRegions.create(map, tileset, createGrid(map, tileset)));
     }
 
     /**
-     * Builds the miniature walkability grid: one byte per walkability miniature (bit {@code 7} blocked), the map's border rows and columns blocked,
-     * and the four edge bits of every open miniature.
+     * Builds the minitile walkability grid: one byte per minitile (bit {@code 7} blocked), the map's border rows and columns blocked, and the four
+     * edge bits of every open minitile.
      *
-     * @param map     the normalized original map tiles
-     * @param tileset the original CV5 and VF4 data
-     * @return the miniature grid, {@code 1024} cells square
+     * @param map     the normalized map tiles
+     * @param tileset the CV5 and VF4 data
+     * @return the minitile grid, {@code 1024} cells square
      * @throws UnsupportedOperationException if the map is too small or too large for the grid
      */
     private static byte @NotNull [] createGrid(@NotNull GameMap map, @NotNull TerrainTileset tileset) {
@@ -529,7 +530,7 @@ public final class TerrainContours {
     /**
      * Creates a {@link TerrainContours} instance with empty boundary arrays.
      *
-     * @param regions the miniature-grid and region storage
+     * @param regions the regions built from the minitile grid
      */
     private TerrainContours(@NotNull TerrainRegions regions) {
         this.regions = regions;
@@ -550,7 +551,7 @@ public final class TerrainContours {
     }
 
     /**
-     * @param direction the original contour array from {@code 0..3}
+     * @param direction the contour array from {@code 0..3}
      * @return the number of eight-byte contour records
      * @throws IndexOutOfBoundsException if the direction is outside {@code 0..3}
      */
@@ -559,9 +560,9 @@ public final class TerrainContours {
     }
 
     /**
-     * @param direction the original contour array from {@code 0..3}
+     * @param direction the contour array from {@code 0..3}
      * @param index     the sorted contour index
-     * @return the original little-endian eight-byte contour record
+     * @return the little-endian eight-byte contour record
      * @throws IndexOutOfBoundsException if the direction or the index is outside its range
      */
     public long getBoundary(int direction, int index) {
@@ -576,7 +577,7 @@ public final class TerrainContours {
 
     /**
      * @param index the index of the footprint control WORD, {@code 0..11}
-     * @return the retained unsigned WORD
+     * @return the control WORD, unsigned
      * @throws IndexOutOfBoundsException if the index is outside {@code 0..11}
      */
     public int getControl(int index) {
@@ -584,7 +585,7 @@ public final class TerrainContours {
     }
 
     /**
-     * @return the original fresh-map region storage
+     * @return the regions the contours were created with
      */
     public @NotNull TerrainRegions getRegions() {
         return this.regions;
@@ -605,10 +606,10 @@ public final class TerrainContours {
 
 
     /**
-     * Establishes the eight signed extents used by subsequent contour queries.
+     * Sets the eight signed footprint extents that the next placement tests read, from a unit type's dimensions or a radius.
      *
      * @param unitType the unit type WORD, or radius with bit {@code 15} set
-     * @param units    the original unit extents
+     * @param units    the unit type table that holds the dimensions
      */
     public void initializeCollisionFootprint(int unitType, @NotNull ScrUnitTypeView units) {
         int normalizedType = unitType & WORD_MASK;
@@ -682,7 +683,7 @@ public final class TerrainContours {
      * @param unitType  the unit type WORD, or radius with bit {@code 15} set
      * @param positionX the horizontal WORD coordinate
      * @param positionY the vertical WORD coordinate
-     * @param units     the original initialized unit type table
+     * @param units     the initialized unit type table
      * @return {@code true} if no contour intersects the placement footprint, {@code false} otherwise
      */
     public boolean isPlacementClear(int unitType, int positionX, int positionY, @NotNull ScrUnitTypeView units) {
@@ -743,7 +744,7 @@ public final class TerrainContours {
     }
 
     /**
-     * Tests the inclusive interior of a rectangular group movement footprint.
+     * Sets the footprint extents of a group movement rectangle around a center and tests that no contour intersects its inclusive interior.
      *
      * @param positionX the horizontal center
      * @param positionY the vertical center

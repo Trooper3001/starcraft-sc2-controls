@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.ui.command;
 import org.fogofwarlabs.sc4j.engine.client.command.CommandAction;
 import org.fogofwarlabs.sc4j.engine.client.command.CommandIssuer;
 import org.fogofwarlabs.sc4j.engine.client.command.CommandTarget;
+import org.fogofwarlabs.sc4j.engine.client.command.TargetingMode;
 import org.fogofwarlabs.sc4j.engine.client.hud.CommandButton;
 import org.fogofwarlabs.sc4j.engine.client.hud.CommandDisplay;
 import org.fogofwarlabs.sc4j.engine.client.input.*;
@@ -17,13 +18,15 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntPredicate;
 
 /**
  * Shows the native command card as engine {@link CommandButton}s. {@link #update} reads the card's slots after its refresh and, when a slot shows
  * another button, state or button string ({@link HotkeyProfile#getButtonString}), creates the button of each shown slot again: in the cell of the
  * slot ({@link CommandCard#COLUMNS} to a row), with the visible text of its button string as label ({@link StatText#toButtonText}), the hotkey of
  * the string's first character ({@link #findHotkey}) and enabled while the slot is enabled; its action presses the slot through the command
- * input ({@link CommandInput#pressSlot}), and a mouse press of a slot runs it ({@link #pressButton}).
+ * input ({@link CommandInput#pressSlot}), and a mouse press of a slot runs it ({@link #pressButton}). A slot whose control is not shown has no
+ * button.
  * <p>
  * The hotkeys of the enabled buttons are bound in slot order, so a key finds the first enabled slot with its hotkey ({@link #findSlot}): the same
  * letter key or Escape, or the same character in either case. Shift queues the command; a key with Control or Alt finds none.
@@ -62,7 +65,9 @@ public final class CommandCardButtons {
         }
 
         /**
-         * @return {@code false} always: the press runs at once, and a targeting button starts the card's own targeting mode
+         * A slot action needs no target.
+         *
+         * @return {@code true} if the action needs a target the player points at, {@code false} if it runs at once
          */
         @Override
         public boolean isTargeted() {
@@ -70,12 +75,15 @@ public final class CommandCardButtons {
         }
 
         /**
-         * Submits the action's commands: presses the slot through the command input ({@link CommandInput#pressSlot}).
+         * Submits the action's commands. A targeted action stays the pending action of the issuer's {@link TargetingMode} while it is issued; if it
+         * refuses the target, it keeps waiting for another.
+         * <p>
+         * A slot action presses its slot through the command input and always returns {@code true}.
          *
-         * @param issuer the issuer: the local player, the selection and the command sink
+         * @param issuer the issuer with the local player, the selection and the command sink
          * @param target the target the player pointed at, or {@code null} for an action without a target
-         * @param queued whether the commands queue after the units' current orders (Shift held)
-         * @return {@code true} always: the action takes no target
+         * @param queued whether the commands queue after the units' current orders
+         * @return {@code true} if the action took the target or ran without one, {@code false} if it refused the target
          */
         @Override
         public boolean issue(@NotNull CommandIssuer issuer, @Nullable CommandTarget target, boolean queued) {
@@ -120,6 +128,7 @@ public final class CommandCardButtons {
     private static int getSlot(@NotNull CommandButton button) {
         return button.getRow() * CommandCard.COLUMNS + button.getColumn();
     }
+
 
     private final @NotNull ConsoleModel console;
     private final @NotNull CommandIssuer issuer;
@@ -169,13 +178,15 @@ public final class CommandCardButtons {
 
     /**
      * Reads the slots of the card as its last refresh left them, creates the buttons again when a slot shows another button, state or button
-     * string, and shows them on a command display when they changed or the display is another than the last one.
+     * string, and shows them on a command display when they changed or the display is another than the last one. A slot whose control is not
+     * shown, as a console placement hides it, shows no button: it is not pressed and its hotkey is left to the next slot that has it.
      *
-     * @param profile the active hotkey profile, which supplies the button strings
-     * @param display the display that shows the buttons, or {@code null} for none
+     * @param profile    the active hotkey profile, which supplies the button strings
+     * @param shownSlots whether the control of a slot, from {@code 0} through {@code 8}, is shown
+     * @param display    the display that shows the buttons, or {@code null} for none
      */
-    public void update(@NotNull HotkeyProfile profile, @Nullable CommandDisplay display) {
-        boolean changed = this.readSlots(profile);
+    public void update(@NotNull HotkeyProfile profile, @NotNull IntPredicate shownSlots, @Nullable CommandDisplay display) {
+        boolean changed = this.readSlots(profile, shownSlots);
 
         if (changed) {
             this.createButtons();
@@ -219,18 +230,20 @@ public final class CommandCardButtons {
     }
 
     /**
-     * Reads the button, the state and the button string of each slot of the card.
+     * Reads the button, the state and the button string of each slot of the card; a slot whose control is not shown reads as a slot without a
+     * button.
      *
-     * @param profile the active hotkey profile, which supplies the button strings
+     * @param profile    the active hotkey profile, which supplies the button strings
+     * @param shownSlots whether the control of a slot is shown
      * @return {@code true} if a slot changed since the last read, {@code false} otherwise
      */
-    private boolean readSlots(@NotNull HotkeyProfile profile) {
+    private boolean readSlots(@NotNull HotkeyProfile profile, @NotNull IntPredicate shownSlots) {
         CommandCard card = this.console.getCommandCard();
         ScrGameView view = this.console.getView();
         boolean changed = false;
 
         for (int slot = 0; slot < CommandCard.SLOT_COUNT; slot++) {
-            ButtonDefinition button = card.getButton(slot);
+            ButtonDefinition button = shownSlots.test(slot) ? card.getButton(slot) : null;
             int state = card.getState(slot);
             String string = button != null ? profile.getButtonString(view, button) : null;
 

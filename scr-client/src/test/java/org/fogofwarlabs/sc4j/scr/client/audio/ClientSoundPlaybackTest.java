@@ -17,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.core.test.TestResultUtils;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
@@ -407,7 +408,8 @@ final class ClientSoundPlaybackTest {
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException if a required installed resource cannot be loaded
      */
-    private static @NotNull ReplayRuntime createReplayRuntime(@NotNull ReplayFile replayFile, @NotNull ChkFile map, @NotNull GameData gameData) throws IOException {
+    private static @NotNull ReplayRuntime createReplayRuntime(@NotNull ReplayFile replayFile, @NotNull ChkFile map,
+                                                              @NotNull GameData gameData) throws IOException {
         return new ReplayRuntime(replayFile,
                                  map,
                                  gameData,
@@ -516,7 +518,7 @@ final class ClientSoundPlaybackTest {
         TraceDevice device = new TraceDevice(new SilentAudioDevice(() -> time[0]), deviceTrace);
         SoundDecoder decoder = new LwjglPlatform(VideoDecoder.NONE).getSoundDecoder();
 
-        // The traces record the gains of the playback itself, so the sound effects bus stays at full gain.
+        // Keeps the sound effects bus at full gain; the traces record the gains of the playback itself.
         try (AudioMixer mixer = new AudioMixer(device);
              ClientSoundPlayback playback = new ClientSoundPlayback(decoder, files, FixedVolume.createFullAudio(mixer, decoder))) {
             TickEffects effects = runtime.getSimulation().getEffects();
@@ -550,7 +552,7 @@ final class ClientSoundPlaybackTest {
                 time[0] = loop * FRAME_DURATION * NANOSECONDS_PER_MILLISECOND;
                 device.setLoop(loop);
 
-                // The camera follows only the sounds of a loop that ran: a step past the replay's end runs none.
+                // Resets the first sound position; a step past the replay's end runs no loop.
                 firstSound[0] = 0;
                 firstSound[1] = 0;
 
@@ -585,8 +587,8 @@ final class ClientSoundPlaybackTest {
     void replay_sound_decisions_match_recorded_traces() throws IOException, NoSuchAlgorithmException {
         List<String> digests = new ArrayList<>();
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath());
-             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrSoundFiles files = new ScrSoundFiles(ScrResourceProvider.borrow(storage));
 
             for (int index = 0; index < TRACE_REPLAYS.size(); index++) {
@@ -611,8 +613,8 @@ final class ClientSoundPlaybackTest {
         ReplayFile replayFile = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
         ChkFile map = readMap(replayFile);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath());
-             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
              ClientSoundPlayback playback = createPlayback(new ScrSoundFiles(ScrResourceProvider.borrow(storage)))) {
             ReplayRuntime runtime = createReplayRuntime(replayFile, map, gameData);
             UnitSounds sounds = runtime.getGame().getUnitSounds();
@@ -671,8 +673,8 @@ final class ClientSoundPlaybackTest {
         ReplayFile replayFile = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
         ChkFile map = readMap(replayFile);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath());
-             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
              ClientSoundPlayback playback = createPlayback(new ScrSoundFiles(ScrResourceProvider.borrow(storage)))) {
             ReplayRuntime runtime = createReplayRuntime(replayFile, map, gameData);
 
@@ -728,8 +730,8 @@ final class ClientSoundPlaybackTest {
 
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath());
-             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             MeleeGameSetup setup = new MeleeGameSetup(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, FASTEST_SPEED);
             LiveGame game = new LiveGame(setup, GAME_SEED);
             ChkFile map = ChkFile.parseTolerant(mapData);
@@ -791,7 +793,7 @@ final class ClientSoundPlaybackTest {
 
                 camera.centerOn(x, y);
 
-                // Units are created as a trigger action would: inside a frame phase of the execution scope.
+                // Creates the units inside a frame phase of the execution scope, as a trigger action does.
                 GameExecutionScope creationScope = state.getExecutionScope();
                 int creationFrame = state.getCurrentFrame();
 

@@ -25,8 +25,6 @@ public final class PsiProviderHook implements UnitDyingHook, GameSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
@@ -38,7 +36,7 @@ public final class PsiProviderHook implements UnitDyingHook, GameSystem {
     /**
      * Called while a unit dies.
      * <p>
-     * A Pylon leaves the psi providers with its power field sprite.
+     * A Pylon leaves the psi providers with its psi field sprite.
      *
      * @param unit the dying unit
      * @throws IllegalStateException if the hook is not attached

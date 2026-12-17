@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks trigger locations, switches, relations, victory states, counters and clocks.
+ * Checks trigger locations, switches, alliances, victory states, counters and clocks.
  */
 final class GameDataTriggerStateTest {
     private static final int GAME_DATA = 0x57F0F0;
@@ -188,7 +188,6 @@ final class GameDataTriggerStateTest {
         int[] scoreCounters = accounting.getScores().getPlayerCounters(UNITS_LOST);
 
         Assertions.assertNotNull(scoreCounters);
-
         Assertions.assertEquals(3, scoreCounters[1], "Score ranges stay with PlayerScores.");
     }
 

@@ -21,6 +21,7 @@ import org.fogofwarlabs.sc4j.scr.client.glue.lobby.BeaconLinkGlueScenario;
 import org.fogofwarlabs.sc4j.scr.client.glue.score.GlueResume;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,7 +32,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
-
 
 /**
  * Checks that the glue shows the campaign-link error over the campaign screen it opens when a next scenario cannot be loaded.
@@ -129,16 +129,12 @@ final class GlueInterfaceTest {
             HostWindow window = createHiddenWindow(host);
 
             InstallLayout layout = ClientLaunchScenario.createLayout(root);
-            GlueFolders folders = new GlueFolders(layout.getCharacterDirectory(),
-                                                  layout.getMapDirectory(),
-                                                  layout.getReplayDirectory(),
-                                                  layout.getSaveDirectory(),
-                                                  layout.getRecentMapsFile());
+            GlueFolders folders = GlueFolders.of(layout);
             DirectGlueScreenSwitch screenSwitch = new DirectGlueScreenSwitch();
 
-            try (ScrInstallation installation = ScrInstallation.open(installationPath);
+            try (ScrInstallation installation = ScrInstallation.open(installationPath, TestWorkUtils.getCompute());
                  AudioMixer mixer = new AudioMixer(new SilentAudioDevice(System::nanoTime));
-                 ClientContext client = ClientContext.open(platform, window.getGraphicsDevice(),
+                 ClientContext client = ClientContext.open(platform, TestWorkUtils.getScope(), window.getGraphicsDevice(),
                                                            layout, installation, LOCALE,
                                                            new UiLayerStack(), () -> null,
                                                            createAudio(mixer),

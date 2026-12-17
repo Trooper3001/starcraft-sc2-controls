@@ -14,11 +14,9 @@ import java.io.UncheckedIOException;
 import java.util.Arrays;
 
 /**
- * The emulation's copy of the {@code stat_txt} string table, which the emulation builds when it starts: it loads
- * {@code rez\stat_txt.tbl}, allocates the file size plus a spare of {@code 0x6000} bytes rounded down to a DWORD, copies the file to
- * the start and leaves the rest zero, and registers the pointer regions to the buffer. Reads and writes reach every byte of
- * the buffer; a write also puts the region on the emulator's modified list. The end of a trigger pass commits the list:
- * this region's commit clears the flag and makes the buffer the game's {@code stat_txt} table.
+ * The emulation's copy of the {@code stat_txt} string table: the installed {@code rez/stat_txt.tbl} followed by zeros, the file size plus
+ * {@code 0x6000} bytes rounded down to a DWORD. Reads and writes reach every byte of the buffer; a write marks the region modified, and
+ * {@link #commit} makes the buffer the game's {@code stat_txt} table.
  */
 public final class ClassicStatTextRegion implements ClassicRegion {
     /**
@@ -33,6 +31,11 @@ public final class ClassicStatTextRegion implements ClassicRegion {
      * The zero bytes the buffer holds after the file.
      */
     private static final int SPARE = 0x6000;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
 
     /**
@@ -122,7 +125,7 @@ public final class ClassicStatTextRegion implements ClassicRegion {
     /**
      * Commits a written buffer as the game's {@code stat_txt} table; does nothing without a write.
      *
-     * @param world the world whose table the buffer becomes
+     * @param world the game whose table the buffer becomes
      */
     public void commit(@NotNull Game world) {
         if (!this.modified) {
@@ -132,6 +135,21 @@ public final class ClassicStatTextRegion implements ClassicRegion {
         this.modified = false;
 
         world.getGameContext().setStatTextTable(this.bytes);
+    }
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the buffer ({@link ClassicStorageChanges#computeStateHash}) and whether a write is not yet committed.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        hash = this.changes.computeStateHash(hash);
+
+        return HASH_MULTIPLIER * hash + (this.modified ? 1 : 0);
     }
 
     /**
@@ -151,7 +169,7 @@ public final class ClassicStatTextRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early or holds a buffer that does not fit this region
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

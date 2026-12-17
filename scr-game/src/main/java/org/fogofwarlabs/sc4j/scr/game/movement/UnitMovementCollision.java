@@ -75,6 +75,7 @@ public final class UnitMovementCollision {
      * A waiting unit whose path recalculation countdown reached this gives up waiting.
      */
     private static final int WAIT_GIVE_UP_COUNTDOWN = 25;
+
     /**
      * A slide is possible only while the waypoint direction differs from the movement direction by less than this.
      */
@@ -83,6 +84,7 @@ public final class UnitMovementCollision {
      * The number of slide directions tried: the preferred one and its opposite.
      */
     private static final int SLIDE_ATTEMPTS = 2;
+
     /**
      * The largest value of an unranged random number.
      */
@@ -92,6 +94,7 @@ public final class UnitMovementCollision {
      * moving units otherwise.
      */
     private static final int FORCE_MOVE_FREE_RANDOM_DIVISOR = 2;
+
     /**
      * The margin in pixels within which the main unit counts as touching its movement target.
      */
@@ -167,7 +170,7 @@ public final class UnitMovementCollision {
     }
 
     /**
-     * Sets the unit immovable: stops it at its current position and clears its commanded user action flag.
+     * Sets the unit immovable: stops it at its current position, sets its immovable status and clears its commanded user action flag.
      *
      * @param unit the unit to make immovable
      */

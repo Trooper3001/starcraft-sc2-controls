@@ -20,7 +20,7 @@ import java.util.Locale;
  * The edit controls and the chat prompt report whether one of them takes text ({@link #setTextInput}); the engine client turns the window's
  * input method on while a dialog's text input control or the chat prompt (through the open dialogs or the scene) takes text, and off otherwise.
  */
-public final class InputMethod {
+public final class InputMethod implements CompositionState {
     private static final int INPUT_JAPANESE = 1;
     private static final int INPUT_KOREAN = 2;
     private static final int INPUT_CHINESE_TRADITIONAL = 3;
@@ -28,6 +28,7 @@ public final class InputMethod {
     private static final int INPUT_ENGLISH = 5;
     private static final int INPUT_POLISH = 6;
     private static final int INPUT_RUSSIAN = 7;
+
     /**
      * The country of traditional Chinese input ({@code zh-TW}).
      */
@@ -60,9 +61,14 @@ public final class InputMethod {
      *
      * @param method the window's input method
      * @param sink   where the composition's input events go (the window's key and character paths)
+     * @return the bound input method
      */
-    public static void install(@NotNull TextInputMethod method, @NotNull Sink sink) {
-        current = new InputMethod(method, sink);
+    public static @NotNull InputMethod install(@NotNull TextInputMethod method, @NotNull Sink sink) {
+        InputMethod binding = new InputMethod(method, sink);
+
+        current = binding;
+
+        return binding;
     }
 
     /**
@@ -236,6 +242,7 @@ public final class InputMethod {
         return binding != null && binding.takingText ? binding : null;
     }
 
+
     private final @NotNull TextInputMethod method;
     private final @NotNull Sink sink;
 
@@ -264,10 +271,16 @@ public final class InputMethod {
     private boolean rejected;
 
     /**
-     * The target clause and the cursor within the shown composition, in characters.
+     * The start of the target clause within the shown composition, in characters.
      */
     private int clauseStart;
+    /**
+     * The end of the target clause within the shown composition, in characters.
+     */
     private int clauseEnd;
+    /**
+     * The cursor within the shown composition, in characters.
+     */
     private int clauseCursor;
 
     /**
@@ -292,6 +305,20 @@ public final class InputMethod {
         this.clauseStart  = 0;
         this.clauseEnd    = 0;
         this.clauseCursor = 0;
+    }
+
+    /**
+     * Tells whether a composition is shown in the focused text input. The window's input method then takes the caret keys that move within the
+     * composition.
+     * <p>
+     * The focused text input is an edit control or the chat prompt. The key presses that a composition update sends through the input sink come
+     * while no composition is shown.
+     *
+     * @return {@code true} if a composition is shown, {@code false} otherwise
+     */
+    @Override
+    public boolean isComposing() {
+        return this.takingText && this.composing;
     }
 
 
@@ -332,25 +359,29 @@ public final class InputMethod {
 
     /**
      * Removes the previous composition and types the new text through the input sink. A rejected insertion rolls back typed characters and cancels
-     * the composition; an active composition with clauses retains its target clause and moves the caret to its cursor.
+     * the composition; an active composition with clauses keeps its target clause and moves the caret to its cursor.
      *
      * @param text        the result or the composition text
      * @param composition the composition, or {@code null} for a result
      */
     private void update(@NotNull String text, @Nullable TextComposition composition) {
+        boolean shown = this.composing;
+
+        // No composition is shown while the update sends its keys and characters.
+        this.composing = false;
+
         for (int step = 0; step < this.caretMovedLeft; step++) {
             this.pressKey(Key.RIGHT);
         }
 
         this.caretMovedLeft = 0;
 
-        if (this.composing) {
+        if (shown) {
             for (int step = 0; step < this.compositionLength; step++) {
                 this.pressKey(Key.BACKSPACE);
             }
         }
 
-        this.composing         = false;
         this.compositionLength = 0;
         this.rejected          = false;
         this.inserting         = true;
@@ -376,7 +407,7 @@ public final class InputMethod {
         this.clauseCursor = length;
 
         if (this.rejected) {
-            // Rejected typed characters are taken back and the composition is canceled.
+            // Rejected typed characters are taken back and the composition is cancelled.
             for (int step = 0; step < typed; step++) {
                 this.pressKey(Key.BACKSPACE);
             }

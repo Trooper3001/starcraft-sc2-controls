@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.game.save.SaveGameInformation;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -16,16 +17,18 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Provider sessions and their lobbies over in-memory datagrams routed by address, on one millisecond clock: client {@code 0}
- * hosts, the others join it one after another. A client can be silenced (its datagrams vanish both ways, as a player whose
- * network went away) or leave. A datagram arrives {@link #latency} milliseconds after it was sent, up to {@link #jitter}
- * milliseconds later at random, and {@link #lossPercent} percent of them are lost; every client's packets are recorded ({@link #sentPackets}).
+ * Runs provider sessions and their lobbies over in-memory datagrams routed by address, on one millisecond clock: client {@code 0} hosts, the
+ * others join it one after another. A client can be silenced (its datagrams vanish both ways) or leave.
+ * <p>
+ * A datagram arrives {@link #latency} milliseconds after it was sent, up to {@link #jitter} milliseconds later at random, and
+ * {@link #lossPercent} percent of them are lost. Every client's packets are recorded ({@link #sentPackets}).
  */
 final class InMemoryLanScenario {
     private static final int CLOCK_BASE = 10_000_000;
 
     private static final @NotNull String ADDRESS_PREFIX = "192.168.0.";
     private static final int FIRST_HOST_NUMBER = 10;
+
     /**
      * The name of the host's game unless a test names it ({@link #gameName}).
      */
@@ -190,7 +193,7 @@ final class InMemoryLanScenario {
         for (int index = 0; index < this.lobbies.length; index++) {
             LanLobby lobby = this.lobbies[index];
 
-            if (lobby != null && !this.silent[index] && lobby.getState() != LanLobby.STATE_GAME) {
+            if (lobby != null && !this.silent[index] && lobby.getState() != ScrGameRoom.State.GAME) {
                 lobby.update();
             }
         }
@@ -344,10 +347,10 @@ final class InMemoryLanScenario {
     }
 
     /**
-     * Tells whether a client's lobby shows the client's player in a slot.
+     * Checks whether a client's lobby shows the client in a slot.
      *
      * @param index  the client
-     * @param player the client's player ID
+     * @param player the client's network player ID
      * @return {@code true} if the client's lobby exists and shows the player in a slot, {@code false} otherwise
      */
     private boolean hasSlot(int index, int player) {

@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A classic DAT array of Remastered's EUD emulation: one column block of units, weapons, flingy, sprites, images, orders,
+ * A classic DAT array of the EUD emulation: one column block of units, weapons, flingy, sprites, images, orders,
  * upgrades or techdata, whose host is the game's own array. Each classic array has the element size and count of the
  * game's array; the layout is the file's block layout.
  * <ul>
@@ -317,7 +317,8 @@ public final class ClassicDatRegion implements ClassicRegion {
     }
 
     /**
-     * Tells whether the address space accepts writes without calling the region or changing its state.
+     * Tells whether the address space accepts writes without calling the region or changing its state. The answer stays the same for the
+     * life of the region; the address space reads it when the region is added.
      *
      * @return {@code true} if writes are ignored, {@code false} otherwise
      */
@@ -386,6 +387,19 @@ public final class ClassicDatRegion implements ClassicRegion {
     }
 
     /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the flagged shadows of a validated region ({@link ClassicSnapshotUtils#computeShadowsHash}); the DAT values are the game's.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        return ClassicSnapshotUtils.computeShadowsHash(hash, this.shadowValues, this.shadowSet);
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the flagged shadows of a validated region ({@link ClassicSnapshotUtils#writeShadows}); the DAT values are the game's.
@@ -401,7 +415,7 @@ public final class ClassicDatRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early or holds a shadow outside the region
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

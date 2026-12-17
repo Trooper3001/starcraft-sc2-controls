@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -29,8 +30,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Verifies the creep fill against the native creep fill captures, the graphics cache read of a retained saved cache and the creep fill of one
- * tile.
+ * Checks the creep fill against the native creep fill captures, the graphics cache read of a retained saved cache and the creep fill of one tile.
  */
 @RequiresInstallation
 final class CreepFieldTest {
@@ -53,6 +53,7 @@ final class CreepFieldTest {
     private static final int REVEALED_CASE_PERIOD = 7;
 
     private static final int RANDOM_STEPS_PER_CHANGED_TILE = 2;
+
     /**
      * The tile group of a creep tile ID.
      */
@@ -74,6 +75,7 @@ final class CreepFieldTest {
     private static final int PENDING_POSITION_Y_OFFSET = 0x158;
     private static final int SECONDARY_ORDER_POSITION_OFFSET = 0x146;
     private static final int PENDING_POSITION_BYTE = 255;
+
     private static final int HATCHERY_FRAME_NUMBER = 10000;
     /**
      * The pool index of the unit the Hatchery builds; the pool holds the Hatchery at index {@code 1} and this unit.
@@ -90,12 +92,13 @@ final class CreepFieldTest {
         }
     }
 
+
     @Test
     void matches_native_creep_fill_cases() throws IOException {
         byte[] fixture = GameTestResources.readAllBytes(GameTestResources.CAPTURE_CREEP_FILL);
         ByteBuffer input = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int count = input.getInt();
 
             for (int caseIndex = 0; caseIndex < count; caseIndex++) {
@@ -235,7 +238,7 @@ final class CreepFieldTest {
 
     @Test
     void graphics_cache_should_keep_the_live_prefix_and_read_the_retained_saved_tail() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             GameMap map = runtime.getGame().getMap();
             CreepField creep = runtime.getGame().getCreepField();
@@ -261,7 +264,7 @@ final class CreepFieldTest {
 
     @Test
     void fill_tile_should_add_creep_once_to_a_tile_that_can_take_it() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = RunningGameScenario.start(data).getGame();
             GameMap map = game.getMap();
             CreepField creep = game.getCreepField();

@@ -25,15 +25,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Plays a Use Map Settings network game of several human players in one process: the first human slots of the map take one human each, the
- * map's computer slots a computer and its other human slots stay empty. Every human is a peer with a {@link LiveGame} and a
- * {@link ReplayRuntime} of its own, whose local player is that human, so the local code of each player runs on its own peer; every peer's setup
- * holds the map archive, as a network game's does, so the extensions of the games read the map file. The peers send their turns over an
- * in-memory lockstep network ({@link InMemoryLockstepNetwork}) and compare their Sync records as the peers of a network game do.
+ * Plays a Use Map Settings network game of several human players in one process, one peer per human.
  * <p>
- * Each frame exchanges the turns of every peer, runs the frame on every peer in peer order and then tells each peer's game plugins that the
- * frame was played ({@link ScrGamePlugin#onFramePlayed}), as the client does after each frame. A test drives a player through its peer: the
- * commands it submits to the peer's live game and the input it gives the peer's game plugins.
+ * The first human slots of the map take one human each, the map's computer slots a computer and its other human slots stay empty. Each peer has
+ * its own {@link LiveGame} and {@link ReplayRuntime} whose local player is its human and whose game starts as a network game, and its setup holds
+ * the map archive. The peers send their turns over an {@link InMemoryLockstepNetwork} and compare their Sync records.
+ * <p>
+ * Each frame exchanges the turns of every peer, runs the frame on every peer in peer order and then calls {@link ScrGamePlugin#onFramePlayed}
+ * on each peer's game plugins. A test drives a player through its peer: the commands it submits to the peer's live game and the input it gives
+ * the peer's game plugins.
  */
 public final class LockstepMapGameScenario {
     /**
@@ -47,6 +47,7 @@ public final class LockstepMapGameScenario {
      * The offset of the force flag bytes in the {@code FORC} section.
      */
     private static final int FORCE_FLAGS_OFFSET = 16;
+
     /**
      * The rounds of turn exchanges a frame may take before a peer's missing turn fails the scenario.
      */
@@ -62,8 +63,7 @@ public final class LockstepMapGameScenario {
      * @return the started scenario, its peers past the game start
      * @throws IOException if the map cannot be read or a game cannot start
      */
-    public static @NotNull LockstepMapGameScenario startUseMapSettings(@NotNull GameData gameData, @NotNull Path mapPath, int humanCount,
-                                                                       int seed) throws IOException {
+    public static @NotNull LockstepMapGameScenario startUseMapSettings(@NotNull GameData gameData, @NotNull Path mapPath, int humanCount, int seed) throws IOException {
         MpqArchive mapArchive = MpqArchive.open(mapPath);
         byte[] mapData = mapArchive.readFile(ChkFile.ARCHIVE_ENTRY);
         LobbyResolution.Table table = createTable(ChkFile.parseTolerant(mapData), humanCount);
@@ -86,9 +86,9 @@ public final class LockstepMapGameScenario {
 
             LiveGame live = new LiveGame(setup, seed, player);
 
-            live.attachNetwork(network.getTransport(peers.get(player)), TURNS_IN_TRANSIT, false);
+            live.attachNetwork(network.getTransport(peers.get(player)), TURNS_IN_TRANSIT);
 
-            ReplayRuntime runtime = LiveMapGameScenario.startLive(gameData, live, mapPath);
+            ReplayRuntime runtime = LiveMapGameScenario.startLive(gameData, live, mapPath, true);
 
             live.setSyncSource(runtime.getGame(), () -> 0);
             liveGames.add(live);
@@ -100,7 +100,7 @@ public final class LockstepMapGameScenario {
 
     /**
      * Creates the lobby table of a Use Map Settings game: the map's slots with their races and forces, a human in each of the first human slots,
-     * the human of the {@code n}th human slot with network id {@code n} and the name {@value #PLAYER_NAME_PREFIX} and {@code n + 1}, and a
+     * the human of the {@code n}th human slot with network player ID {@code n} and the name {@value #PLAYER_NAME_PREFIX} and {@code n + 1}, and a
      * computer in each computer slot; a selectable race is Terran for a human and random for a computer.
      *
      * @throws IllegalArgumentException if there is no human or the map has fewer human slots than humans
@@ -192,7 +192,7 @@ public final class LockstepMapGameScenario {
     }
 
     /**
-     * @param peer the peer, the network id of its human player
+     * @param peer the peer, the network player ID of its human player
      * @return the peer's live game, which takes the commands of its local player
      */
     public @NotNull LiveGame getLiveGame(int peer) {
@@ -200,7 +200,7 @@ public final class LockstepMapGameScenario {
     }
 
     /**
-     * @param peer the peer, the network id of its human player
+     * @param peer the peer, the network player ID of its human player
      * @return the peer's game
      */
     public @NotNull Game getGame(int peer) {
@@ -208,7 +208,7 @@ public final class LockstepMapGameScenario {
     }
 
     /**
-     * @return the Sync records of the other peers that did not match a peer's own, over every peer
+     * @return the number of Sync records of other peers that did not match a peer's own, summed over every peer
      */
     public int getSyncMismatches() {
         int mismatches = 0;

@@ -9,8 +9,8 @@ import java.lang.foreign.ValueLayout;
 import java.util.Locale;
 
 /**
- * Reads the host clock of a game's frames on Windows x64: the elapsed tick difference of the host uptime clock ({@link HostTickClock}) against the
- * tick count of the Windows shared user data.
+ * Reads the host clock of a game's frames on Windows x64: the elapsed tick difference of the host uptime clock ({@link HostTickClock}) against
+ * the tick count of the Windows shared user data.
  */
 public final class WindowsHostTiming implements HostTiming {
     private static final @NotNull String OPERATING_SYSTEM_PROPERTY = "os.name";
@@ -68,7 +68,7 @@ public final class WindowsHostTiming implements HostTiming {
      * converted tick count of the shared user data, read just before it.
      *
      * @return the wrapped 32-bit difference of the host uptime clock and an earlier reading of the same clock
-     * @throws IllegalStateException if the {@code GetTickCount} call fails
+     * @throws IllegalStateException if the platform call fails
      */
     @Override
     public int readElapsedTicks() {

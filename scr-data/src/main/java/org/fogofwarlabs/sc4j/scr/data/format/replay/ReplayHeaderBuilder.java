@@ -44,10 +44,16 @@ public final class ReplayHeaderBuilder {
     static final int HOST_NAME_SIZE = 24;
     private static final int MAP_WIDTH_OFFSET = 0x34;
     private static final int MAP_HEIGHT_OFFSET = 0x36;
-    private static final int PLAYERS_CURRENT_OFFSET = 0x38;
+    /**
+     * The offset of the game information's present player count BYTE.
+     */
+    public static final int PLAYERS_CURRENT_OFFSET = 0x38;
     private static final int SLOT_COUNT_OFFSET = 0x39;
     private static final int SPEED_OFFSET = 0x3A;
-    private static final int GAME_STATE_OFFSET = 0x3B;
+    /**
+     * The offset of the game information BYTE after the speed, which tells a created game from a joined one.
+     */
+    public static final int GAME_STATE_OFFSET = 0x3B;
     /**
      * The offset of the game type WORD.
      */
@@ -60,10 +66,17 @@ public final class ReplayHeaderBuilder {
     private static final int TILESET_OFFSET = 0x44;
     private static final int SAVED_FLAG_OFFSET = 0x46;
     private static final int COMPUTER_COUNT_OFFSET = 0x47;
-    private static final int GAME_NAME_OFFSET = 0x48;
-    private static final int GAME_NAME_SIZE = 25;
+    /**
+     * The offset of the game name buffer.
+     */
+    public static final int GAME_NAME_OFFSET = 0x48;
+    /**
+     * The game name buffer, terminator included.
+     */
+    public static final int GAME_NAME_SIZE = 25;
     private static final int MAP_NAME_OFFSET = 0x61;
     private static final int MAP_NAME_SIZE = 32;
+
     /**
      * The offset of the game options block; it starts with the type and subtype WORDs.
      */
@@ -83,7 +96,7 @@ public final class ReplayHeaderBuilder {
      */
     public static final int PLAYER_RECORD_SIZE = 36;
     /**
-     * The offset of the network id DWORD in a player record.
+     * The offset of the network player ID DWORD in a player record.
      */
     public static final int PLAYER_ID_OFFSET = 4;
     /**
@@ -110,6 +123,7 @@ public final class ReplayHeaderBuilder {
      * The name buffer of a player record, terminator included.
      */
     static final int PLAYER_NAME_SIZE = PLAYER_NAME_CAPACITY + 1;
+
     /**
      * The first code point that the single-byte name conversion writes as {@code '?'}.
      */
@@ -256,7 +270,7 @@ public final class ReplayHeaderBuilder {
     }
 
     /**
-     * Sets the network turns per second DWORD at {@code 0x40} (zero in single player).
+     * Sets the turns per second DWORD at {@code 0x40} ({@code 0} in a single-player game).
      *
      * @param turnRate the turns per second
      * @return this instance for chaining
@@ -268,7 +282,7 @@ public final class ReplayHeaderBuilder {
     }
 
     /**
-     * Sets the game type and subtype, stored both in the lobby block ({@code 0x3c}) and the game options block
+     * Sets the game type and subtype, stored both in the game information block ({@code 0x3c}) and the game options block
      * ({@code 0x81}); {@link #setGameOptions} replaces the latter with the whole template.
      *
      * @param type    the game type WORD
@@ -294,6 +308,7 @@ public final class ReplayHeaderBuilder {
      */
     public @NotNull ReplayHeaderBuilder setTileset(int tileset, int savedFlag, int computerCount) {
         LittleEndianUtils.writeInt16(this.data, TILESET_OFFSET, tileset);
+
         this.data[SAVED_FLAG_OFFSET]     = (byte) savedFlag;
         this.data[COMPUTER_COUNT_OFFSET] = (byte) computerCount;
 
@@ -324,7 +339,7 @@ public final class ReplayHeaderBuilder {
      */
     public @NotNull ReplayHeaderBuilder setGameOptions(byte @NotNull [] options) {
         if (options.length != GAME_OPTIONS_SIZE) {
-            throw Exceptions.newIllegalArgumentException("The game options block has {0} bytes, not {1}.", GAME_OPTIONS_SIZE, options.length);
+            throw Exceptions.newIllegalArgumentException("The game options block has {0} bytes, not {1}.", options.length, GAME_OPTIONS_SIZE);
         }
 
         System.arraycopy(options, 0, this.data, GAME_OPTIONS_OFFSET, GAME_OPTIONS_SIZE);
@@ -357,6 +372,7 @@ public final class ReplayHeaderBuilder {
 
         LittleEndianUtils.writeInt32(this.data, offset, slotId);
         LittleEndianUtils.writeInt32(this.data, offset + PLAYER_ID_OFFSET, playerId);
+
         this.data[offset + PLAYER_TYPE_OFFSET] = (byte) type;
         this.data[offset + PLAYER_RACE_OFFSET] = (byte) race;
         this.data[offset + PLAYER_TEAM_OFFSET] = (byte) team;
@@ -443,10 +459,10 @@ public final class ReplayHeaderBuilder {
     }
 
     /**
-     * Sets the eight per-player melee unit bytes at {@code 0x271}: a slot whose map race lets the player choose the race, in every
-     * game type.
+     * Sets the eight melee unit bytes at {@code 0x271}, one per player slot: {@code 1} for a slot whose map race lets the player choose
+     * the race, in every game type.
      *
-     * @param values the eight bytes
+     * @param values the eight flags in player slot order, {@code true} written as {@code 1}
      * @return this instance for chaining
      * @throws IllegalArgumentException if the array does not hold eight values
      */

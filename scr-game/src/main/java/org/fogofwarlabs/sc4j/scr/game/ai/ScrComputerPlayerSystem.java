@@ -5,7 +5,9 @@ import org.fogofwarlabs.sc4j.engine.computer.ComputerController;
 import org.fogofwarlabs.sc4j.engine.computer.ComputerPlayerSystem;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
@@ -28,8 +30,8 @@ import java.io.IOException;
  * This is the game's engine {@link ComputerPlayerSystem}: its frame phase is the computer step of the world phases
  * ({@link ScrFramePhase#COMPUTER_PLAYERS}), which runs {@link #update} with the frame of the world step, at the native position of the step
  * in the frame. The controllers are the {@link ScrComputerController}s of the computer-player phase, one per playable slot; the scheduler
- * runs the per-player update of a slot through its controller. The computer players hear the generic places of the simulation through
- * their hooks ({@link ComputerHooks}), which do not run this step.
+ * runs the per-player update of a slot through its controller. The computer players hear the simulation through their hooks
+ * ({@link ComputerHooks}), outside this step.
  * <p>
  * The engine state hash mixes the state of the computer-player phase through this system ({@link #contributeStateHash}), and the state snapshot
  * holds it through this system ({@link #writeSnapshot}).
@@ -63,8 +65,7 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, Stat
     /**
      * Finds the controller of a player.
      * <p>
-     * A playable slot whose player record is currently a computer player has the controller of the computer-player phase; before world
-     * initialization installs that phase no player has one.
+     * A player of a playable slot that is a computer player has a controller once world initialization installed the computer-player phase.
      *
      * @param player the player
      * @return the controller that plays the player, or {@code null} if no computer plays it
@@ -86,8 +87,6 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, Stat
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
@@ -130,6 +129,23 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, Stat
     }
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads this part's state and the units, and changes only a scratch buffer of this part.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes whether the computer-player phase exists, then its state ({@link ComputerPlayerPhase#writeSnapshot}).
@@ -151,7 +167,7 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, Stat
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException           if the snapshot ends early, the game and the snapshot differ in whether the computer-player phase exists, or the values do not fit the phase
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
      * @throws IllegalStateException if the system is not attached
      */
     @Override
@@ -165,15 +181,16 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, Stat
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the computer-player phase is installed and its state ({@link ComputerPlayerPhase#computeStateHash}).
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      * @throws IllegalStateException if the system is not attached
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         ComputerPlayerPhase computerPhase = this.requireGame().getComputerPlayerPhase();
 
         hash.mixBoolean(computerPhase != null);

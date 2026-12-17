@@ -15,7 +15,7 @@ import java.util.function.IntUnaryOperator;
  * Draws the world scene extracted from game domain state: terrain tiles and sprite images.
  * <p>
  * The caller extracts the scene once (current tile IDs, drawable sprites in draw order, their images tail to head, image frame, modifier,
- * modifier data, owner color, position and flip) and submits it unchanged to whichever backend is selected, so the classic and HD backends draw the
+ * modifier data, owner color, position and flip) and submits it unchanged to whichever backend is selected, so the SD and HD backends draw the
  * same state. A backend draws between {@link WorldRenderer#beginFrame} and {@link WorldRenderer#finishWorld} of the {@link WorldRenderer} it was
  * created with, and {@link #finishScene()} must be called before {@link WorldRenderer#finishWorld()}.
  */
@@ -54,6 +54,7 @@ public interface SceneRenderer {
      * The color of a rectangle of draw function {@code 15}: {@code (0.0627, 0.988, 0.094, 1)}.
      */
     int UPDATE_RECTANGLE_COLOR = 0x10FC18;
+
     /**
      * The mask of the image modifier data byte.
      */
@@ -174,8 +175,7 @@ public interface SceneRenderer {
 
     /**
      * Returns the brighten alpha of a warp flash of draw function {@code 17}: {@code 1 - sqrt(1 - (63 - data) / 15)}, with the image's modifier data
-     * byte, which starts at {@code 48} (alpha {@code 1}) and counts up to {@code 63} (alpha {@code 0}). Other data gives a negative alpha (above
-     * {@code 63}) or the square root of a negative number (below {@code 48}); the render target's saturation draws both as nothing, so they return
+     * byte, which starts at {@code 48} (alpha {@code 1}) and counts up to {@code 63} (alpha {@code 0}). Data outside {@code 48..63} returns
      * {@code 0}.
      *
      * @param modifierData the image modifier data byte
@@ -192,9 +192,9 @@ public interface SceneRenderer {
     }
 
     /**
-     * Returns the world rectangle of a classic frame's pixels.
+     * Returns the world rectangle of an SD frame's pixels.
      *
-     * @param frame   the decoded classic frame
+     * @param frame   the decoded SD frame
      * @param worldX  the canvas center world coordinate
      * @param worldY  the canvas center world coordinate
      * @param flipped whether the image is horizontally flipped
@@ -215,7 +215,7 @@ public interface SceneRenderer {
 
 
     /**
-     * @return {@code true} if the backend draws the remastered (HD) graphics, whose draw builder places images by their HD rules, {@code false} otherwise
+     * @return {@code true} if the backend draws the HD graphics, whose draw builder places images by their HD rules, {@code false} otherwise
      */
     default boolean isRemastered() {
         return false;
@@ -239,7 +239,7 @@ public interface SceneRenderer {
 
     /**
      * Sets the player color rows the players are drawn with (eight {@code tunit.pcx} palette indices per player), the game context's rows or the
-     * rows a player color mode shows the players with, read at every draw: the classic remapping of palette indices {@code 8..15} and the HD team
+     * rows a player color mode shows the players with, read at every draw: the SD remapping of palette indices {@code 8..15} and the HD team
      * color (palette entry of byte {@code 0}). Player colors {@link #PLAYER_COLOR}{@code + player} then draw with them; an EUD write to the game
      * context's rows recolors the player's units.
      *
@@ -268,7 +268,7 @@ public interface SceneRenderer {
 
     /**
      * Draws the visible terrain from the current game tile IDs, including creep edges, with megatile pictures that replace installed ones:
-     * {@code 32x32} palette indices, rows from the top, drawn in the classic palette at world size. The default ignores the replacements.
+     * {@code 32x32} palette indices, rows from the top, drawn in the SD palette at world size. The default ignores the replacements.
      *
      * @param tileIds   the current row-major tile ID for each tile index of the loaded map extent
      * @param megatiles the picture of a megatile index, the same array while it is unchanged, or {@code null} for the installed picture
@@ -280,11 +280,11 @@ public interface SceneRenderer {
 
     /**
      * Draws the visible terrain from the current game tile IDs, including creep edges, with megatile pictures that replace installed ones:
-     * the classic pictures of {@link #drawTerrain(IntUnaryOperator, IntFunction)}, and pictures of any size that the HD backend draws instead,
-     * stretched over the tile with their alpha over the HD tile. The default draws the classic pictures only.
+     * the SD pictures of {@link #drawTerrain(IntUnaryOperator, IntFunction)}, and pictures of any size that the HD backend draws instead,
+     * stretched over the tile with their alpha over the HD tile. The default draws the SD pictures only.
      *
      * @param tileIds          the current row-major tile ID for each tile index of the loaded map extent
-     * @param megatiles        the classic picture of a megatile index, the same array while it is unchanged, or {@code null} for the installed one
+     * @param megatiles        the SD picture of a megatile index, the same array while it is unchanged, or {@code null} for the installed one
      * @param megatilePictures the picture of a megatile index, the same instance while it is unchanged, or {@code null} for none
      * @throws IOException if a tile ID is outside the installed assets
      */
@@ -295,7 +295,7 @@ public interface SceneRenderer {
 
     /**
      * Draws HD foliage, placed once per map from the game seed with its own generator and animated by the game frame; presentation only. The default
-     * draws nothing: the classic graphics have no foliage.
+     * draws nothing: the SD graphics have no foliage.
      *
      * @param map           the loaded map; another object places the foliage again
      * @param gameSeed      the game seed
@@ -354,7 +354,7 @@ public interface SceneRenderer {
      * ({@link #drawImageSheet}) or the installed graphics ({@link #drawImage}).
      *
      * @param animation    the texture sheet of the anim, prepared at the backend's asset scale or the other one ({@link #getAssetScale()})
-     * @param sheet        the indexed frames the image draws in the classic graphics, or {@code null} for its installed graphics
+     * @param sheet        the indexed frames the image draws in the SD graphics, or {@code null} for its installed graphics
      * @param imageIndex   the image ID
      * @param frameIndex   the image frame, a frame of the anim
      * @param modifier     the image draw modifier
@@ -414,7 +414,7 @@ public interface SceneRenderer {
 
     /**
      * Draws a building placement ghost: one image frame with RGB {@code (1, 1, 1)} at alpha {@code 0.5}, colored with the local player's team color,
-     * without a shadow. The default draws the image opaque; both backends override it with the blend at alpha {@code 0.5}.
+     * without a shadow. The default draws the image opaque.
      *
      * @param imageIndex  the unit's image ID
      * @param frameIndex  the image frame
@@ -504,7 +504,7 @@ public interface SceneRenderer {
      * @param tileFlags     the current tile flag DWORD for each row-major tile index (low byte: not visible per player, second byte: not explored per player)
      * @param visionMask    the eight-bit mask of players whose vision is shown
      * @param visibleLevel  the fog level of visible tiles, the game's visible level BYTE (default {@code 31})
-     * @param exploredLevel the fog level of explored tiles that are not visible, a BYTE (natively {@link OverlayPass#getNativeExploredLevel})
+     * @param exploredLevel the fog level of explored tiles that are not visible, a BYTE (by default {@link OverlayPass#getNativeExploredLevel})
      * @param observer      whether the local human is an observer slot ({@code 0x80..0x83})
      */
     void drawFog(@NotNull IntUnaryOperator tileFlags, int visionMask, int visibleLevel, int exploredLevel, boolean observer);

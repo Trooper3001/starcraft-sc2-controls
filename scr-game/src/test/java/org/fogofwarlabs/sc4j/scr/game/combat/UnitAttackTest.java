@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPickupScenario;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
@@ -31,8 +32,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the attack orders of {@link UnitAttack}: Attack Unit waits for the facing and then starts a randomized weapon cooldown, Hold Position
- * stops once and marks the unit ready to attack, and a Suicide Location move that starts a computer transport pickup keeps the start state.
+ * Checks the Attack Unit, Hold Position and Suicide Location orders of {@link UnitAttack}.
  */
 @RequiresInstallation
 final class UnitAttackTest {
@@ -44,6 +44,7 @@ final class UnitAttackTest {
      * An order position near both units of the duel world, used for both coordinates.
      */
     private static final int NEAR_POSITION = 300;
+
     /**
      * The heading from the first unit to the second unit.
      */
@@ -52,6 +53,7 @@ final class UnitAttackTest {
      * The starting-attack movement flag that the attack sets once the unit faces its target.
      */
     private static final int STARTING_ATTACK_FLAG = 0x8;
+
     /**
      * The shifts of the ground and air weapon cooldown bytes in the cooldown timers.
      */
@@ -71,7 +73,7 @@ final class UnitAttackTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

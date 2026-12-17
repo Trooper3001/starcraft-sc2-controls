@@ -52,6 +52,7 @@ public abstract class GlueScreen {
      * The popup panel image of a palette folder, appended to the folder.
      */
     public static final @NotNull String POPUP_PANEL_IMAGE = "/pdpopup.pcx";
+
     /**
      * The client flag (not a native dialog flag) of a button or text field that stands on a page without frame art: the screen draws a
      * frame behind it ({@link #drawControlFrame}).
@@ -62,6 +63,7 @@ public abstract class GlueScreen {
      * ({@code gluCreat} drop-downs).
      */
     public static final int FRAMED_CONTROL_HEIGHT = 20;
+
     /**
      * The top of a page's content under the page's title ({@link #createPageTitle}): the local network game list's list starts {@code 32}
      * under the top of its title ({@code gluJoin}: the title at {@code 60}, the list at {@code 92}).
@@ -127,6 +129,7 @@ public abstract class GlueScreen {
     private static final long INITIAL_MOUSE_OVER_TIME = Long.MIN_VALUE / 2;
 
     private static final int HIGHLIGHT_TICK_MILLISECONDS = 10;
+
     /**
      * The hover timer ID of a flic button ({@code 0x48}).
      */
@@ -138,23 +141,28 @@ public abstract class GlueScreen {
     private static final @NotNull String ANCHOR_CENTER_FLAG = "RC_ANCHOR_CENTER";
     private static final @NotNull String POPUP_BACKGROUND_FLAG = "RC_POPUP_BACKGROUND";
     private static final @NotNull String FLIC_HIGH_DEFINITION_FLAG = "RC_FLC_HD";
+    private static final @NotNull String VISIBLE_FLAG = "WS_VISIBLE";
+    private static final @NotNull String BIGGER_TEXT_FLAG = "RC_BIGGERTEXT";
+
     private static final @NotNull String SCREEN_NOT_OPEN_MESSAGE = "The glue screen is not open.";
     private static final @NotNull String BACKGROUND_FILE = "/backgnd.DDS";
+
     /**
      * The text a text field measures its line height on.
      */
     private static final @NotNull String FIELD_LINE_SAMPLE = "A";
+
     /**
      * A page title's inset from the page's sides ({@link #createPageTitle}).
      */
     private static final int PAGE_TITLE_INSET = 4;
-    private static final @NotNull String VISIBLE_FLAG = "WS_VISIBLE";
-    private static final @NotNull String BIGGER_TEXT_FLAG = "RC_BIGGERTEXT";
+
     /**
      * The space between a framed text field's frame and its text: the edit popup's text box starts {@code 5} right of the field's frame in
      * its art.
      */
     private static final float FIELD_TEXT_INSET = 5;
+
     /**
      * An option check box ({@code CHECKBOX} with {@link WebPanelStyleUtils#FLAG}): the box's size, the mark's inset in it, the gap to the
      * label, and the box's colors (its border plain, hovered and disabled, and its fill).
@@ -179,7 +187,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Places a control image using its right or center anchor in high-definition mode; classic mode uses the control origin.
+     * Places a control image by its right or center anchor in an HD asset set. SD places it at the control's left edge.
      *
      * @param canvas  the glue canvas
      * @param control the control
@@ -496,9 +504,9 @@ public abstract class GlueScreen {
 
     /**
      * Binds the live control of an id once at open: a screen keeps the control object in a field (or an array, {@link #bindControls})
-     * and writes and reads its state through it instead of naming the id per use. The native dialog procedures also write to ids a
-     * dialog file may lack; for such an id the screen gets a detached control of that id, which nothing draws or routes input to,
-     * so its writes have no effect, as the native writes to a missing control.
+     * and writes and reads its state through it. The native dialog procedures also write to ids a dialog file may lack; for such an
+     * id the screen gets a detached control of that id, which nothing draws or routes input to, so its writes have no effect, as the
+     * native writes to a missing control.
      *
      * @param control the control id
      * @return the dialog's control of the id, or a detached control of the id if the dialog has none
@@ -563,10 +571,10 @@ public abstract class GlueScreen {
 
     /**
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
-    protected int getEditColor(@NotNull ControlDefinition control) {
-        return 0;
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return EditTextStyle.CLASSIC;
     }
 
     /**
@@ -617,7 +625,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * @return {@code true} if Shift is held with the press {@link #onPointerPressed} handles, which extends a text selection, {@code false} otherwise
+     * @return {@code true} if Shift is held with the press {@link #onPointerPressed} handles, {@code false} otherwise
      */
     protected final boolean isExtendingPress() {
         return KeyModifier.SHIFT.isIn(this.modifiers);
@@ -1007,7 +1015,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Called when a pressable control that is not a button (a list box) is pressed.
+     * Called when a control other than a flic button, list box, combo box or slider is pressed.
      *
      * @param control the control id
      * @param x       the interface x
@@ -1027,7 +1035,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Called when a navigation key ({@link #KEY_UP}, {@link #KEY_DOWN}, ...) is released, for a screen that follows held
+     * Called when a glue key ({@link #KEY_UP}, {@link #KEY_DOWN}, {@link #KEY_ESCAPE}, ...) is released, for a screen that follows held
      * keys (the credits page's scrolling).
      *
      * @param key the released key
@@ -1057,7 +1065,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Called for every pointer move of the screen (after an open combo box or popup takes it).
+     * Called for every pointer move of the screen that no open popup or open combo box takes, while the screen takes input.
      *
      * @param x the interface x
      * @param y the interface y
@@ -1389,6 +1397,7 @@ public abstract class GlueScreen {
                 int id = control.getId();
                 boolean enabled = this.requireDialogState().requireControl(id).isEnabled();
                 int code = this.requireDialogState().requireControl(id).isHighlighted() ? DialogPainter.CODE_WHITE : DialogPainter.CODE_TEXT;
+
                 // Apply a screen-specific text format when present: a horizontal one keeps the type's top line, a label beside a
                 // control centers its line on the row (ControlPainterUtils.ROW_TEXT_FORMAT).
                 Integer override = this.requireDialogState().requireControl(id).getTextFormat();
@@ -1546,8 +1555,7 @@ public abstract class GlueScreen {
                                          left + control.getWidth() - 1 - inset, control.getHeight(),
                                          canvas.getInterfaceWidth() - 1,
                                          edit == this.getFocusedEdit(),
-                                         DialogPainter.CODE_TEXT,
-                                         this.getEditColor(control));
+                                         this.getEditStyle(control));
     }
 
     /**
@@ -1614,8 +1622,7 @@ public abstract class GlueScreen {
                                          textRight, line,
                                          canvas.getInterfaceWidth() - 1,
                                          edit == this.getFocusedEdit(),
-                                         DialogPainter.CODE_TEXT,
-                                         this.getEditColor(control));
+                                         this.getEditStyle(control));
     }
 
     /**
@@ -1711,7 +1718,7 @@ public abstract class GlueScreen {
     /**
      * Handles one input event the glue hands to this screen or popup ({@link GlueInterface#handleInput}, {@link GlueInterface#handleDialogInput},
      * pointer positions in interface coordinates). A key press or repeat runs the edit operation of the focused edit control
-     * ({@link TextEditOperation}: Ctrl+A, X, C, V, Z, Ctrl+Shift+Z) or types a glue key ({@link #toGlueKey}); a key release releases a navigation
+     * ({@link TextEditOperation}: Ctrl+A, X, C, V, Z, Ctrl+Shift+Z) or types a glue key ({@link #toGlueKey}); a key release releases a glue
      * key; a character is typed; pointer movements, left presses and releases and the wheel go to the dialog; a right press goes to
      * {@link #onContextPressed}. A left press presses the control of the dialog the layer stack hands the event to, and a release releases the
      * press that dialog holds; without a dialog no control is pressed or released.
@@ -1808,7 +1815,7 @@ public abstract class GlueScreen {
             this.dropIfClosed();
         }
 
-        // A screen that follows held keys (the credits) hears the release of a navigation key.
+        // A screen that follows held keys (the credits) hears the release of a glue key.
         char released = type == InputEvent.Type.KEY_RELEASED ? toGlueKey(key, InputEvent.Type.KEY_PRESSED) : KEY_NONE;
 
         if (released != KEY_NONE) {
@@ -2039,7 +2046,7 @@ public abstract class GlueScreen {
         GlueCanvas canvas = this.getContext().getCanvas();
         int slot = InterfaceFonts.toInputLineBox(this.getEditFontSlot(canvas, edit.getDefinition()));
 
-        return edit.getEditText().findIndexAt(x, text -> canvas.measure(slot, text));
+        return edit.getEditText().findIndexAt(x, canvas.getLineMeasure(slot));
     }
 
     /**
@@ -2106,7 +2113,8 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Releases a navigation key ({@link #KEY_UP}, {@link #KEY_DOWN}, ...): an open popup takes it, else the screen ({@link #onKeyReleased}).
+     * Releases a glue key ({@link #KEY_UP}, {@link #KEY_DOWN}, {@link #KEY_ESCAPE}, ...): an open popup takes it, else the screen
+     * ({@link #onKeyReleased}).
      *
      * @param key the released key
      */
@@ -2264,7 +2272,7 @@ public abstract class GlueScreen {
     }
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      */
     public void close() {
         this.closePopup();

@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ImageIds;
 import org.fogofwarlabs.sc4j.scr.game.combat.ProjectilePhase;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
@@ -57,7 +58,7 @@ final class UnitWarpingTest {
     private static final int BUILDING_POSITION = 320;
 
     /**
-     * The unit pool index of the warping building.
+     * The unit pool slot of the warping building.
      */
     private static final int BUILDING_POOL_INDEX = 1;
 
@@ -114,7 +115,7 @@ final class UnitWarpingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -125,6 +126,7 @@ final class UnitWarpingTest {
             );
         }
     }
+
 
     private static @NotNull Game createState() {
         Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
@@ -252,10 +254,8 @@ final class UnitWarpingTest {
         SpriteImage textureImage = sprite.getMainImage();
 
         Assertions.assertNotNull(textureImage);
-
         Assertions.assertEquals(WARP_TEXTURE_MODIFIER, textureImage.getModifier());
         Assertions.assertNotNull(gameData);
-
         Assertions.assertEquals(gameData.getImages().get("Iscript", textureImage.getImageTypeId()), textureImage.getScriptId());
 
         building.setOrderSignal(building.getOrderSignal() | WARP_SIGNAL);
@@ -268,7 +268,6 @@ final class UnitWarpingTest {
         SpriteImage animationImage = sprite.getMainImage();
 
         Assertions.assertNotNull(animationImage);
-
         Assertions.assertEquals(WARP_IN_ANIMATION, animationImage.getAnimationType());
         Assertions.assertEquals(PYLON_TYPE, building.getUnitId());
 
@@ -298,7 +297,6 @@ final class UnitWarpingTest {
             CampaignMissionScenario.exchangeTurnsAndStep(game, live, START_TURNS);
 
             int mobileOwner = game.getLocalPlayer();
-
             UnitPool homePool = state.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(homePool);

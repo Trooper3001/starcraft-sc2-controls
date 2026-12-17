@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.visibility;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.presentation.LocalSelection;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -44,6 +45,11 @@ final class SpriteVisibilityTest {
      * The comparison mask of a player slot that sees no tile of the scenario's map.
      */
     private static final int UNSEEING_PLAYER_MASK = 0x80;
+    /**
+     * The sprite flag of a shown solid selection circle.
+     */
+    private static final int SELECTION_CIRCLE_FLAG = 0x01;
+
     /**
      * The number of fog rectangle cases.
      */
@@ -92,6 +98,7 @@ final class SpriteVisibilityTest {
      * The number of column counts, and of row counts, the fog rectangle cases cycle through, starting at {@code -1}.
      */
     private static final int RECTANGLE_SIZE_COUNT = 5;
+
     /**
      * The storage type of the explored-visibility sprite.
      */
@@ -220,6 +227,7 @@ final class SpriteVisibilityTest {
      * The number of placement-box cases.
      */
     private static final int PLACEMENT_CASE_COUNT = 36000;
+
     /**
      * The placement-box width and height of the early-return cases.
      */
@@ -248,6 +256,7 @@ final class SpriteVisibilityTest {
      * A horizontal position right of the single-tile map.
      */
     private static final int OFF_MAP_X = 128;
+
     /**
      * The players that see the tile under the position-tile sprite.
      */
@@ -288,10 +297,7 @@ final class SpriteVisibilityTest {
      * The vertical WORD position thirty-three pixels above the map.
      */
     private static final int ABOVE_MAP_Y = 0xFFDF;
-    /**
-     * The sprite flag of a shown solid selection circle.
-     */
-    private static final int SELECTION_CIRCLE_FLAG = 0x01;
+
     /**
      * The SHA-256 digest of the results of every fog rectangle case.
      */
@@ -366,7 +372,7 @@ final class SpriteVisibilityTest {
     @Test
     @RequiresInstallation
     void update_should_remove_a_selected_unit_that_loses_visibility_from_the_local_selection() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(gameData);
             RecordingLocalSelection selection = new RecordingLocalSelection();
 
@@ -404,7 +410,7 @@ final class SpriteVisibilityTest {
 
             GameMap map = new GameMap(RECTANGLE_MAP_SIZE, RECTANGLE_MAP_SIZE, TILESET_INDEX, new int[RECTANGLE_TILE_COUNT], flags);
 
-            // The odd cases play a replay with their replay vision mask, and those that are also a multiple of seven reveal the map.
+            // Odd cases play a replay with their replay vision mask; cases that are a multiple of seven reveal the map.
             game.setReplayPlayback(caseIndex % REPLAY_CASE_PERIOD != 0);
             vision.acceptDialog(REPLAY_MASKS[caseIndex % REPLAY_MASKS.length], caseIndex % REVEAL_CASE_PERIOD == 0);
             vision.setComparisonMask(COMPARISON_MASKS[caseIndex % COMPARISON_MASKS.length]);

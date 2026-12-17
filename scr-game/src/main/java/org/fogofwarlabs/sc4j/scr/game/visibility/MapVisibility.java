@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -14,8 +15,8 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Applies map graphics-cache, visibility reset and reveal-cheat passes. Control fields retain their encoded widths. Input controls and diagnostic
- * snapshots do not share mutable storage.
+ * Holds the map visibility controls (the shared mode byte, the cheat flags, the display byte and the refresh controls, each kept at its stored
+ * width) and applies the graphics-cache refresh, the visibility reset and the reveal cheats to the map.
  */
 public final class MapVisibility {
     /**
@@ -43,7 +44,7 @@ public final class MapVisibility {
      */
     private static final int CONTROL_COUNT = 5;
     /**
-     * The cheats that reveal the map, which the shared mode byte suppresses.
+     * The cheats that reveal the map, which are cleared while the session refuses cheats ({@link GameCheats#areCheatsRefused()}).
      */
     private static final int REVEAL_CHEATS = GameCheats.BLACK_SHEEP_WALL | GameCheats.WAR_AINT_WHAT_IT_USED_TO_BE;
     /**
@@ -82,8 +83,8 @@ public final class MapVisibility {
     /**
      * Creates the graphics-cache WORDs: the megatile ID of every tile with the tile ID's high bit.
      *
-     * @param map     the map with the already normalized MTXM tile IDs
-     * @param terrain the original installed CV5 records
+     * @param map     the map with the normalized MTXM tile IDs
+     * @param terrain the installed CV5 records
      * @return the initialized graphics-cache WORDs
      */
     public static int @NotNull [] createGraphicsCache(@NotNull GameMap map, @NotNull TerrainTileset terrain) {
@@ -107,9 +108,9 @@ public final class MapVisibility {
     private int displayDirty;
 
     /**
-     * Creates a {@link MapVisibility} instance with the retained rendering and visibility controls.
+     * Creates a {@link MapVisibility} instance with the given visibility and refresh controls.
      *
-     * @param terrain  the original installed CV5 records
+     * @param terrain  the installed CV5 records
      * @param controls the shared mode BYTE, the cheat DWORD, the display BYTE, the graphics refresh BYTE and the display refresh DWORD, in that order
      * @throws IllegalArgumentException if the control array does not hold the five fields
      */
@@ -129,14 +130,14 @@ public final class MapVisibility {
     }
 
     /**
-     * @return the shared mode byte that suppresses cheat application when nonzero
+     * @return the shared mode byte, nonzero in a multiplayer game
      */
     public int getVisibilityOverride() {
         return this.visibilityOverride;
     }
 
     /**
-     * @return the shared original cheat bit field
+     * @return the shared cheat bit field
      */
     public int getCheatFlags() {
         return this.cheatFlags;
@@ -145,14 +146,14 @@ public final class MapVisibility {
     /**
      * Sets the shared cheat flags consumed by gameplay and map visibility.
      *
-     * @param cheatFlags the retained cheat bit field
+     * @param cheatFlags the cheat bit field
      */
     public void setCheatFlags(int cheatFlags) {
         this.cheatFlags = cheatFlags;
     }
 
     /**
-     * @return an independent snapshot of the controls in the constructor's order
+     * @return a copy of the controls in the constructor's order
      */
     public int @NotNull [] getControlSnapshot() {
         return new int[]{this.visibilityOverride, this.cheatFlags, this.visibilityFlags, this.graphicsDirty, this.displayDirty};
@@ -220,14 +221,15 @@ public final class MapVisibility {
     }
 
     /**
-     * Applies the complete visibility reset: with the shared mode byte set the reveal cheats are cleared; the display byte records the reset while
-     * its refresh bit is clear; unless a reveal cheat is active the display is refreshed and every tile is marked unseen
-     * ({@link GameMap#resetVisibility()}).
+     * Applies the complete visibility reset: while the session refuses cheats ({@link GameCheats#areCheatsRefused()}) the reveal cheats are
+     * cleared; the display byte records the reset while its refresh bit is clear; unless a reveal cheat is active the display is refreshed and
+     * every tile is marked unseen ({@link GameMap#resetVisibility()}).
      *
-     * @param map the map with the per-tile visibility DWORDs
+     * @param map    the map with the per-tile visibility DWORDs
+     * @param cheats the cheats of the game, which tell whether the session refuses cheats
      */
-    public void resetVisibility(@NotNull GameMap map) {
-        if (this.visibilityOverride != 0) {
+    public void resetVisibility(@NotNull GameMap map, @NotNull GameCheats cheats) {
+        if (cheats.areCheatsRefused()) {
             this.cheatFlags &= ~REVEAL_CHEATS;
         }
 
@@ -244,14 +246,15 @@ public final class MapVisibility {
     }
 
     /**
-     * Applies the reveal-cheat update: with the shared mode byte set the reveal cheats are cleared; {@link GameCheats#BLACK_SHEEP_WALL} clears every
-     * tile's not-visible and not-explored bits, otherwise {@link GameCheats#WAR_AINT_WHAT_IT_USED_TO_BE} clears the not-visible bits; either then
-     * refreshes the display ({@link #refreshDisplay()}).
+     * Applies the reveal-cheat update: while the session refuses cheats ({@link GameCheats#areCheatsRefused()}) the reveal cheats are cleared;
+     * {@link GameCheats#BLACK_SHEEP_WALL} clears every tile's not-visible and not-explored bits, otherwise
+     * {@link GameCheats#WAR_AINT_WHAT_IT_USED_TO_BE} clears the not-visible bits; either then refreshes the display ({@link #refreshDisplay()}).
      *
-     * @param map the map with the per-tile visibility DWORDs
+     * @param map    the map with the per-tile visibility DWORDs
+     * @param cheats the cheats of the game, which tell whether the session refuses cheats
      */
-    public void applyRevealCheat(@NotNull GameMap map) {
-        if (this.visibilityOverride != 0) {
+    public void applyRevealCheat(@NotNull GameMap map, @NotNull GameCheats cheats) {
+        if (cheats.areCheatsRefused()) {
             this.cheatFlags &= ~REVEAL_CHEATS;
         }
 
@@ -270,7 +273,7 @@ public final class MapVisibility {
     }
 
     /**
-     * Refreshes the display: sets the refresh bit of the display byte when it is clear.
+     * Refreshes the display: sets the refresh bit of the display byte.
      */
     public void refreshDisplay() {
         if ((this.visibilityFlags & DISPLAY_REFRESH_FLAG) == 0) {
@@ -279,8 +282,8 @@ public final class MapVisibility {
     }
 
     /**
-     * Writes the cheat flags and the visibility flags. The visibility override is the game's setting; the graphics and display dirty values
-     * follow the local creep graphics and stay as they are.
+     * Writes the cheat flags and the display byte. The shared mode byte is a setting of the game, and the graphics and display refresh controls
+     * follow the local creep graphics; a restore keeps their values.
      *
      * @param writer the writer of the snapshot
      */
@@ -301,16 +304,20 @@ public final class MapVisibility {
     }
 
     /**
-     * Mixes the synchronized controls into a diagnostic hash: the visibility override, the cheat flags and the visibility flags. The graphics and
-     * display dirty bytes follow the local creep graphics and stay out.
+     * Mixes the controls into a diagnostic hash, as the pass of a scope holds it: the cheat flags, then in the full pass the display
+     * byte, which only this map visibility reads. The shared mode byte, which a multiplayer game sets and its replay playback clears, stays out,
+     * and so do the graphics and display refresh controls, which follow the local creep graphics.
      *
-     * @param hash the preceding diagnostic hash
-     * @return the hash including the synchronized controls
+     * @param hash  the preceding diagnostic hash
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     * @return the hash including the controls
      */
-    public int computeStateHash(int hash) {
-        hash = HASH_MULTIPLIER * hash + this.visibilityOverride;
+    public int computeStateHash(int hash, @NotNull StateScope scope) {
         hash = HASH_MULTIPLIER * hash + this.cheatFlags;
-        hash = HASH_MULTIPLIER * hash + this.visibilityFlags;
+
+        if (scope == StateScope.MACHINE) {
+            hash = HASH_MULTIPLIER * hash + this.visibilityFlags;
+        }
 
         return hash;
     }

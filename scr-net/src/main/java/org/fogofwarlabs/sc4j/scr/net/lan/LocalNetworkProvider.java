@@ -1,10 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.beaconlink.api.LinkFailure;
 import org.fogofwarlabs.sc4j.scr.net.discovery.LanDiscovery;
 import org.fogofwarlabs.sc4j.scr.net.discovery.LanRecord;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ListedGame;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,19 +20,20 @@ import java.util.List;
  */
 public final class LocalNetworkProvider implements NetworkProvider {
     /**
-     * Opens the LAN discovery of a local network provider.
+     * Creates a {@link LocalNetworkProvider} instance with an opened LAN discovery.
      *
+     * @param work the scope the discovery's work scope is opened in, such as the client's scope
      * @return the created {@link LocalNetworkProvider} instance
      * @throws IOException if the discovery cannot be opened
      */
-    public static @NotNull LocalNetworkProvider open() throws IOException {
-        return new LocalNetworkProvider(LanDiscovery.open());
+    public static @NotNull LocalNetworkProvider open(@NotNull WorkScope work) throws IOException {
+        return new LocalNetworkProvider(LanDiscovery.open(work));
     }
 
 
     private final @NotNull LanDiscovery discovery;
 
-    private LanDiscovery.@Nullable Game connectedGame;
+    private @Nullable ListedGame connectedGame;
 
     private LocalNetworkProvider(@NotNull LanDiscovery discovery) {
         this.discovery = discovery;
@@ -44,7 +47,7 @@ public final class LocalNetworkProvider implements NetworkProvider {
      * @return the games
      */
     @Override
-    public @NotNull List<LanDiscovery.Game> getGames() {
+    public @NotNull List<ListedGame> getGames() {
         return this.discovery.getGames();
     }
 
@@ -52,7 +55,7 @@ public final class LocalNetworkProvider implements NetworkProvider {
      * @return the game whose host {@link #connect} made reachable, with the host's own game attributes, or {@code null} while the connection is pending, has failed or was never started
      */
     @Override
-    public LanDiscovery.@Nullable Game getConnectedGame() {
+    public @Nullable ListedGame getConnectedGame() {
         return this.connectedGame;
     }
 
@@ -64,7 +67,6 @@ public final class LocalNetworkProvider implements NetworkProvider {
     public ProviderSession.@Nullable JoinState getConnectionFailure() {
         return null;
     }
-
 
     /**
      * @return {@code true} if the hosted game may start as far as the network goes (every pair of its players can reach each other) or this client hosts no game, {@code false} otherwise
@@ -135,7 +137,7 @@ public final class LocalNetworkProvider implements NetworkProvider {
      * @implSpec The game is connected at once: its advertised address is the host's game socket.
      */
     @Override
-    public void connect(LanDiscovery.@NotNull Game game) {
+    public void connect(@NotNull ListedGame game) {
         this.connectedGame = game;
     }
 
@@ -147,6 +149,7 @@ public final class LocalNetworkProvider implements NetworkProvider {
     @Override
     public void update() {
     }
+
 
     /**
      * Closes the network: it withdraws what it published and closes its sockets.

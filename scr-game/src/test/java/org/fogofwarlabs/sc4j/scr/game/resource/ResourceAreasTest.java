@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -33,8 +34,8 @@ import java.nio.file.Files;
 import java.util.Arrays;
 
 /**
- * Checks how the periodic resource-area update marks the areas that buildings occupy, the copy of the areas through the state snapshot, and that
- * the area tables of an initialized replay map ignore the capture padding and reject out-of-bounds updates.
+ * Checks the building occupancy marked by the resource-area update, the snapshot copy of the areas and the saved area table of an initialized
+ * replay map.
  */
 @RequiresInstallation
 final class ResourceAreasTest {
@@ -45,8 +46,9 @@ final class ResourceAreasTest {
     private static final int @NotNull [] AREA_HORIZONTAL_POSITIONS = {100, 200, 300};
     private static final int BUILDING_HORIZONTAL_POSITION = 200;
     private static final int @NotNull [] BUILDING_VERTICAL_POSITIONS = {200, 250};
+
     /**
-     * A unit type past {@code units.dat} whose flag DWORD, read past the {@code units.dat} flags of the installation, has the building bit.
+     * A unit type past {@code units.dat} whose flags, read past the installed flag table, have the building bit.
      */
     private static final int OVERRUN_BUILDING_TYPE = 230;
     /**
@@ -64,13 +66,14 @@ final class ResourceAreasTest {
      */
     private static final int INSTRUCTION_LIMIT = 4096;
     /**
-     * The established CRT random state before the replay map construction.
+     * The runtime random seed of the replay world.
      */
     private static final int RUNTIME_RANDOM_SEED = 0x5A123456;
     /**
      * The local vision comparison mask of the replay world: the bit of player {@code 0}.
      */
     private static final int LOCAL_PLAYER_MASK = 1;
+
     /**
      * The bytes of the resource area table capture, of one area record and the table offsets of the area count and of the update countdown.
      */
@@ -86,11 +89,7 @@ final class ResourceAreasTest {
      * The update countdown in frames that an expired countdown is reset to.
      */
     private static final int UPDATE_INTERVAL = 450;
-    /**
-     * The factor and the divisor of the byte pattern that fills the resource area table capture.
-     */
-    private static final int SNAPSHOT_PATTERN_FACTOR = 73;
-    private static final int SNAPSHOT_PATTERN_DIVISOR = 251;
+
     /**
      * The area record offsets of the mineral and gas count bytes, of the occupancy byte and of the mineral and gas totals, and the mask that clears
      * the low occupancy bit.
@@ -104,6 +103,12 @@ final class ResourceAreasTest {
      * The table offset of a padding byte of the first area record.
      */
     private static final int AREA_PADDING_OFFSET = 16;
+
+    /**
+     * The factor and the divisor of the byte pattern that fills the resource area table capture.
+     */
+    private static final int SNAPSHOT_PATTERN_FACTOR = 73;
+    private static final int SNAPSHOT_PATTERN_DIVISOR = 251;
     /**
      * The bit masks that corrupt one byte of a table copy: the padding and detached-copy mask and the source-table mask.
      */
@@ -133,6 +138,7 @@ final class ResourceAreasTest {
         unit.setStatus(UnitStatusFlags.COMPLETED);
         unit.setPrimaryOrder(ScrOrderIds.NOTHING);
         unit.setSprite(SpriteScenario.createUnitSprite(game, 0, BUILDING_HORIZONTAL_POSITION, verticalPosition, 0));
+
         pool.prependToOwnerList(unit, 0);
         pool.insertCreatedUnit(unit);
         pool.transferCreatedUnitToActive(unit);
@@ -163,7 +169,7 @@ final class ResourceAreasTest {
 
     @Test
     void update_should_mark_at_most_one_unoccupied_area_per_building() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             TerrainTileset terrain = MineralSearchScenario.createWalkableTileset();
             Game game = createGame(gameData, terrain);
             ResourceAreas areas = new ResourceAreas(game, terrain);
@@ -184,7 +190,7 @@ final class ResourceAreasTest {
 
     @Test
     void snapshot_copies_the_resource_areas_into_the_installed_areas_of_another_game() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             TerrainTileset terrain = MineralSearchScenario.createWalkableTileset();
             Game sourceGame = createGame(gameData, terrain);
             Game targetGame = createGame(gameData, terrain);
@@ -195,6 +201,7 @@ final class ResourceAreasTest {
             placeUnit(sourceGame, ScrUnitIds.TERRAN_COMMAND_CENTER, BUILDING_VERTICAL_POSITIONS[0]);
             initializeAreas(source);
             source.update();
+
             sourceGame.setResourceAreas(source);
             targetGame.setResourceAreas(target);
 
@@ -212,7 +219,7 @@ final class ResourceAreasTest {
 
     @Test
     void update_should_not_count_a_unit_type_past_units_dat_as_a_building() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             TerrainTileset terrain = MineralSearchScenario.createWalkableTileset();
             Game game = createGame(gameData, terrain);
             ResourceAreas areas = new ResourceAreas(game, terrain);
@@ -231,7 +238,7 @@ final class ResourceAreasTest {
 
     @Test
     void resource_areas_ignore_capture_padding_and_reject_out_of_bounds_updates() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
             byte[] mapData = replay.getMapData();
 

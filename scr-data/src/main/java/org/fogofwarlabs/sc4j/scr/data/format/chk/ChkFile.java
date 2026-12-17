@@ -21,7 +21,7 @@ import java.util.*;
  */
 public final class ChkFile {
     /**
-     * The {@code VER } value of original maps.
+     * The {@code VER } value of StarCraft maps without Brood War.
      */
     public static final int VERSION_ORIGINAL = 59;
     /**
@@ -29,7 +29,7 @@ public final class ChkFile {
      */
     public static final int VERSION_HYBRID = 63;
     /**
-     * The {@code VER } value of remastered original maps.
+     * The {@code VER } value of StarCraft: Remastered maps without Brood War.
      */
     public static final int VERSION_REMASTERED_ORIGINAL = 64;
     /**
@@ -37,13 +37,15 @@ public final class ChkFile {
      */
     public static final int VERSION_BROOD_WAR = 205;
     /**
-     * The {@code VER } value of remastered Brood War maps.
+     * The {@code VER } value of StarCraft: Remastered Brood War maps.
      */
     public static final int VERSION_REMASTERED_BROOD_WAR = 206;
+
     /**
-     * The archive entry of the CHK file in a map archive: {@code staredit\scenario.chk}.
+     * The archive entry of the CHK file in a map file: {@code staredit\scenario.chk}.
      */
     public static final @NotNull String ARCHIVE_ENTRY = "staredit\\scenario.chk";
+
     /**
      * The {@code VER } section tag: the map version.
      */
@@ -85,11 +87,11 @@ public final class ChkFile {
      */
     public static final @NotNull String BRIEFING_SECTION = "MBRF";
     /**
-     * The {@code CRGB} section tag: the remastered player colors.
+     * The {@code CRGB} section tag: the StarCraft: Remastered player colours.
      */
     public static final @NotNull String PLAYER_COLORS_SECTION = "CRGB";
     /**
-     * The {@code COLR} section tag: the player colors of expansion maps.
+     * The {@code COLR} section tag: the player colours of Brood War maps.
      */
     public static final @NotNull String COLORS_SECTION = "COLR";
     /**
@@ -168,6 +170,7 @@ public final class ChkFile {
      * The {@code STRx} section tag.
      */
     public static final @NotNull String EXTENDED_STRING_SECTION = "STRx";
+
     /**
      * The size of a section header: the four tag bytes and the signed length DWORD.
      */
@@ -193,9 +196,10 @@ public final class ChkFile {
      */
     static final int TILESET_MASK = 0x7;
     /**
-     * The size of the original terrain buffer, the largest accepted {@code MTXM} payload.
+     * The size of the native terrain buffer, the largest accepted {@code MTXM} payload.
      */
     static final int MAXIMUM_TERRAIN_SIZE = 0x20000;
+
     /**
      * The size of the string count and of one offset entry of {@code STR }.
      */
@@ -205,12 +209,14 @@ public final class ChkFile {
      */
     static final int EXTENDED_STRING_ENTRY_SIZE = 4;
 
-    private static final int BYTE_MASK = 0xFF;
     private static final @NotNull Logger LOGGER = Logger.of(ChkFile.class);
+
+    private static final int BYTE_MASK = 0xFF;
 
     private static final int SECTION_NAME_SIZE = 4;
     private static final int FIRST_PRINTABLE_NAME_CHARACTER = 0x20;
     private static final int LAST_PRINTABLE_NAME_CHARACTER = 0x7E;
+
     private static final int TILE_WORD_SIZE = 2;
     /**
      * The CV5 group that replaces an invalid group; the installed table must hold it.
@@ -242,16 +248,16 @@ public final class ChkFile {
     private static final int THINGY_FLAGS_OFFSET = 8;
 
     /**
-     * Creates a {@link ChkFile} instance from a replay-embedded CHK buffer with bounded signed navigation.
+     * Creates a {@link ChkFile} instance from the CHK buffer of a replay, following the signed section lengths inside the buffer.
      * <p>
-     * Headers are indexed before the next header bounds are tested; duplicate tags retain discovery order. Negative lengths can
-     * jump backward. Traversal stops at a revisited header or before-buffer address. Repeated terrain payloads overwrite
-     * prefixes, while {@code UNIT} and {@code THG2} accessors visit every occurrence. Other typed accessors select the final
-     * occurrence.
+     * Section names may hold any bytes. A header is indexed before the bounds of the next header are tested; duplicate tags keep
+     * discovery order. Negative lengths move backward. Traversal stops at a revisited header, at a header before the buffer start
+     * and at a next header that does not fit in the buffer. Repeated terrain payloads overwrite prefixes, the {@code UNIT} and
+     * {@code THG2} accessors visit every occurrence, and the other typed accessors select the final occurrence.
      *
      * @param data the CHK chunk buffer
      * @return the created {@link ChkFile} instance
-     * @throws IOException if an {@code MTXM} payload exceeds the supported terrain bounds
+     * @throws IOException if an {@code MTXM} payload exceeds the native terrain buffer or the supplied buffer
      */
     public static @NotNull ChkFile parseTolerant(byte @NotNull [] data) throws IOException {
         return parse(data, true);
@@ -262,7 +268,7 @@ public final class ChkFile {
      *
      * @param data the CHK content
      * @return the created {@link ChkFile} instance
-     * @throws IOException if the content is not a valid CHK file
+     * @throws IOException if a section name is not printable ASCII, a section exceeds the content, bytes follow the last section or an {@code MTXM} payload exceeds the native terrain buffer
      */
     public static @NotNull ChkFile parse(byte @NotNull [] data) throws IOException {
         return parse(data, false);
@@ -279,7 +285,7 @@ public final class ChkFile {
 
         while (offset <= data.length - SECTION_HEADER_SIZE) {
             if (visitedOffsets.get(offset)) {
-                // Only the tolerant parse accepts the negative sizes that a cycle needs.
+                // Only a tolerant parse accepts the negative sizes of a cycle.
                 int cycleOffset = offset;
 
                 LOGGER.debug(() -> "CHK compatibility: the section chain cycles at offset " + cycleOffset +
@@ -386,7 +392,7 @@ public final class ChkFile {
 
     /**
      * @param version the {@code VER } value
-     * @return {@code true} if the version is a Remastered map version ({@link #VERSION_REMASTERED_ORIGINAL} or {@link #VERSION_REMASTERED_BROOD_WAR}), {@code false} otherwise
+     * @return {@code true} if the version is a StarCraft: Remastered map version ({@link #VERSION_REMASTERED_ORIGINAL} or {@link #VERSION_REMASTERED_BROOD_WAR}), {@code false} otherwise
      */
     static boolean isRemasteredVersion(int version) {
         return version == VERSION_REMASTERED_ORIGINAL || version == VERSION_REMASTERED_BROOD_WAR;
@@ -430,6 +436,33 @@ public final class ChkFile {
         ChkSection section = this.sections.get(sectionName);
 
         return section == null ? null : section.getPayload();
+    }
+
+    /**
+     * Returns the raw payload of the given section.
+     *
+     * @param sectionName the section name, for example {@code "VER "}
+     * @return the section payload
+     * @throws IllegalStateException if the section does not exist
+     */
+    public byte @NotNull [] requireSection(@NotNull String sectionName) {
+        ChkSection section = this.sections.get(sectionName);
+
+        if (section == null) {
+            throw Exceptions.newIllegalStateException("The CHK file misses the required section: {0}", sectionName);
+        }
+
+        return section.getPayload();
+    }
+
+    /**
+     * Checks whether the CHK file holds the given section.
+     *
+     * @param sectionName the section name, for example {@code "VER "}
+     * @return {@code true} if the section exists, {@code false} otherwise
+     */
+    public boolean hasSection(@NotNull String sectionName) {
+        return this.sections.containsKey(sectionName);
     }
 
     /**
@@ -514,10 +547,10 @@ public final class ChkFile {
     }
 
     /**
-     * Applies each terrain prefix copy followed by CV5 group normalization.
+     * Returns the map tile words with CV5 group normalization applied after each terrain prefix copy.
      * <p>
-     * Invalid groups become {@code 0x20} before the next payload is copied, including an odd-byte overwrite.
-     * Processing starts with the first payload supplying every map cell.
+     * A tile of a group at or past {@code tileGroupCount} becomes {@code 0x20} before the next payload is copied, including an
+     * odd-byte overwrite. The copies start at the first payload that covers every map cell.
      *
      * @param tileGroupCount the number of installed CV5 records, including fallback group {@code 2}
      * @return the normalized map tile words in row-major order
@@ -658,12 +691,12 @@ public final class ChkFile {
     /**
      * Returns the map string table selected by this map version.
      * <p>
-     * The section lists dispatch every {@code STR } section and, for versions {@code 64} and {@code 206} only, every
-     * {@code STRx} section after them. Both share one handler: a section whose unsigned size is below the offset-table
-     * header ({@code 2} bytes, or {@code 4} for {@code STRx}) is ignored, any other replaces the table, so the last accepted section wins
-     * and {@code STRx} overrides {@code STR }. The lookup returns no string for an index at or past the count, an offset
-     * entry past the section, or an offset at or past the section size; those strings are empty here, and the list stops
-     * at the last offset entry inside the section.
+     * Every {@code STR } section is read and, for versions {@code 64} and {@code 206} only, every {@code STRx} section after them.
+     * A section whose unsigned size is below the offset-table header ({@code 2} bytes, or {@code 4} for {@code STRx}) is ignored;
+     * any other replaces the table, so the last accepted section is used and {@code STRx} overrides {@code STR }.
+     * <p>
+     * The list holds at most the declared string count and stops at the last offset entry inside the section. A string whose
+     * offset is at or past the section size is empty.
      *
      * @return the strings in table order, or an empty list when no string section is loaded
      */
@@ -681,7 +714,7 @@ public final class ChkFile {
     /**
      * Returns the raw bytes of the map strings of {@link #getStrings()}, without the terminator and without decoding.
      * <p>
-     * File names from map strings (Play WAV, transmissions) must be hashed from these bytes.
+     * File names in map strings (Play WAV, transmissions) are hashed from these bytes.
      *
      * @return the raw strings in table order, or an empty list when no string section is loaded
      */
@@ -751,33 +784,5 @@ public final class ChkFile {
         }
 
         return stringSection;
-    }
-
-    /**
-     * Checks whether the CHK file holds the given section.
-     *
-     * @param sectionName the section name, for example {@code "VER "}
-     * @return {@code true} if the section exists, {@code false} otherwise
-     */
-    public boolean hasSection(@NotNull String sectionName) {
-        return this.sections.containsKey(sectionName);
-    }
-
-
-    /**
-     * Returns the raw payload of the given section.
-     *
-     * @param sectionName the section name, for example {@code "VER "}
-     * @return the section payload
-     * @throws IllegalStateException if the section does not exist
-     */
-    public byte @NotNull [] requireSection(@NotNull String sectionName) {
-        ChkSection section = this.sections.get(sectionName);
-
-        if (section == null) {
-            throw Exceptions.newIllegalStateException("The CHK file misses the required section: {0}", sectionName);
-        }
-
-        return section.getPayload();
     }
 }

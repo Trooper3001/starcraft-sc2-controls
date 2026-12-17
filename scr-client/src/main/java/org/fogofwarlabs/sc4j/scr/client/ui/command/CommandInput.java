@@ -27,10 +27,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 
 /**
- * Turns command-card actions and map clicks into native commands or local interface changes. The commands go as SC:R command types through
+ * Turns command card actions and map clicks into native commands or local interface changes. The commands go as SC:R command types through
  * the console's {@link ScrCommandIssuer}; a map click goes through the engine {@link CommandIssuer} that issues it.
- * Production and per-unit gates run before action dispatch and report local errors through the configured output.
- * Targeting and placement modes clear after submission.
+ * <p>
+ * The production gate and the unit gates run before an action is sent and report local errors through the feedback output
+ * ({@link #setFeedbackOutput}). A submitted targeting or placement click ends its mode.
  */
 public final class CommandInput {
     /**
@@ -38,9 +39,14 @@ public final class CommandInput {
      */
     public static final int NO_UNIT_TYPE = 0xe4;
     /**
-     * stat_txt {@code 874} "Not enough life remaining."
+     * The {@code stat_txt} id {@code 874}: "Not enough life remaining."
      */
     public static final int NOT_ENOUGH_LIFE = 874;
+    /**
+     * The {@code stat_txt} id of feedback without a status line text.
+     */
+    public static final int NO_TEXT = 0;
+
     /**
      * Status panel controls {@code 2..6}: the production queue slots {@code 0..4}.
      */
@@ -57,6 +63,7 @@ public final class CommandInput {
      * Status panel control {@code 17}: the egg's unit or the add-on under construction.
      */
     public static final int EGG_ADDON_CONTROL = 17;
+
     /**
      * The status view mode of a research in progress.
      */
@@ -71,14 +78,12 @@ public final class CommandInput {
     private static final int OBSCURED_TARGET_ORDER = 2;
 
     private static final int UNIT_HANDLE_BYTES = Integer.BYTES;
+
     /**
-     * Unit energy and technology costs compare with eight fractional bits.
-     */
-    private static final int ENERGY_FRACTION_BITS = 8;
-    /**
-     * The Stim Packs test: more than {@code 10} hit points.
+     * The Stim Packs test: more than {@code 10} hit points ({@code 0xA00} in 1/256 hit points).
      */
     private static final int STIM_MINIMUM_HIT_POINTS = 0xA00;
+
     /**
      * The landing error sound (SND_Z_CANT_LAND_THERE) + race.
      */
@@ -87,6 +92,10 @@ public final class CommandInput {
      * The placement error sound (key invalidBuildLocation, SND_Z_BUILD_INTERRUPTED) + race.
      */
     private static final @NotNull String BUILD_ERROR_SOUND = "SND_Z_BUILD_INTERRUPTED";
+    /**
+     * The sound of an accepted placement (SND_Z_THUNK) + the race of the placed type.
+     */
+    private static final @NotNull String PLACEMENT_SOUND = "SND_Z_THUNK";
 
     private static final int @NotNull [] @Nullable [] TECHNOLOGY_ORDERS = {
             null, {115, 115, 115}, {122, 122, 122}, {132, 132, 132}, {139, 139, 139}, null, {141, 141, 141}, {143, 143, 143},
@@ -96,17 +105,17 @@ public final class CommandInput {
     };
 
     /**
-     * Receives the error of a failed gate; called only for the local player's buttons.
+     * Receives the local player's command feedback: the error of a failed gate or click and the sound of an accepted placement.
      */
-    public interface ErrorOutput {
+    public interface FeedbackOutput {
         /**
-         * Shows an error: the status line text and the race sound (no unit, so no talking portrait and no alert).
+         * Shows a status line text and plays a race sound (no unit, so no talking portrait and no alert).
          *
-         * @param statTextId the one-based {@code stat_txt} id
+         * @param statTextId the one-based {@code stat_txt} id, or {@link CommandInput#NO_TEXT} for the sound alone
          * @param soundName  the sfx name of the Zerg sound
-         * @param race       the race added to the sfx id, {@code 0} Zerg through {@code 2} Protoss
+         * @param race       the race added to the sfx id, {@code 0} Zerg through {@code 2} Protoss, {@code 4} for a type without a playable race
          */
-        void showError(int statTextId, @NotNull String soundName, int race);
+        void show(int statTextId, @NotNull String soundName, int race);
     }
 
     /**
@@ -169,6 +178,7 @@ public final class CommandInput {
         };
     }
 
+
     private final @NotNull ConsoleModel console;
     private final @NotNull ScrCommandIssuer issuer;
 
@@ -180,7 +190,7 @@ public final class CommandInput {
 
     private @Nullable ReplayControls replayControls;
     private @Nullable Runnable acknowledgement;
-    private @Nullable ErrorOutput errorOutput;
+    private @Nullable FeedbackOutput feedbackOutput;
     private @Nullable InterfaceActions interfaceActions;
 
     /**
@@ -201,7 +211,7 @@ public final class CommandInput {
 
         this.replayControls   = null;
         this.acknowledgement  = null;
-        this.errorOutput      = null;
+        this.feedbackOutput   = null;
         this.interfaceActions = null;
     }
 
@@ -215,12 +225,12 @@ public final class CommandInput {
     }
 
     /**
-     * Sets where gate errors are shown.
+     * Sets where command feedback is shown.
      *
-     * @param errorOutput the error output, or {@code null}
+     * @param feedbackOutput the feedback output, or {@code null}
      */
-    public void setErrorOutput(@Nullable ErrorOutput errorOutput) {
-        this.errorOutput = errorOutput;
+    public void setFeedbackOutput(@Nullable FeedbackOutput feedbackOutput) {
+        this.feedbackOutput = feedbackOutput;
     }
 
     /**
@@ -285,7 +295,7 @@ public final class CommandInput {
      * Presses a command card slot with the mouse.
      *
      * @param slot   the slot from {@code 0} through {@code 8}
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @return the effect of the press
      */
     public @NotNull Result pressSlot(int slot, boolean queued) {
@@ -297,7 +307,7 @@ public final class CommandInput {
      * plugin consumes runs no action.
      *
      * @param slot   the slot from {@code 0} through {@code 8}
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @param hotkey whether a hotkey pressed the slot, else the mouse
      * @return the effect of the press
      */
@@ -323,8 +333,8 @@ public final class CommandInput {
     }
 
     /**
-     * Activates production-queue, research/upgrade and egg/add-on status controls through command-card actions.
-     * Replay input is ignored; queue slots choose their cancellation index and disabled eggs cannot cancel construction.
+     * Activates the production queue, research or upgrade and egg or add-on status controls through command card actions.
+     * A replay ignores the input; a queue slot cancels its queue index, and a disabled egg cannot cancel its morph.
      *
      * @param id         the status panel control id
      * @param statusMode the status view mode
@@ -375,8 +385,8 @@ public final class CommandInput {
     }
 
     /**
-     * Unloads one unit from the selected transport, bunker or Nydus canal: the cargo slot click of the status panel (event
-     * {@code 14/2}) sends command {@code 0x62} with the loaded unit's handle (no sound, no queueing).
+     * Unloads one unit from the selected transport, bunker or Nydus canal: the cargo slot click of the status panel sends the Unload command
+     * ({@code 0x62}) with the loaded unit's handle (no sound, no queueing). A selection without an active unit of the shown player sends nothing.
      *
      * @param loaded the loaded unit
      * @return the effect
@@ -441,13 +451,14 @@ public final class CommandInput {
     }
 
     /**
-     * Submits the active placement order, tile coordinates and unit type, then clears placement.
-     * Unsupported placement actions are ignored.
+     * Plays the placement sound of the placed type's race ({@link UnitRacesUtils#getSupplyRace}), then submits the active placement order, tile
+     * coordinates and unit type and clears placement. Unsupported placement actions are ignored.
      *
      * @param issuer the issuer of the click
      * @param tileX  the left footprint tile
      * @param tileY  the top footprint tile
      * @return the effect of the click
+     * @throws NullPointerException if the world was built without game data and a feedback output is set
      */
     public @NotNull Result clickPlacement(@NotNull CommandIssuer issuer, int tileX, int tileY) {
         InterfaceMode mode = this.console.getMode();
@@ -456,6 +467,12 @@ public final class CommandInput {
 
         if (unitType < 0 || order < 0) {
             return Result.IGNORED;
+        }
+
+        if (this.feedbackOutput != null) {
+            int race = UnitRacesUtils.getSupplyRace(this.console.getView().requireGameData().getUnitTypes(), unitType);
+
+            this.feedbackOutput.show(NO_TEXT, PLACEMENT_SOUND, race);
         }
 
         issuer.submit(this.buildType, new ReplayBuildCommand(order, tileX, tileY, unitType));
@@ -487,7 +504,7 @@ public final class CommandInput {
     }
 
     /**
-     * Sends a selection ({@code 0x63}) of up to twelve units; the local selection shows them at once
+     * Sends a Select command ({@code 0x63}) of up to twelve units; the local selection shows them at once
      * ({@link ConsoleModel#showPendingSelection}).
      *
      * @param units the units to select
@@ -598,7 +615,7 @@ public final class CommandInput {
      * Unloads the selected transports. A grounded building as the active unit sends Unload All at once; any other active unit
      * enters MoveUnload targeting for its unit, ground and obscured targets, and the targeting click sends the order.
      *
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @return {@link Result#COMMAND} for a grounded building, {@link Result#INTERFACE} otherwise
      */
     private @NotNull Result unloadAll(boolean queued) {
@@ -661,17 +678,17 @@ public final class CommandInput {
                                                                         positionX, positionY);
         Unit active = this.console.getSelection().getActiveUnit();
 
-        if (click.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.errorOutput != null && active != null &&
+        if (click.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.feedbackOutput != null && active != null &&
             active.getOwnerIndex() == this.console.getPlayer()) {
-            this.errorOutput.showError(click.getError(), click.getSound(), click.getRace());
+            this.feedbackOutput.show(click.getError(), click.getSound(), click.getRace());
         }
 
         return click;
     }
 
     private void showTargetError(TargetValidation.@NotNull Outcome outcome) {
-        if (outcome.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.errorOutput != null) {
-            this.errorOutput.showError(outcome.getError(), TargetValidation.CANT_ATTACK_SOUND, outcome.getRace());
+        if (outcome.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.feedbackOutput != null) {
+            this.feedbackOutput.show(outcome.getError(), TargetValidation.CANT_ATTACK_SOUND, outcome.getRace());
         }
     }
 
@@ -711,7 +728,7 @@ public final class CommandInput {
                 continue;
             }
 
-            int cost = view.requireGameData().getTechTypes().getEnergyCost(technology) << ENERGY_FRACTION_BITS;
+            int cost = UnitQueries.toStoredPoints(view.requireGameData().getTechTypes().getEnergyCost(technology));
 
             if (unlimited || unit.getEnergy() >= cost) {
                 return true;
@@ -720,13 +737,13 @@ public final class CommandInput {
 
         Unit active = selection.getActiveUnit();
 
-        if (this.errorOutput != null && active != null && active.getOwnerIndex() == this.console.getPlayer()) {
+        if (this.feedbackOutput != null && active != null && active.getOwnerIndex() == this.console.getPlayer()) {
             int race = UnitRacesUtils.getSupplyRace(view.requireGameData().getUnitTypes(), active.getUnitId());
 
             if (action == ButtonAction.STIM_PACKS) {
-                this.errorOutput.showError(NOT_ENOUGH_LIFE, TargetValidation.ERROR_SOUND, race);
+                this.feedbackOutput.show(NOT_ENOUGH_LIFE, TargetValidation.ERROR_SOUND, race);
             } else {
-                this.errorOutput.showError(TargetValidation.NOT_ENOUGH_ENERGY + race, TargetValidation.NEED_ENERGY_SOUND, race);
+                this.feedbackOutput.show(TargetValidation.NOT_ENOUGH_ENERGY + race, TargetValidation.NEED_ENERGY_SOUND, race);
             }
         }
 
@@ -744,13 +761,13 @@ public final class CommandInput {
     public boolean showPlacementError(int statTextId, boolean land) {
         Unit active = this.console.getSelection().getActiveUnit();
 
-        if (this.errorOutput == null || active == null || active.getOwnerIndex() != this.console.getPlayer()) {
+        if (this.feedbackOutput == null || active == null || active.getOwnerIndex() != this.console.getPlayer()) {
             return false;
         }
 
         int race = UnitRacesUtils.getDisplayRace(this.console.getView().requireGameData().getUnitTypes(), active.getUnitId());
 
-        this.errorOutput.showError(statTextId, land ? LAND_ERROR_SOUND : BUILD_ERROR_SOUND, race);
+        this.feedbackOutput.show(statTextId, land ? LAND_ERROR_SOUND : BUILD_ERROR_SOUND, race);
 
         return true;
     }
@@ -770,10 +787,10 @@ public final class CommandInput {
             return true;
         }
 
-        if (this.errorOutput != null && owner == this.console.getPlayer()) {
+        if (this.feedbackOutput != null && owner == this.console.getPlayer()) {
             int race = failure.getSoundRace(UnitRacesUtils.getSupplyRace(view.requireGameData().getUnitTypes(), unitType), this.console.getRace());
 
-            this.errorOutput.showError(failure.getTextId(race), failure.getSoundName(), race);
+            this.feedbackOutput.show(failure.getTextId(race), failure.getSoundName(), race);
         }
 
         return false;

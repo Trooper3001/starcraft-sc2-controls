@@ -8,6 +8,7 @@ import org.fogofwarlabs.sc4j.engine.simulation.TickRecorder;
 import org.fogofwarlabs.sc4j.engine.timeline.Timeline;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.core.test.golden.GoldenValues;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
@@ -49,10 +50,7 @@ import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * Checks construction bounds, partial startup, independent replay timing, the independence of the simulation from the host tick spacing, the recorded
- * player colors, complete runs of recorded replays, the start screen of replay playback and of an observer, a seek across game loops that Pause
- * Game holds, the host display after the startup phases, game loops and restores of the game's simulation and its message line expiry, a
- * seek back from a snapshot and past a failed game loop, and the end of a replay at an EUD failure or at a stale Restart Game command.
+ * Verifies how {@link ReplayRuntime} starts, times, runs, displays, seeks and ends recorded replays.
  */
 final class ReplayRuntimeTest {
     private static final int BROOD_WAR_ENGINE = 1;
@@ -61,7 +59,7 @@ final class ReplayRuntimeTest {
      */
     private static final int ENCODED_REPLAY_FRAMES = 10;
     /**
-     * An opcode no command block parser knows, so the parser skips its block.
+     * An opcode no command block parser knows.
      */
     private static final int UNKNOWN_OPCODE = 0xFF;
 
@@ -73,6 +71,7 @@ final class ReplayRuntimeTest {
      * The frame phase index a completed startup leaves.
      */
     private static final int STARTED_FRAME_PHASE_INDEX = 2;
+
     /**
      * The frame duration of the fast game speed, in milliseconds, which paces the replay.
      */
@@ -85,6 +84,7 @@ final class ReplayRuntimeTest {
      * The production statistics sample field the first frame of {@link GameTestResources#REPLAY_ZVP_FIGHTING_SPIRIT} records.
      */
     private static final int FIRST_FRAME_SAMPLE_FIELD = 42;
+
     /**
      * The least frames and commands a complete run of {@link GameTestResources#REPLAY_ZVP_FIGHTING_SPIRIT} completes.
      */
@@ -94,19 +94,20 @@ final class ReplayRuntimeTest {
     private static final @NotNull String NO_FAILURE = "none";
 
     /**
-     * The frame at which the civilization defense and the EUD computer replays read an EUD address without a native region.
+     * The frame at which the civilization defense and the EUD computer replays read a classic address outside every classic region.
      */
     private static final int EUD_FAILURE_FRAME = 2;
     /**
-     * The value the native EUD error notice shows for the civilization defense access: the bitwise complement of the accessed EUD address.
+     * The value the native EUD error notice shows for the civilization defense access: the bitwise complement of the accessed classic address.
      */
     private static final int EUD_FAILURE_CODE = 0xD7279F57;
     private static final @NotNull String EUD_FAILURE_END = "native EUD error at frame 2, address 0x28D860A8 (EUD ERROR: 0xD7279F57)";
     /**
-     * The value the native EUD error notice shows for the EUD computer access: the bitwise complement of the accessed EUD address.
+     * The value the native EUD error notice shows for the EUD computer access: the bitwise complement of the accessed classic address.
      */
     private static final int EUD_COMPUTER_FAILURE_CODE = 0xAB8B929F;
     private static final @NotNull String EUD_COMPUTER_FAILURE_END = "native EUD error at frame 2, address 0x54746D60 (EUD ERROR: 0xAB8B929F)";
+
     /**
      * The frame of the stale Restart Game command that ends the playback of {@link GameTestResources#REPLAY_STALE_RESTART_GAME}, and the random state
      * DWORD and random count the native game keeps after that end.
@@ -115,10 +116,12 @@ final class ReplayRuntimeTest {
     private static final @NotNull String STALE_RESTART_GAME_RANDOM_STATE = "441254477";
     private static final @NotNull String STALE_RESTART_GAME_RANDOM_TOTAL = "54809";
     private static final @NotNull String STALE_RESTART_GAME_END = "native Restart Game at frame 14988 (replay playback ends)";
+
     /**
      * The character set of the map source path that the replay records.
      */
     private static final @NotNull Charset SOURCE_PATH_CHARSET = Charset.forName("x-windows-949");
+
     private static final int CHECKPOINT_FRAME_INTERVAL = 500;
     /**
      * A host spacing of no elapsed host ticks between frames.
@@ -128,6 +131,7 @@ final class ReplayRuntimeTest {
      * A host spacing far above any frame duration.
      */
     private static final int WIDE_HOST_TICKS_PER_FRAME = 5000;
+
     /**
      * The text of the expiring game message, the duration that asks for the default duration, and the message's deadline when written at
      * host clock {@code 0}.
@@ -135,14 +139,16 @@ final class ReplayRuntimeTest {
     private static final @NotNull String EXPIRING_MESSAGE = "expiring message";
     private static final int DEFAULT_MESSAGE_DURATION = 0;
     private static final int EXPIRING_MESSAGE_DEADLINE = 7000;
+
     /**
-     * The player colors the replay records for the first eight slots.
+     * The player colours the replay records for the first eight slots.
      */
     private static final int @NotNull [] RECORDED_COLORS = {3, 7, 1, 5, 4, 6, 2, 0};
     /**
-     * A color written into the returned copy of the recorded colors.
+     * A colour written into the returned copy of the recorded colours.
      */
     private static final int OVERWRITTEN_COLOR = 15;
+
     /**
      * The screen positions native replay playback of a 640 x 480 game screen starts on: {@link GameTestResources#REPLAY_TOP_RIGHT_START} at the
      * largest screen X, {@link GameTestResources#REPLAY_EUD_WORM_GROWING} inside the map.
@@ -159,6 +165,7 @@ final class ReplayRuntimeTest {
     private static final int LARGE_SCREEN_HEIGHT = 960;
     private static final int WORM_LARGE_START_SCREEN_X = 704;
     private static final int WORM_LARGE_START_SCREEN_Y = 481;
+
     /**
      * The frame a seek brings the replay to, the game loops of the seek before Unpause Game (the first runs its frame and Pause Game, the others
      * run none), and the most game loops the seek may run.
@@ -173,6 +180,11 @@ final class ReplayRuntimeTest {
     private static final int SEEK_BACK_FROM_FRAME = 2400;
     private static final int SEEK_BACK_FRAME = 1200;
     /**
+     * A frame phase index left open in the running game, which fails its next game loop part way.
+     */
+    private static final int OPEN_PHASE_INDEX = 100;
+
+    /**
      * The startup phases, the game loops the display test runs through the runtime, the frame durations the replay player then plays by
      * itself, and the frame the display test seeks back to.
      */
@@ -185,10 +197,6 @@ final class ReplayRuntimeTest {
      */
     private static final int DISPLAY_PLAYBACK_TICKS = 40;
     private static final int DISPLAY_PLAYBACK_SEEK_TICKS = 10;
-    /**
-     * A frame phase index left open in the running game, which fails its next game loop part way.
-     */
-    private static final int OPEN_PHASE_INDEX = 100;
 
     /**
      * Records the frame of every display frame a game finishes ({@link DisplayRefreshListener#onDisplayFrame}).
@@ -320,8 +328,7 @@ final class ReplayRuntimeTest {
              * Called once per recorded tick, before the tick's commands.
              *
              * @param tick     the tick
-             * @param tickHash supplies the state hash of the tick on demand: the game's state hash between ticks, before the tick's commands
-             *                 ({@link Simulation#computeTickHash()})
+             * @param tickHash supplies the shared state hash before the tick's commands ({@link Simulation#computeSharedTickHash()})
              */
             @Override
             public void recordTick(int tick, @NotNull LongSupplier tickHash) {
@@ -386,7 +393,7 @@ final class ReplayRuntimeTest {
     void start_should_retain_partial_startup_and_close_random_scope_on_host_diagnostic_failure() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             byte[] mapData = replay.getMapData();
 
             Assertions.assertNotNull(mapData);
@@ -437,7 +444,7 @@ final class ReplayRuntimeTest {
     void replay_runtime_keeps_profile_pacing_separate_from_recorded_accounting_duration() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             byte[] mapData = replay.getMapData();
 
             Assertions.assertNotNull(mapData);
@@ -483,8 +490,7 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * Completion means that every recorded command ran through the common command path and the session reached the header frame count; it does not
-     * claim state equivalence with the original client.
+     * Checks that a complete run executes every recorded command through the common command path and reaches the header frame count.
      */
     @RequiresInstallation
     @ExtendWith(GameResourcesExtension.class)
@@ -499,8 +505,8 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * The game keeps the replay file's path; the native game shows its EUD error notice at the failing frame and ends the session there instead of
-     * playing on.
+     * Checks that a replay on the civilization defense map keeps the replay file's path in the game, shows the EUD error notice at the failing
+     * frame and ends the session there.
      */
     @RequiresInstallation
     @ExtendWith(GameResourcesExtension.class)
@@ -527,8 +533,8 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * Played back as a replay, a LAN game on the EUD computer map also reads an EUD address without a native region at frame 2: the game shows the
-     * EUD error notice there and ends the session.
+     * Checks that a replay on the EUD computer map reads a classic address outside every classic region at frame 2, shows the EUD error notice
+     * there and ends the session.
      */
     @RequiresInstallation
     @ExtendWith(GameResourcesExtension.class)
@@ -551,8 +557,8 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * The replay command buffer runs a stale Restart Game command at frame 14988, which ends replay playback without a further frame. The native game
-     * also ends the replay session at frame 14988 and keeps the random state 441254477 with 54809 random counts.
+     * Checks that the replay command buffer runs a stale Restart Game command at frame 14988, which ends the playback with the random state and
+     * count of the native game.
      */
     @RequiresInstallation
     @ExtendWith(GameResourcesExtension.class)
@@ -573,7 +579,7 @@ final class ReplayRuntimeTest {
         Path source = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(source));
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             byte[] mapData = replay.getMapData();
 
             Assertions.assertNotNull(mapData);
@@ -671,7 +677,7 @@ final class ReplayRuntimeTest {
     void replay_produces_identical_state_for_any_host_tick_spacing() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS)));
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             List<String> checkpoints = runReplayAndReadCheckpoints(gameData, replay, NO_ELAPSED_HOST_TICKS);
 
             Assertions.assertEquals(checkpoints, runReplayAndReadCheckpoints(gameData, replay, 1));
@@ -682,7 +688,7 @@ final class ReplayRuntimeTest {
     @RequiresInstallation
     @Test
     void display_path_expires_the_message_lines_on_the_host_clock_after_each_frame() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = RunningGameScenario.start(gameData);
             MessageLines lines = runtime.getGame().getInterfaceLink().getMessageLines();
             int offset = lines.getNextLine() % MessageLines.ROTATING_LINES * MessageLines.LINE_SIZE;
@@ -703,14 +709,14 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * The host display follows the simulation of the runtime's game: one display frame after each startup phase, after each game loop with a
-     * frame that the runtime, the replay player by itself or a seek runs, and after a restore; none after a held paused game loop. A restore
-     * keeps the restored message lines, and the next game loop expires them on the host clock.
+     * Checks that the host display finishes one frame after each startup phase, after each game loop with a frame that the runtime, the replay
+     * player or a seek runs, and after a restore, and none after a held paused game loop. A restore keeps the restored message lines, and the next
+     * game loop expires them on the host clock.
      */
     @RequiresInstallation
     @Test
     void display_finishes_a_frame_after_each_startup_phase_game_loop_with_a_frame_and_restore() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(readReplay(GameTestResources.REPLAY_PVP_FORTRESS), gameData);
             Game game = runtime.getGame();
             DisplayFrameRecorder display = new DisplayFrameRecorder();
@@ -778,13 +784,13 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * The start of the engine's replay player over a runtime ({@link ReplayRuntime#createStart}) lets the runtime's host display follow the game
-     * loops the engine's player runs, a seek's included, and its restores.
+     * Checks that the start of the engine's replay player over a runtime ({@link ReplayRuntime#createStart}) lets the host display follow the
+     * game loops and restores of the engine's player, seeks included.
      */
     @RequiresInstallation
     @Test
     void create_start_should_let_the_display_follow_the_game_loops_and_restores_of_the_engine_player() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             GamePlayback playback = RunningGameScenario.readPlayback(gameData, GameTestResources.REPLAY_PVP_FORTRESS);
             ReplayPlayer player = playback.createPlayer(Game.FACTORY, ReplayPlayer.DEFAULT_SNAPSHOT_INTERVAL);
             Game game = player.getSimulation().getGame().getSystem(Game.SYSTEM_KEY);
@@ -811,13 +817,13 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * A game loop that Pause Game holds completes no frame, so the seek asks the replay player again for the frames still missing once the ticks
-     * it asked for ran.
+     * Checks that a game loop that Pause Game holds completes no frame and that the seek asks the replay player again for the missing frames
+     * once its ticks ran.
      */
     @RequiresInstallation
     @Test
     void request_seek_should_reach_the_frame_across_loops_that_pause_game_holds() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(readReplay(GameTestResources.REPLAY_PVP_FORTRESS), gameData);
 
             runtime.start(0);
@@ -854,14 +860,14 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * A seek back of a runtime that seeks back restores the nearest snapshot of its replay player's timeline on the same game and runs the seek
-     * from there to the state of a straight playback, computer players included; its timeline keeps the default snapshot byte limit and runs the
-     * ticks unrecorded. A runtime that plays forward only keeps no timeline, lets the simulation record every tick and starts no seek back.
+     * Checks that a seek back restores the nearest snapshot of the replay player's timeline on the same game and reaches the state of a straight
+     * playback, computer players included. The timeline keeps the default snapshot byte limit and runs the ticks unrecorded. A forward-only
+     * runtime keeps no timeline, lets the simulation record every tick and starts no seek back.
      */
     @RequiresInstallation
     @Test
     void request_seek_should_restore_the_same_game_from_a_snapshot_when_seeking_back() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayFile replay = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
             ReplayRuntime straight = RunningGameScenario.createRuntime(replay, gameData);
             ReplayRuntime forward = RunningGameScenario.createRuntime(replay, gameData);
@@ -910,7 +916,7 @@ final class ReplayRuntimeTest {
 
             runtime.requestSeek(SEEK_BACK_FRAME);
 
-            Assertions.assertEquals(1, timeline.getRestoreCount());
+            Assertions.assertEquals(1, timeline.getCosts().getRestoreCount());
             Assertions.assertSame(game, runtime.getGame());
             Assertions.assertSame(player, runtime.getPlayer());
 
@@ -932,14 +938,13 @@ final class ReplayRuntimeTest {
     }
 
     /**
-     * A game loop that fails part way fails the engine tick runner. A seek back of a runtime that seeks back restores a snapshot before the
-     * failed loop, which ends the failure, and plays on to the state of a straight playback, the failed loop included; a seek forward after the
-     * failure and any seek of a runtime that plays forward only start none.
+     * Checks that a game loop that fails part way fails the engine tick runner. A seek back restores a snapshot before the failed loop, ends the
+     * failure and plays on to the state of a straight playback. A seek forward after the failure and any seek of a forward-only runtime are rejected.
      */
     @RequiresInstallation
     @Test
     void request_seek_should_end_a_failed_game_loop_when_seeking_back_past_it() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayFile replay = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
             ReplayRuntime forward = RunningGameScenario.createRuntime(replay, gameData);
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
@@ -1001,7 +1006,7 @@ final class ReplayRuntimeTest {
     @RequiresInstallation
     @Test
     void start_should_place_the_screen_on_the_first_human_start_location_without_a_display() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime topRight = RunningGameScenario.createRuntime(readReplay(GameTestResources.REPLAY_TOP_RIGHT_START), gameData);
             ReplayRuntime worm = RunningGameScenario.createRuntime(readReplay(GameTestResources.REPLAY_EUD_WORM_GROWING), gameData);
 
@@ -1013,7 +1018,7 @@ final class ReplayRuntimeTest {
     @RequiresInstallation
     @Test
     void start_should_place_the_screen_of_the_set_screen_size() throws IOException {
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(readReplay(GameTestResources.REPLAY_EUD_WORM_GROWING), gameData);
 
             runtime.setScreenSize(LARGE_SCREEN_WIDTH, LARGE_SCREEN_HEIGHT);
@@ -1031,7 +1036,7 @@ final class ReplayRuntimeTest {
 
         Assertions.assertNotNull(mapData);
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime observer = ReplayRuntime.createLiveGame(replay, ChkFile.parseTolerant(mapData), gameData,
                                                                   PlayerTable.FIRST_OBSERVER_SLOT, true,
                                                                   RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
@@ -1059,7 +1064,7 @@ final class ReplayRuntimeTest {
 
         Assertions.assertEquals(RECORDED_COLORS[0], replay.getHeader().getColors()[0], "The header returns independent copies.");
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
             Game state = runtime.getGame();
             int[] expected = {3, 7, 1, 5, 4, 6, 2, 0, 8, 9, 10, 11};

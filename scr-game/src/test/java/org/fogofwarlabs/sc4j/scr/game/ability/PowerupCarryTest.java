@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -26,20 +27,21 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 
 /**
- * Covers enemy-worker Flag pickup on the {@link ScrOrderIds#POWERUP_IDLE} tick and drop when the carrier dies.
+ * Checks that an enemy worker picks up a Flag in the Flag's {@link ScrOrderIds#POWERUP_IDLE} order and drops it when the worker dies.
  */
 @RequiresInstallation
 final class PowerupCarryTest {
     private static final int STEP_HOST_TICKS = 42;
     private static final int START_FRAME = 100;
+    private static final int FLAG_CREATION_FRAMES = 20;
+    private static final int PICKUP_FRAMES = 10;
+    private static final int RETURN_FRAMES = 3;
+
     private static final int TRIGGER_CLOCK_TICKS = 600;
     /**
      * The game-context offset of the elapsed game-clock DWORD in the EUD game-data block.
      */
     private static final int ELAPSED_CLOCK_OFFSET = 0xE608;
-    private static final int FLAG_CREATION_FRAMES = 20;
-    private static final int PICKUP_FRAMES = 10;
-    private static final int RETURN_FRAMES = 3;
 
     private static final int POWERUP_CARRYING_FLAG = 0x4;
     private static final int NOTHING_ORDER = 23;
@@ -47,12 +49,11 @@ final class PowerupCarryTest {
     private static final int RETURNED_FLAG_ORDER = 17;
     private static final int CARRIED_FLAG_IMAGE = 392;
 
-
     @Test
     void enemy_worker_picks_up_flag_and_drops_it_when_killed() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_UMS_CAPTURE_THE_FLAG)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);
@@ -114,7 +115,7 @@ final class PowerupCarryTest {
             Assertions.assertNotNull(flag, "A beacon created a Flag.");
             Assertions.assertNotNull(worker, "An enemy worker exists.");
 
-            // The map's own triggers remove the Flags; they are not part of this test.
+            // Clears the map's own triggers, which remove the Flags.
             ScrTriggerContext playerTriggers = game.getTriggerContext();
 
             Assertions.assertNotNull(playerTriggers);
@@ -147,7 +148,6 @@ final class PowerupCarryTest {
             Sprite hiddenFlagSprite = flag.getSpriteOrNull();
 
             Assertions.assertNotNull(hiddenFlagSprite);
-
             Assertions.assertNotEquals(0, hiddenFlagSprite.getFlags() & Sprite.FLAG_HIDDEN, "Picking up the Flag hides it.");
             Assertions.assertEquals(NOTHING_ORDER, flag.getPrimaryOrder());
 
@@ -183,7 +183,6 @@ final class PowerupCarryTest {
             Sprite flagSprite = flag.getSpriteOrNull();
 
             Assertions.assertNotNull(flagSprite);
-
             Assertions.assertEquals(0, flagSprite.getFlags() & Sprite.FLAG_HIDDEN, "The hidden PowerupIdle shows the Flag again.");
         }
     }

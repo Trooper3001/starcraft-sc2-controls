@@ -6,7 +6,12 @@ import org.fogofwarlabs.sc4j.engine.game.TickRate;
 import org.fogofwarlabs.sc4j.engine.session.ReplayPlayer;
 import org.fogofwarlabs.sc4j.engine.session.ReplayStart;
 import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
+import org.fogofwarlabs.sc4j.engine.simulation.SimulationDriver;
 import org.fogofwarlabs.sc4j.engine.simulation.TickListener;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.MachineInputRecord;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.MachineInputSource;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -15,8 +20,8 @@ import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.frame.UnitPhase;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
-import org.fogofwarlabs.sc4j.scr.game.presentation.MusicRotation;
-import org.fogofwarlabs.sc4j.scr.game.presentation.StartScreenUtils;
+import org.fogofwarlabs.sc4j.scr.game.presentation.*;
+import org.fogofwarlabs.sc4j.scr.game.session.LatencyNotice;
 import org.fogofwarlabs.sc4j.scr.game.session.PauseNotice;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.PlayerSlots;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -32,15 +37,18 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
- * Owns one fresh offline replay startup attempt and its retained partial world. The replay player of a runtime that seeks back
- * ({@link #setSeekBack}) restores the nearest snapshot of its timeline for a seek back of replay playback ({@link #requestSeek}); the player of
- * any other runtime plays forward only, and its simulation records every tick.
+ * Owns one startup attempt of a replay or live game and its game, also when the startup stopped part way. The replay player of a runtime
+ * that seeks back ({@link #setSeekBack}) restores the nearest snapshot of its timeline for a seek back of replay playback ({@link #requestSeek});
+ * the player of any other runtime plays forward only, and its simulation records every tick. The player of a game that cannot snapshot
+ * ({@link org.fogofwarlabs.sc4j.engine.game.Game#canSnapshot()}, a simulation plugin without a snapshot form) plays forward only too
+ * ({@link #canSeekBack()}): its owner seeks back by starting a new runtime and seeking forward to the frame.
+ * Its owner closes it ({@link #close()}) when done with its game.
  * <p>
- * A failed phase is terminal and callers construct a new runtime to reset it, with one exception: after a game loop that failed in the
+ * A failed phase is final and callers create a new runtime to reset it, with one exception: after a game loop that failed in the
  * simulation's tick runner, a seek back restores a snapshot taken before the failed loop, which ends the failure, and the runtime runs again
  * ({@link #canSeekBackPastFailure()}).
  */
-public final class ReplayRuntime {
+public final class ReplayRuntime implements AutoCloseable {
     private static final int VIEWPORT_WIDTH_INDEX = 2;
     private static final int CONSOLE_WIDTH = 640;
     private static final int STARTUP_PHASE_COUNT = 2;
@@ -64,7 +72,7 @@ public final class ReplayRuntime {
         /**
          * Called after a tick ran, for the first time or again after a restore.
          * <p>
-         * Does nothing: the runtime follows the ticks through its session and its host display ({@link ReplayDisplay}).
+         * Does nothing.
          *
          * @param game the game in its state after the tick
          * @param tick the tick, {@code 0} for the first
@@ -74,8 +82,7 @@ public final class ReplayRuntime {
         }
 
         /**
-         * Called after the game was restored to its state before a tick, which runs next: state derived from the later ticks is stale. The game's
-         * systems rebuilt their local state already.
+         * Called after the game is restored to its state before a tick, which runs next. The systems have rebuilt their local state.
          * <p>
          * Gives the player's pacer the frame duration of the restored game's speed ({@link #updateTickRate}).
          *
@@ -89,18 +96,141 @@ public final class ReplayRuntime {
     }
 
     /**
+     * Records the host clock that the session reads before each game loop ({@link ReplaySession#prepare}) as a per-tick machine input of the
+     * game: the first run of a tick reads the client's host clock, and every run again of the tick reads the value of its first run.
+     */
+    private static final class RecordedHostTicks implements HostTickSource, MachineInputSource, TickListener {
+        private @Nullable HostTickSource source;
+
+        private int elapsedTicks;
+        private boolean recorded;
+
+        /**
+         * Creates a {@link RecordedHostTicks} instance without a host clock.
+         */
+        private RecordedHostTicks() {
+            this.source = null;
+
+            this.elapsedTicks = 0;
+            this.recorded     = false;
+        }
+
+        /**
+         * @return this recorded host clock for the session, or {@code null} without the client's host clock
+         */
+        private @Nullable HostTickSource getSessionSource() {
+            return this.source == null ? null : this;
+        }
+
+        /**
+         * Sets the client's host clock, which the first run of each tick reads.
+         *
+         * @param source the host clock, or {@code null} for none
+         */
+        private void setSource(@Nullable HostTickSource source) {
+            this.source = source;
+        }
+
+        /**
+         * Reads the elapsed tick difference that the unit phase compares with its host-timing diagnostic range.
+         * <p>
+         * Returns the value the run of the tick recorded, or reads the client's host clock for a tick without a record.
+         *
+         * @return the wrapped 32-bit difference of the host uptime clock and an earlier reading of the same clock
+         * @throws IllegalStateException if the platform call fails or the runtime has no host clock
+         */
+        @Override
+        public int readElapsedTicks() {
+            if (this.recorded) {
+                return this.elapsedTicks;
+            }
+
+            HostTickSource current = this.source;
+
+            if (current == null) {
+                throw Exceptions.newIllegalStateException("The runtime has no host clock.");
+            }
+
+            return current.readElapsedTicks();
+        }
+
+        /**
+         * Writes the current values that the next tick reads.
+         * <p>
+         * Writes the client's host clock as it reads now, or that the runtime has none.
+         *
+         * @param writer the writer of the values
+         * @throws IllegalStateException if the platform call fails
+         */
+        @Override
+        public void writeMachineInputs(@NotNull StateSnapshotWriter writer) {
+            HostTickSource current = this.source;
+
+            this.recorded = current != null;
+
+            if (writer.writePresence(current)) {
+                this.elapsedTicks = current.readElapsedTicks();
+
+                writer.writeInt(this.elapsedTicks);
+            }
+        }
+
+        /**
+         * Reads values that {@link #writeMachineInputs} wrote and sets them as the values the next tick reads.
+         * <p>
+         * Reads the host clock of the tick's first run.
+         *
+         * @param reader the reader of the values
+         * @throws IOException if the values end early or do not fit this source
+         */
+        @Override
+        public void readMachineInputs(@NotNull StateSnapshotReader reader) throws IOException {
+            this.recorded = reader.readBoolean();
+
+            if (this.recorded) {
+                this.elapsedTicks = reader.readInt();
+            }
+        }
+
+        /**
+         * Called after a tick ran, for the first time or again after a restore.
+         * <p>
+         * Does nothing.
+         *
+         * @param game the game in its state after the tick
+         * @param tick the tick, {@code 0} for the first
+         */
+        @Override
+        public void onTick(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game, int tick) {
+        }
+
+        /**
+         * Called after the game is restored to its state before a tick, which runs next. The systems have rebuilt their local state.
+         * <p>
+         * Forgets the recorded value: a run again of a tick without a record reads the client's host clock.
+         *
+         * @param game the game in its restored state
+         * @param tick the tick that runs next
+         */
+        @Override
+        public void onRestore(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game, int tick) {
+            this.recorded = false;
+        }
+    }
+
+    /**
      * Creates a {@link ReplayRuntime} instance for a live game whose command stream grows while it runs.
      * <p>
      * The game runs with the replay flag clear and the human or an observer as local player ({@link ReplayInitialization#createLiveGame}); startup,
-     * command execution and frames are the common path.
+     * command execution and frames run as in replay playback.
      *
      * @param replay           the in-memory recording of the live game
-     * @param mapFile          the scenario retaining section order
-     * @param gameData         the installed game resources
-     * @param localPlayer      the human's player index
+     * @param mapFile          the scenario, with its sections in order
+     * @param gameData         the installed game data
+     * @param localPlayer      the human's player slot
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException if a required installed resource cannot be loaded
      */
@@ -114,17 +244,17 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Creates a {@link ReplayRuntime} instance for a live game, single player or network
+     * Creates a {@link ReplayRuntime} instance for a live game, single-player or network
      * ({@link ReplayInitialization#createLiveGame(ReplayHeader, int, boolean)}).
      *
      * @param replay           the in-memory recording of the live game
-     * @param mapFile          the scenario retaining section order
-     * @param gameData         the installed game resources
-     * @param localPlayer      the human's player index
+     * @param mapFile          the scenario, with its sections in order
+     * @param gameData         the installed game data
+     * @param localPlayer      the human's player slot
      * @param networkGame      whether the game is a network game
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException              if a required installed resource cannot be loaded
      * @throws IllegalArgumentException if the local player is neither one of the eight game players nor an observer slot
@@ -145,14 +275,14 @@ public final class ReplayRuntime {
      * bases use before team placement.
      *
      * @param replay           the in-memory recording of the live game
-     * @param mapFile          the scenario retaining section order
-     * @param gameData         the installed game resources
-     * @param localPlayer      the human's player index
+     * @param mapFile          the scenario, with its sections in order
+     * @param gameData         the installed game data
+     * @param localPlayer      the human's player slot
      * @param networkGame      whether the game is a network game
      * @param teamSlotRaces    the eight slot races in lobby order, or {@code null} outside team games
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException              if a required installed resource cannot be loaded
      * @throws IllegalArgumentException if the local player is neither one of the eight game players nor an observer slot
@@ -182,15 +312,15 @@ public final class ReplayRuntime {
      * as the local selection slot ({@link ReplayInitialization#setLocalSelectionSlot}).
      *
      * @param replay             the in-memory recording of the live game
-     * @param mapFile            the scenario retaining section order
-     * @param gameData           the installed game resources
+     * @param mapFile            the scenario, with its sections in order
+     * @param gameData           the installed game data
      * @param localPlayer        the player the human commands, its force's leader in a team game
      * @param localSelectionSlot the human's own slot
      * @param networkGame        whether the game is a network game
      * @param teamSlotRaces      the eight slot races in lobby order, or {@code null} outside team games
      * @param viewportWidth      the viewport width in pixels
      * @param viewportHeight     the viewport height in pixels
-     * @param instructionLimit   the per-invocation script and movement budget
+     * @param instructionLimit   the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException              if a required installed resource cannot be loaded
      * @throws IllegalArgumentException if the local player is neither one of the eight game players nor an observer slot
@@ -222,8 +352,8 @@ public final class ReplayRuntime {
      * process's music rotation, which a non-campaign start advances.
      *
      * @param replay             the in-memory recording of the live game
-     * @param mapFile            the scenario retaining section order
-     * @param gameData           the installed game resources
+     * @param mapFile            the scenario, with its sections in order
+     * @param gameData           the installed game data
      * @param localPlayer        the player the human commands, its force's leader in a team game
      * @param localSelectionSlot the human's own slot
      * @param networkGame        whether the game is a network game
@@ -231,7 +361,7 @@ public final class ReplayRuntime {
      * @param musicRotation      the music rotation of the client process
      * @param viewportWidth      the viewport width in pixels
      * @param viewportHeight     the viewport height in pixels
-     * @param instructionLimit   the per-invocation script and movement budget
+     * @param instructionLimit   the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException              if a required installed resource cannot be loaded
      * @throws IllegalArgumentException if the local player is neither one of the eight game players nor an observer slot
@@ -262,19 +392,19 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Creates a {@link ReplayRuntime} instance over the world of a fresh replay session created from the session's setup
-     * ({@link ReplayLoaderUtils#createReplaySetup}) with the session's player relations and settings ({@link ReplayLoaderUtils#finishReplayWorld}),
+     * Creates a {@link ReplayRuntime} instance over the game of a replay, created from the replay's setup
+     * ({@link ReplayLoaderUtils#createReplaySetup}) with its player relations and settings ({@link ReplayLoaderUtils#finishReplayWorld}),
      * for a game the engine created from that setup. The engine's replay player runs the started session ({@link #createStart}); the runtime
      * runs no player of its own.
      *
      * @param replay           the accepted expansion Melee replay
-     * @param mapFile          the embedded map retaining section order
-     * @param gameData         the installed game resources
-     * @param initialization   the fresh session input producers the setup was created with
-     * @param game             the world created from the session's setup, before its startup
+     * @param mapFile          the replay's map, with its sections in order
+     * @param gameData         the installed game data
+     * @param initialization   the start inputs the setup was created with
+     * @param game             the game created from the replay's setup, before its startup
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @return the created {@link ReplayRuntime} instance
      * @throws IOException                   if a required installed resource cannot be loaded
      * @throws IllegalArgumentException      if a viewport dimension or the instruction budget is not positive
@@ -309,8 +439,8 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Creates the session's initialization of a runtime once its inputs pass their checks ({@link #checkInputs}): a fresh replay's for no live
-     * local player, else a live game's with the local selection slot.
+     * Creates the start inputs of a runtime once its inputs pass their checks ({@link #checkInputs}): a replay's for no live local player, else a
+     * live game's with the local selection slot.
      *
      * @throws IllegalArgumentException      if a viewport dimension or the instruction budget is not positive
      * @throws UnsupportedOperationException if the replay stream skipped unknown command blocks
@@ -349,6 +479,10 @@ public final class ReplayRuntime {
      * as its ticks.
      */
     private final @NotNull Simulation simulation;
+    /**
+     * The host clock that the session reads, recorded per tick ({@link #setHostTickSource}).
+     */
+    private final @NotNull RecordedHostTicks hostTicks;
 
     private final int @NotNull [] viewport;
     private final int instructionLimit;
@@ -363,12 +497,20 @@ public final class ReplayRuntime {
 
     private @Nullable ReplayCommandObserver commandObserver;
     private ReplayCommandExecutor.@Nullable PlaybackControl playbackControl;
-    private @Nullable HostTickSource hostTickSource;
+    /**
+     * The presentation effects of the game's ticks ({@link #setPresentationSink}), or {@code null} while the client presents the ticks itself.
+     */
+    private @Nullable PresentationEffects presentationEffects;
 
     /**
      * Whether the engine's replay player runs the started session ({@link #createStart}) instead of a player of the runtime.
      */
     private final boolean playback;
+    /**
+     * The driver of a live game whose network session runs the game loops ({@link #setSimulationDriver}), or {@code null} for a player of the
+     * runtime.
+     */
+    private @Nullable SimulationDriver sessionDriver;
 
     private @NotNull String phase;
     private boolean started;
@@ -394,15 +536,15 @@ public final class ReplayRuntime {
     private long seekFrame;
 
     /**
-     * Creates a {@link ReplayRuntime} instance with the actual ordered map constructors. Construction alone does not enable
-     * command execution.
+     * Creates a {@link ReplayRuntime} instance for replay playback and creates the game's world with its map objects. Commands run only after
+     * {@link #start}.
      *
      * @param replay           the accepted expansion Melee replay
-     * @param mapFile          the embedded map retaining section order
-     * @param gameData         the installed game resources
+     * @param mapFile          the replay's map, with its sections in order
+     * @param gameData         the installed game data
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @throws IOException                   if a required installed resource cannot be loaded
      * @throws IllegalArgumentException      if a viewport dimension or the instruction budget is not positive
      * @throws UnsupportedOperationException if the replay stream skipped unknown command blocks
@@ -416,16 +558,16 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Creates a {@link ReplayRuntime} instance with the actual ordered map constructors and the client process's music
-     * rotation, which a non-campaign start advances. Construction alone does not enable command execution.
+     * Creates a {@link ReplayRuntime} instance for replay playback with the client process's music rotation, which a non-campaign start
+     * advances, and creates the game's world with its map objects. Commands run only after {@link #start}.
      *
      * @param replay           the accepted expansion Melee replay
-     * @param mapFile          the embedded map retaining section order
-     * @param gameData         the installed game resources
+     * @param mapFile          the replay's map, with its sections in order
+     * @param gameData         the installed game data
      * @param musicRotation    the music rotation of the client process
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @throws IOException                   if a required installed resource cannot be loaded
      * @throws IllegalArgumentException      if a viewport dimension or the instruction budget is not positive
      * @throws UnsupportedOperationException if the replay stream skipped unknown command blocks
@@ -444,17 +586,16 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Creates a {@link ReplayRuntime} instance over a session's initialization: over its world created from the session's setup, or over a
-     * world it creates for the session.
+     * Creates a {@link ReplayRuntime} instance from start inputs: over a game created from the start's setup, or over a game it creates.
      *
      * @param replay           the accepted expansion Melee replay
-     * @param mapFile          the embedded map retaining section order
-     * @param gameData         the installed game resources
-     * @param initialization   the session's initialization, its inputs checked
-     * @param game             the world created from the session's setup, or {@code null} to create it
+     * @param mapFile          the replay's map, with its sections in order
+     * @param gameData         the installed game data
+     * @param initialization   the start inputs, checked
+     * @param game             the game created from the start's setup, or {@code null} to create it
      * @param viewportWidth    the viewport width in pixels
      * @param viewportHeight   the viewport height in pixels
-     * @param instructionLimit the per-invocation script and movement budget
+     * @param instructionLimit the script and movement instruction budget per invocation
      * @throws IOException if a required installed resource cannot be loaded
      */
     private ReplayRuntime(@NotNull ReplayFile replay,
@@ -470,6 +611,7 @@ public final class ReplayRuntime {
                               ? new ReplayStartup(replay, mapFile, gameData, initialization, viewportWidth, viewportHeight, instructionLimit)
                               : new ReplayStartup(replay, mapFile, gameData, initialization, game, instructionLimit);
         this.simulation     = new Simulation(this.startup.getGame().getEngineGame());
+        this.hostTicks      = new RecordedHostTicks();
 
         this.viewport         = new int[]{0, 0, viewportWidth, viewportHeight};
         this.instructionLimit = instructionLimit;
@@ -479,11 +621,12 @@ public final class ReplayRuntime {
         this.sourceFile   = null;
         this.seekBack     = false;
 
-        this.commandObserver = null;
-        this.playbackControl = null;
-        this.hostTickSource  = null;
+        this.commandObserver     = null;
+        this.playbackControl     = null;
+        this.presentationEffects = null;
 
-        this.playback = game != null;
+        this.playback      = game != null;
+        this.sessionDriver = null;
 
         this.phase         = "constructed";
         this.started       = false;
@@ -498,10 +641,17 @@ public final class ReplayRuntime {
 
         this.playerStartFrame = 0;
         this.seekFrame        = NO_SEEK_FRAME;
+
+        MessageLines messageLines = this.startup.getGame().getInterfaceLink().getMessageLines();
+        MachineInputRecord machineInputs = this.startup.getGame().getEngineGame().getMachineInputs();
+
+        machineInputs.addSource(this.hostTicks);
+        machineInputs.addSource(messageLines);
+        this.simulation.addTickListener(this.hostTicks);
     }
 
     /**
-     * @return the authoritative world, including changes preceding a failure
+     * @return the runtime's game, with the changes made before a failure
      */
     public @NotNull Game getGame() {
         return this.startup.getGame();
@@ -515,7 +665,7 @@ public final class ReplayRuntime {
     }
 
     /**
-     * @return the per-invocation script and movement budget
+     * @return the script and movement instruction budget per invocation
      */
     public int getInstructionLimit() {
         return this.instructionLimit;
@@ -529,7 +679,7 @@ public final class ReplayRuntime {
     }
 
     /**
-     * @return the established fresh-profile simulation frame duration in milliseconds
+     * @return the frame duration of the game's speed configuration in milliseconds
      */
     public int getFrameDuration() {
         return this.initialization.getFrameTiming().getFrameDuration();
@@ -550,8 +700,20 @@ public final class ReplayRuntime {
     }
 
     /**
+     * Checks whether the replay player seeks back ({@link #requestSeek}) through the snapshots of its timeline: a player of a runtime that seeks
+     * back ({@link #setSeekBack}) over a game that can snapshot ({@link org.fogofwarlabs.sc4j.engine.game.Game#canSnapshot()}).
+     *
+     * @return {@code true} if the replay player seeks back, {@code false} otherwise and before the start
+     */
+    public boolean canSeekBack() {
+        ReplayPlayer driver = this.player;
+
+        return driver != null && driver.canSeekBack();
+    }
+
+    /**
      * Checks whether a seek back ({@link #requestSeek}) ends the retained failure: a game loop that failed in the simulation's tick runner
-     * ({@link Simulation#isFailed()}) of a replay player that seeks back ({@link #setSeekBack}), with no failed restore since. The seek back
+     * ({@link Simulation#isFailed()}) of a replay player that seeks back ({@link #canSeekBack()}), with no failed restore since. The seek back
      * restores a snapshot taken before the failed loop, which ends the failure.
      *
      * @return {@code true} if a seek back ends the retained failure, {@code false} otherwise
@@ -559,13 +721,13 @@ public final class ReplayRuntime {
     public boolean canSeekBackPastFailure() {
         ReplayPlayer driver = this.player;
 
-        return this.failure != null && !this.restoreFailed && this.seekBack && driver != null && driver.getSimulation().isFailed();
+        return this.failure != null && !this.restoreFailed && driver != null && driver.canSeekBack() && driver.getSimulation().isFailed();
     }
 
     /**
      * Returns the simulation of the runtime's game: the startup phases run as its setup ticks ({@link #start}), and the runtime's replay player
-     * ({@link #getPlayer()}) or the engine's replay player ({@link #createStart}) runs the game loops as its ticks. A tick listener added before
-     * the start hears the startup phases ({@link TickListener#onSetupTick}).
+     * ({@link #getPlayer()}), the engine's replay player ({@link #createStart}) or a network session ({@link #setSimulationDriver}) runs the game
+     * loops as its ticks. A tick listener added before the start hears the startup phases ({@link TickListener#onSetupTick}).
      *
      * @return the simulation of the runtime's game
      */
@@ -574,7 +736,7 @@ public final class ReplayRuntime {
     }
 
     /**
-     * @return the executable session, or {@code null} until all startup effects complete
+     * @return the replay session, or {@code null} until the startup completes
      */
     public @Nullable ReplaySession getSession() {
         return this.session;
@@ -584,8 +746,11 @@ public final class ReplayRuntime {
      * Returns the engine replay player that runs the session's game loops as ticks of the game's simulation. Its pacer takes the game's frame
      * duration ({@link GameSpeed#getTickRate()}) at the start, after a restore and when the replay speed is configured ({@link #configureSpeed}),
      * and a driver that updates the player sets the current frame duration on the pacer before each update.
+     * <p>
+     * A runtime whose session the engine's replay player runs ({@link #createStart}) and a live game whose network session runs the game loops
+     * ({@link #setSimulationDriver}) have no player.
      *
-     * @return the player, or {@code null} until all startup effects complete and for a runtime whose session the engine's replay player runs ({@link #createStart})
+     * @return the player, or {@code null} until the startup completes or without a player of the runtime
      */
     public @Nullable ReplayPlayer getPlayer() {
         return this.player;
@@ -678,17 +843,57 @@ public final class ReplayRuntime {
     }
 
     /**
+     * Makes a live game's network session run the game loops: the start creates no replay player of the runtime, and each game loop runs
+     * through the driver ({@link #runTick()}). The driver runs the ticks of the runtime's simulation ({@link #getSimulation()}), which stays
+     * without inputs after the startup phases; the network session binds its own inputs, which run the replay session's game loop
+     * ({@link ReplaySession#prepare}, {@link ReplaySession#submitInputs}).
+     *
+     * @param driver the driver of the runtime's simulation, whose session may be created after the start; until then it runs no tick
+     * @throws IllegalStateException if startup has already been attempted, or the runtime plays a replay
+     */
+    public void setSimulationDriver(@NotNull SimulationDriver driver) {
+        if (this.started || this.playback || !this.initialization.isLive()) {
+            throw Exceptions.newIllegalStateException("A live game's driver is set before startup.");
+        }
+
+        this.sessionDriver = driver;
+    }
+
+    /**
      * Sets the host clock that the session reads before each game loop that runs a frame ({@link ReplaySession#setHostTickSource}); it may be
-     * set before or after {@link #start}.
+     * set before or after {@link #start}. The game records it per tick as a machine input: the first run of a tick reads the host clock, and
+     * every run again of the tick reads the value of its first run.
      *
      * @param hostTickSource the host clock, or {@code null} to take only the readings that {@link #step} gives
      */
     public void setHostTickSource(@Nullable HostTickSource hostTickSource) {
-        this.hostTickSource = hostTickSource;
+        this.hostTicks.setSource(hostTickSource);
 
         if (this.session != null) {
-            this.session.setHostTickSource(hostTickSource);
+            this.session.setHostTickSource(this.hostTicks.getSessionSource());
         }
+    }
+
+    /**
+     * Makes the game's ticks present their output through a client side: a presentation effect listener of the simulation submits the output
+     * of every tick to the simulation's effect journal ({@link PresentationEffects}), which the client plays through the sink, and the game's
+     * interface link holds that output for it ({@link InterfaceLink#setEffectsPresented}). Without a sink the client presents the ticks itself.
+     * A sink set before {@link #start} hears the startup phases too.
+     *
+     * @param sink the client side, which plays the effects
+     * @throws IllegalStateException if a sink is already set
+     */
+    public void setPresentationSink(@NotNull PresentationSink sink) {
+        if (this.presentationEffects != null) {
+            throw Exceptions.newIllegalStateException("The presentation sink is set once.");
+        }
+
+        PresentationEffects effects = new PresentationEffects(this, sink);
+
+        this.presentationEffects = effects;
+
+        this.getGame().getInterfaceLink().setEffectsPresented(true);
+        this.simulation.addTickListener(effects);
     }
 
     /**
@@ -696,7 +901,8 @@ public final class ReplayRuntime {
      * {@link ReplayPlayer#DEFAULT_SNAPSHOT_INTERVAL} ticks and keeps at most {@link ReplayPlayer#DEFAULT_SNAPSHOT_BYTE_LIMIT} bytes of them, and a
      * seek back restores the nearest kept one and runs only the replay's own game loops from there, without the ones the playback ran paused
      * ({@link ReplaySession#createSeekingPlayer}); any other player (the default) plays forward only, captures no snapshot and lets the simulation
-     * record every tick ({@link ReplaySession#createPlayer}).
+     * record every tick ({@link ReplaySession#createPlayer}). The player of a game that cannot snapshot plays forward only either way
+     * ({@link #canSeekBack()}).
      *
      * @param seekBack whether the replay player seeks back
      * @throws IllegalStateException if startup has already been attempted
@@ -746,12 +952,21 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Takes the pauses and resumes the recorded commands made ({@link ReplayCommandExecutor#takePauseNotices}).
+     * Takes the pauses and resumes the recorded commands made ({@link PauseNotices#take()}).
      *
      * @return the notices in execution order, empty before the start
      */
     public @NotNull List<PauseNotice> takePauseNotices() {
-        return this.commandExecutor == null ? List.of() : this.commandExecutor.takePauseNotices();
+        return this.getGame().getInterfaceLink().getPauseNotices().take();
+    }
+
+    /**
+     * Takes the latency settings the executed Latency commands made ({@link LatencyNotices#take()}); a silent command makes none.
+     *
+     * @return the notices in execution order, empty before the start
+     */
+    public @NotNull List<LatencyNotice> takeLatencyNotices() {
+        return this.getGame().getInterfaceLink().getLatencyNotices().take();
     }
 
     /**
@@ -773,8 +988,8 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Executes the ordered frame-zero startup phases with actual installed UI resources. Failure retains the affected phase
-     * and closes the random scope without retrying it. The game phases run as setup ticks of the runtime's simulation
+     * Runs the startup phases of frame {@code 0} with the installed interface resources. A failure keeps the failed phase ({@link #getPhase()})
+     * and closes the random scope; the phase is not retried. The game phases run as setup ticks of the runtime's simulation
      * ({@link #getSimulation()}), which its tick listeners hear, the host display ({@link ReplayDisplay}) among them.
      * <p>
      * A replay or observer start whose local view was not supplied places the game start's screen of the first human
@@ -782,7 +997,8 @@ public final class ReplayRuntime {
      * with the mouse at the screen's top-left and no mouse button down. A live player's display places its own start screen.
      * <p>
      * A completed startup creates the runtime's replay player ({@link #getPlayer()}), unless the engine's replay player runs the session
-     * ({@link #createStart}).
+     * ({@link #createStart}) or a network session's driver runs the game loops ({@link #setSimulationDriver}); then the session listens to the
+     * simulation's ticks before the host display.
      *
      * @param elapsedHostTicks the measured unsigned host tick difference at startup
      * @throws IllegalStateException         if startup has already been attempted
@@ -885,10 +1101,13 @@ public final class ReplayRuntime {
             ReplaySession replaySession = new ReplaySession(game, this.replay, handler, frameRunner);
 
             replaySession.setPlaybackControl(this.playbackControl);
-            replaySession.setHostTickSource(this.hostTickSource);
+            replaySession.setHostTickSource(this.hostTicks.getSessionSource());
             game.markWorldInitialized();
 
-            if (!this.playback) {
+            if (this.sessionDriver != null) {
+                replaySession.createStart(this.simulation);
+                this.moveDisplayBehindSession(replayDisplay);
+            } else if (!this.playback) {
                 this.player           = this.createPlayer(replaySession, replayDisplay);
                 this.playerStartFrame = replaySession.getLastCompletedFrame();
             }
@@ -934,8 +1153,9 @@ public final class ReplayRuntime {
     /**
      * Creates the replay player of the runtime over its started session and its simulation, after the startup phases and without inputs yet,
      * whose pause runs held paused ticks: a player that seeks back through the snapshots of its timeline ({@link #setSeekBack},
-     * {@link ReplaySession#createSeekingPlayer}) or one that plays forward only ({@link ReplaySession#createPlayer}). The host display listens to
-     * the simulation after the session ({@link ReplayDisplay}), and the runtime follows the restores ({@link PlayerListener}).
+     * {@link ReplaySession#createSeekingPlayer}), forward only for a game that cannot snapshot, or one that plays forward only
+     * ({@link ReplaySession#createPlayer}). The host display listens to the simulation after the session ({@link ReplayDisplay}), and the runtime
+     * follows the restores ({@link PlayerListener}).
      *
      * @param replaySession the started session
      * @param replayDisplay the host display, which heard the startup phases
@@ -951,27 +1171,36 @@ public final class ReplayRuntime {
     }
 
     /**
-     * Moves the host display behind the replay session among the tick listeners of the simulation, once the start of the session's player added
-     * the session ({@link ReplaySession#createStart}): the display heard the startup phases and follows each game loop after the session.
+     * Moves the host display, then the presentation effects ({@link #setPresentationSink}), behind the replay session among the tick listeners of
+     * the simulation, once the start of the session's player added the session ({@link ReplaySession#createStart}): the display heard the
+     * startup phases and follows each game loop after the session.
      *
      * @param replayDisplay the host display
      */
     private void moveDisplayBehindSession(@NotNull ReplayDisplay replayDisplay) {
+        PresentationEffects effects = this.presentationEffects;
+
         this.simulation.removeTickListener(replayDisplay);
         this.simulation.addTickListener(replayDisplay);
+
+        if (effects != null) {
+            this.simulation.removeTickListener(effects);
+            this.simulation.addTickListener(effects);
+        }
     }
 
     /**
-     * Runs the next game loop with a frame through the replay player ({@link ReplayPlayer#runTick()}), whose loop reads the host clock
-     * ({@link #setHostTickSource}) and is followed by its host display update ({@link ReplayDisplay}). A failed call retains its partial state
-     * and its failure ({@link #getFailure()}), which prevents subsequent attempts.
+     * Runs the next game loop with a frame through the replay player ({@link ReplayPlayer#runTick()}), or through the driver of a live game's
+     * network session ({@link #setSimulationDriver}), whose loop reads the host clock ({@link #setHostTickSource}) and is followed by its host
+     * display update ({@link ReplayDisplay}). A failed call retains its partial state and its failure ({@link #getFailure()}), which prevents
+     * subsequent attempts.
      *
-     * @return {@code true} if a replay frame completed, {@code false} otherwise (the replay had finished or the game ended)
+     * @return {@code true} if a replay frame completed, {@code false} otherwise (the replay had finished, the game ended or a network session's driver ran no tick)
      * @throws IllegalStateException if startup is incomplete or a failure is retained
      */
     public boolean runTick() {
         ReplaySession current = this.session;
-        ReplayPlayer driver = this.player;
+        SimulationDriver driver = this.player != null ? this.player : this.sessionDriver;
 
         if (current == null || driver == null || this.failure != null) {
             throw Exceptions.newIllegalStateException("Replay execution requires successfully completed startup.");
@@ -1024,11 +1253,14 @@ public final class ReplayRuntime {
      * many ticks as frames remain, and again for the frames still missing once those ticks ran. The seek ends when the last completed frame
      * reaches the frame or the replay ends.
      * <p>
-     * A frame before the last completed frame of a player that seeks back ({@link #setSeekBack}) first restores the game from the nearest
+     * A frame before the last completed frame of a player that seeks back ({@link #canSeekBack()}) first restores the game from the nearest
      * snapshot of the player's timeline at or before the tick that cannot have completed the frame yet: the tick as many ticks after the
      * player's start as the frame lies after the start's frame. The seek then runs from the restored game, without the game loops the playback
-     * ran paused ({@link ReplayPlayer.SeekBackMode#DROP_HELD_TICKS}); the player's pacer takes the restored game's frame duration. A player that
-     * plays forward only starts no seek for a frame at or before the last completed frame.
+     * ran paused ({@link ReplayPlayer.SeekBackMode#DROP_HELD_TICKS}); the player's pacer takes the restored game's frame duration. The restore
+     * drops the course after the restored tick in the simulation ({@link Simulation#dropCourse}), held ticks or not: the per-tick machine inputs
+     * and the viewer's local actions after it are dropped, so the seek's ticks and the later ones run as first runs with the viewer's current
+     * values and the viewer's earlier actions do not apply again. A player that plays forward only, also the player of a game that cannot
+     * snapshot, starts no seek for a frame at or before the last completed frame.
      * <p>
      * After a game loop that failed in the simulation's tick runner ({@link #canSeekBackPastFailure()}) only such a seek back runs: the restored
      * snapshot lies before the failed loop, so the restore ends the tick runner's failure, the runtime drops the retained failure and the seek runs
@@ -1050,7 +1282,7 @@ public final class ReplayRuntime {
             throw Exceptions.newIllegalStateException("Only replay playback seeks.");
         }
 
-        boolean back = frame < current.getLastCompletedFrame() && this.seekBack;
+        boolean back = frame < current.getLastCompletedFrame() && driver.canSeekBack();
 
         if (this.failure != null && !(back && this.canSeekBackPastFailure())) {
             throw Exceptions.newIllegalStateException("A failed replay seeks only back past a failed game loop.");
@@ -1069,6 +1301,8 @@ public final class ReplayRuntime {
 
                 throw exception;
             }
+
+            driver.getSimulation().dropCourse();
 
             // The restored snapshot lies before the failed game loop, so the restore ended the tick runner's failure.
             if (this.failure != null && !driver.getSimulation().isFailed()) {
@@ -1158,11 +1392,10 @@ public final class ReplayRuntime {
      */
     private void updateTickRate() {
         ReplayPlayer driver = this.player;
-        GameSpeed timing = this.getFrameTiming();
-        int duration = Math.max(timing.getFrameDuration(), TickRate.MINIMUM_MILLISECONDS);
+        TickRate tickRate = this.getFrameTiming().getTickRate();
 
-        if (driver != null && driver.getPacer().getTickRate().getMilliseconds() != duration) {
-            driver.getPacer().setTickRate(timing.getTickRate());
+        if (driver != null && !driver.getPacer().getTickRate().equals(tickRate)) {
+            driver.getPacer().setTickRate(tickRate);
         }
     }
 
@@ -1188,5 +1421,20 @@ public final class ReplayRuntime {
             // A seek forward restores nothing.
             throw Exceptions.newUncheckedIOException(exception);
         }
+    }
+
+
+    /**
+     * Closes this resource, relinquishing any underlying resources.
+     * <p>
+     * Closes the simulation plugins of the runtime's game ({@link Game#closeSimulationPlugins()}); the owner runs no game loop of the runtime
+     * afterwards. A second call does nothing. A runtime over a given game ({@link #createPlayback}) whose start an engine replay player runs is
+     * not closed: the game lives on in that player, which closes it through the start ({@link ReplayStart#close()}).
+     *
+     * @throws RuntimeException if a plugin's close fails: the first failure, with the later ones suppressed
+     */
+    @Override
+    public void close() {
+        this.getGame().closeSimulationPlugins();
     }
 }

@@ -16,8 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Plays the live sessions of the session tests: reads the installed melee map they play, and runs one-player sessions over a loopback network whose
- * sent turns come back as the local player's own.
+ * Reads the installed melee map of the session tests and runs one-player live sessions over a loopback network.
  */
 final class LiveSessionScenario {
     /**
@@ -25,7 +24,7 @@ final class LiveSessionScenario {
      */
     private static final @NotNull String MAP_NAME = "(2)Bottleneck.scm";
     /**
-     * The scenario file of a map archive.
+     * The path of the scenario inside a map file.
      */
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
 
@@ -56,7 +55,7 @@ final class LiveSessionScenario {
 
 
         /**
-         * Sends the local player's next turn.
+         * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
          *
          * @param turn the turn bytes
          */
@@ -66,7 +65,7 @@ final class LiveSessionScenario {
         }
 
         /**
-         * Takes the next turn of every participant once all of them arrived.
+         * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
          * <p>
          * This fixture takes the oldest local turn not yet received.
          *

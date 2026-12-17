@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -11,8 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that the state snapshot of the replay frame runner restores the frame durations, the turn budget and the replay speed of a running game to
- * equal ticks.
+ * Verifies that the {@link ReplayFrameRunner} snapshot restores the frame durations, the frame budget and the replay speed.
  */
 @RequiresInstallation
 final class ReplayFrameRunnerTest {
@@ -24,7 +24,7 @@ final class ReplayFrameRunnerTest {
 
     @Test
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(gameData, Game::requireReplayFrameRunner, target -> {
                 ReplayFrameRunner frameRunner = target.getGame().requireReplayFrameRunner();
                 GameSpeed timing = frameRunner.getFrameTiming();

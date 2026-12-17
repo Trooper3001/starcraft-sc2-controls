@@ -6,20 +6,18 @@ import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Maps requirement-script results to enabled, hidden or disabled command-card states.
- * Every evaluation retains its failure code for the subsequent button refresh.
+ * Maps the results of the requirement scripts to the enabled, hidden and disabled states of command card buttons.
+ * Each evaluation keeps its failure code ({@link #getFailureCode}) for the button refresh that follows.
  */
 public final class RequirementEvaluator {
     /**
      * The result of an enabled button.
      */
     public static final int ENABLED = 1;
-
     /**
      * The result of a hidden button.
      */
     public static final int HIDDEN = 0;
-
     /**
      * The result of a disabled, grayed button.
      */

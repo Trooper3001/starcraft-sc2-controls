@@ -9,7 +9,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class ObserverOverlay {
     /**
-     * The ID of the parsed subscriber record.
+     * The id of the parsed subscriber record.
      */
     private static final int RECORD_ID = 1;
     /**
@@ -39,11 +39,12 @@ public final class ObserverOverlay {
         return new ObserverOverlay();
     }
 
+
     private ObserverOverlay() {
     }
 
     /**
-     * @return the parsed record ID
+     * @return the parsed record id
      */
     public int getRecordId() {
         return RECORD_ID;

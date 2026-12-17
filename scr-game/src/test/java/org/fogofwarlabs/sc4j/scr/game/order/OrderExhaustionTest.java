@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitTargetMovement;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool.Order;
@@ -106,7 +107,7 @@ final class OrderExhaustionTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -119,6 +120,7 @@ final class OrderExhaustionTest {
 
         gameData = null;
     }
+
 
     /**
      * Creates a {@link Unit} instance as a completed unit without orders, adopted by the computer when the computer owns it.
@@ -199,6 +201,7 @@ final class OrderExhaustionTest {
     void releaseGame() {
         runtime = null;
     }
+
 
     @Test
     void exhausted_order_pool_preserves_the_queue_and_records_owner_status_without_random_use() {

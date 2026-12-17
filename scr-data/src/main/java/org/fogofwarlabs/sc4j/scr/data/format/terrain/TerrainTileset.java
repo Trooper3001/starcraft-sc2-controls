@@ -8,7 +8,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Decodes classic CV5/VF4 terrain flags used during map initialization.
+ * Decodes the CV5 and VF4 terrain flags that map initialization uses.
  * <p>
  * This describes terrain expansion, not subsequent occupancy, creep or visibility updates. A tile WORD holds the CV5 group in
  * bits {@code 4..14}, the tile of the group in bits {@code 0..3} and the creep marker in bit {@code 15}. A VF4 record holds the
@@ -36,6 +36,7 @@ public final class TerrainTileset {
      * The mask of a mini-tile column (or row) within its tile.
      */
     public static final int MINI_TILE_COLUMN_MASK = MINI_TILES_PER_ROW - 1;
+
     /**
      * The walkable bit of a mini-tile flag WORD.
      */
@@ -48,6 +49,7 @@ public final class TerrainTileset {
      * The high-ground bit of a mini-tile flag WORD.
      */
     public static final int MINI_TILE_HIGH = 4;
+
     /**
      * The ground height of a high-ground mini-tile ({@link #getTerrainHeight}); low ground is {@code 0}.
      */
@@ -56,6 +58,7 @@ public final class TerrainTileset {
      * The ground height of a middle-ground mini-tile ({@link #getTerrainHeight}).
      */
     public static final int MIDDLE_GROUND_HEIGHT = 1;
+
     /**
      * The size of one CV5 record (tile group) in bytes.
      */
@@ -68,6 +71,7 @@ public final class TerrainTileset {
      * The first tile WORD of the creep CV5 group: group {@code 1}, tile {@code 0}.
      */
     public static final int CREEP_TILE = 0x10;
+
     /**
      * The number of tilesets: the tileset indices run from {@code 0} through {@code 7}.
      */
@@ -110,7 +114,8 @@ public final class TerrainTileset {
     private static final int MINI_TILE_HIGH_SHIFT = 2;
     private static final int MINI_TILE_BLOCKS_VIEW = 8;
     /**
-     * The number of mini-tiles above which a megatile counts as walkable or as high or middle ground.
+     * The majority count of a megatile's mini-tiles: more than this many walkable mini-tiles make it walkable, at least this many
+     * high-ground (or middle- and high-ground) mini-tiles make it high (or middle) ground.
      */
     private static final int MAJORITY_THRESHOLD = 12;
 
@@ -141,7 +146,7 @@ public final class TerrainTileset {
     }
 
     /**
-     * Creates a {@link TerrainTileset} instance from installed classic terrain files.
+     * Creates a {@link TerrainTileset} instance from the installed CV5 and VF4 files of a tileset.
      *
      * @param storage the borrowed CASC storage
      * @param tileset the tileset index from {@code 0} through {@code 7}
@@ -162,7 +167,7 @@ public final class TerrainTileset {
      * Creates a {@link TerrainTileset} instance with VF4 walkability and height thresholds.
      *
      * @param groups         the CV5 records of {@code 52} bytes each
-     * @param miniatureFlags the VF4 records of {@code 16} little-endian words each
+     * @param miniatureFlags the VF4 records of {@code 16} little-endian WORDs each
      * @return the created {@link TerrainTileset} instance
      * @throws IOException if the records are truncated or outside the represented bounds
      */
@@ -290,11 +295,11 @@ public final class TerrainTileset {
     }
 
     /**
-     * Checks whether a tile WORD names a tile of this tileset: its CV5 group is one of the records and its megatile one of the VF4 records, the
-     * tiles a map's terrain expands ({@link #expandTileFlags}) without failing.
+     * Checks whether a tile WORD names a tile of this tileset: its CV5 group is one of the records and its megatile one of the VF4
+     * records. {@link #expandTileFlags} accepts these tiles.
      *
      * @param tileId the tile WORD
-     * @return {@code true} if the tile WORD is from {@code 0} through {@code 0xFFFF} with an installed group and megatile, {@code false} otherwise
+     * @return {@code true} if the tile WORD is in {@code 0}-{@code 0xFFFF} with an installed group and megatile, {@code false} otherwise
      */
     public boolean hasTile(int tileId) {
         return tileId >= 0 && tileId <= MAXIMUM_TILE_ID && getGroupIndex(tileId) < this.getGroupCount() &&
@@ -306,7 +311,7 @@ public final class TerrainTileset {
      *
      * @param tileId the tile WORD
      * @return the raw CV5 megatile WORD, including its stored high bit
-     * @throws IllegalArgumentException if the lookup references unrepresented terrain memory
+     * @throws IllegalArgumentException if the tile WORD is outside {@code 0}-{@code 0xFFFF} or its CV5 group is not loaded
      */
     public int getMegatileId(int tileId) {
         int groupIndex = getGroupIndex(tileId);
@@ -324,7 +329,7 @@ public final class TerrainTileset {
      * @param tileId         the normalized map tile WORD
      * @param miniatureIndex the miniature index in row-major order from {@code 0..15}
      * @return the unsigned VF4 flag WORD
-     * @throws IllegalArgumentException if the lookup references unrepresented terrain memory
+     * @throws IllegalArgumentException if the tile WORD is outside {@code 0}-{@code 0xFFFF}, its CV5 group or VF4 megatile is not loaded or the miniature index is outside {@code 0..15}
      */
     public int getMiniatureFlags(int tileId, int miniatureIndex) {
         int groupIndex = getGroupIndex(tileId);
@@ -344,15 +349,15 @@ public final class TerrainTileset {
     }
 
     /**
-     * Reads terrain height after the caller selects an overlay or base tile WORD.
+     * Reads the ground height of the mini-tile under a position, in the tile WORD the caller selects (overlay or base).
      * <p>
      * The raw megatile WORD is used without masking its high bit.
      *
      * @param tileId    the selected tile WORD
-     * @param positionX the horizontal pixel DWORD
-     * @param positionY the vertical pixel DWORD
+     * @param positionX the x coordinate DWORD in map pixels
+     * @param positionY the y coordinate DWORD in map pixels
      * @return the VF4 height from {@code 0} through {@code 2}
-     * @throws IllegalArgumentException if the lookup references unrepresented terrain memory
+     * @throws IllegalArgumentException if the tile WORD is outside {@code 0}-{@code 0xFFFF} or its CV5 group or VF4 megatile is not loaded
      */
     public int getTerrainHeight(int tileId, int positionX, int positionY) {
         int groupIndex = getGroupIndex(tileId);
@@ -391,13 +396,13 @@ public final class TerrainTileset {
     }
 
     /**
-     * Expands normalized MTXM words into the initially zeroed DWORD flag array.
+     * Expands normalized MTXM WORDs into the initially zeroed DWORD flag array.
      * <p>
-     * Call the tileset-aware CHK accessor first to preserve normalization between repeated payloads. Only initial terrain flags
-     * are produced; dynamic low-word state must not be regenerated through this method.
+     * The tile WORDs must be normalized by the tileset-aware CHK accessor. Only the initial terrain flags are produced; the
+     * dynamic low-WORD state is not.
      *
-     * @param tileIds the normalized map tile words in row-major order
-     * @return the expanded flags with initial low words equal to {@code 0}
+     * @param tileIds the normalized map tile WORDs in row-major order
+     * @return the expanded flags with initial low WORDs equal to {@code 0}
      * @throws IllegalArgumentException if an input group or megatile is outside the loaded records
      */
     public int @NotNull [] expandTileFlags(int @NotNull [] tileIds) {

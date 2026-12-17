@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.combat.CombatGameScenario;
@@ -67,6 +68,7 @@ final class UnitVisibilityTest {
      * The unit record offset of the blindness BYTE.
      */
     private static final int BLINDNESS_OFFSET = 0x1B3;
+
     /**
      * The width and height in tiles of the sight range map.
      */
@@ -83,6 +85,7 @@ final class UnitVisibilityTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 0;
+
     /**
      * The pool index of the unit under test.
      */
@@ -95,6 +98,7 @@ final class UnitVisibilityTest {
      * The pool index of the carried Flag.
      */
     private static final int FLAG_POOL_INDEX = 3;
+
     /**
      * The blindness bytes of the sight range cases.
      */
@@ -111,6 +115,15 @@ final class UnitVisibilityTest {
      * The number of sight range cases.
      */
     private static final int SIGHT_RANGE_CASE_COUNT = 43776;
+    /**
+     * The SHA-256 digest of the sight ranges of every sight range case.
+     */
+    private static final @NotNull String SIGHT_RANGE_CASES_HASH = "513cf4b35e879bbcf2b5093dccd21097f6a02f3042c23c210db68232d5c06e3b";
+    /**
+     * The digest algorithm of the sight range digest.
+     */
+    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     /**
      * The shared vision masks of the twelve players.
      */
@@ -144,14 +157,7 @@ final class UnitVisibilityTest {
      * The mask of the eight playable players.
      */
     private static final int EVERY_PLAYER_MASK = 255;
-    /**
-     * The SHA-256 digest of the sight ranges of every sight range case.
-     */
-    private static final @NotNull String SIGHT_RANGE_CASES_HASH = "513cf4b35e879bbcf2b5093dccd21097f6a02f3042c23c210db68232d5c06e3b";
-    /**
-     * The digest algorithm of the sight range digest.
-     */
-    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     /**
      * The vision bit of player {@code 0}, the owner of the first unit of the duel world.
      */
@@ -165,7 +171,7 @@ final class UnitVisibilityTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

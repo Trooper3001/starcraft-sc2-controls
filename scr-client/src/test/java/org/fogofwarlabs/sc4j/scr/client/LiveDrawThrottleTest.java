@@ -6,9 +6,11 @@ import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayFrameRunner;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.NetworkPeerUtils;
@@ -48,7 +50,7 @@ final class LiveDrawThrottleTest {
     private static final double MILLISECONDS_PER_SECOND = 1000;
 
     /**
-     * The frames per drawn frame at {@code #x5} stay above this: native draws every 16 ms with a 1 ms frame.
+     * The frames per drawn frame at {@code #x5} stay above this: a draw every 16 ms with a 1 ms frame.
      */
     private static final int FASTEST_OVERRIDE_FRAMES_PER_DRAW = 4;
     /**
@@ -90,7 +92,7 @@ final class LiveDrawThrottleTest {
                 }
 
                 /**
-                 * Sends the local player's next turn.
+                 * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
                  *
                  * @param turn the turn bytes
                  */
@@ -100,7 +102,7 @@ final class LiveDrawThrottleTest {
                 }
 
                 /**
-                 * Takes both players' next turns once both arrived, the second client's first.
+                 * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
                  *
                  * @return the participants' turns in execution order, or {@code null} while a participant's turn is missing
                  */
@@ -177,10 +179,10 @@ final class LiveDrawThrottleTest {
          * @param now the host time in milliseconds
          */
         private void runPass(int now) {
-            int frameDuration = this.runtime.getFrameTiming().getDuration(GameSpeed.FASTEST);
-            int lagLimit = GameSpeed.getLagLimit(GameSpeed.FASTEST);
+            ReplayFrameRunner frameRunner = this.runtime.getGame().requireReplayFrameRunner();
+            int frameDuration = frameRunner.getLiveDuration();
 
-            this.playback.runLiveFrames(now - this.lastPass, frameDuration, lagLimit, () -> this.runFrame(frameDuration));
+            this.playback.runLiveFrames(now - this.lastPass, frameRunner.getLivePacing(), () -> this.runFrame(frameDuration));
 
             this.lastPass = now;
 
@@ -290,7 +292,7 @@ final class LiveDrawThrottleTest {
         Network network = new Network();
         Client[] clients = new Client[CLIENTS];
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int index = 0; index < CLIENTS; index++) {
                 MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, "client" + index, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST);
 
@@ -298,7 +300,7 @@ final class LiveDrawThrottleTest {
 
                 LiveGame game = new LiveGame(setup, GAME_SEED);
 
-                game.attachNetwork(network.createTransport(index), TURNS_IN_TRANSIT, true);
+                game.attachNetwork(network.createTransport(index), TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData),
                                                                      gameData,

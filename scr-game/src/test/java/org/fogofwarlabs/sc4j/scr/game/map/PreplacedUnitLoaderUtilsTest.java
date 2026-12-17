@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.map;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -41,6 +42,7 @@ final class PreplacedUnitLoaderUtilsTest {
      * The digest algorithm of the capture hashes.
      */
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     /**
      * The script instruction budget passed to every loader and unit call.
      */
@@ -49,6 +51,7 @@ final class PreplacedUnitLoaderUtilsTest {
      * The width and height of the fixture maps in tiles.
      */
     private static final int MAP_SIZE = 64;
+
     /**
      * The bytes of one captured unit record.
      */
@@ -72,6 +75,7 @@ final class PreplacedUnitLoaderUtilsTest {
     private static final int OWNER_OFFSET = 0x68;
     private static final int UNIT_TYPE_OFFSET = 0x8C;
     private static final int STATUS_OFFSET = 0x140;
+
     /**
      * The unit memory offset of the resource animation byte of a mineral field.
      */
@@ -98,7 +102,7 @@ final class PreplacedUnitLoaderUtilsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

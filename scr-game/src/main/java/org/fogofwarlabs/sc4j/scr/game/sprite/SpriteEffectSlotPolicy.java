@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.entity.pool.PoolGrowth;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotList;
 import org.fogofwarlabs.sc4j.engine.entity.pool.SlotPolicy;
 import org.jetbrains.annotations.NotNull;
@@ -47,7 +48,9 @@ final class SpriteEffectSlotPolicy implements SlotPolicy {
 
 
     /**
-     * Links every slot of a new pool into the empty free list, as {@link #append} links added slots.
+     * Links every slot of a new pool into the empty free list.
+     * <p>
+     * Links the slots as {@link #append} links added slots.
      *
      * @param freeSlots the empty free list
      * @param capacity  the pool capacity; the slots are {@code 1} up to it
@@ -62,7 +65,9 @@ final class SpriteEffectSlotPolicy implements SlotPolicy {
     }
 
     /**
-     * Links a freed slot into the free list: right after the head; into an empty list the slot becomes head and tail.
+     * Links a freed slot into the free list.
+     * <p>
+     * Links the slot right after the head; into an empty list the slot becomes head and tail.
      *
      * @param freeSlots the free list
      * @param index     the freed slot, not linked
@@ -79,9 +84,11 @@ final class SpriteEffectSlotPolicy implements SlotPolicy {
     }
 
     /**
-     * Links the slots the pool adds when its capacity is established: the first one goes in front of the free list, then every further one is
-     * inserted right after it, so an empty list runs from the first added slot to the last one in descending order, with the second added slot as
-     * tail.
+     * Links the slots a growth of the pool adds into the free list ({@link PoolGrowth}). By default
+     * they are linked after the last free slot, in ascending order.
+     * <p>
+     * The first added slot goes in front of the free list, then every further one is inserted right after it; an empty list then runs from the
+     * first added slot, then from the last one down to the second, which is the tail.
      *
      * @param freeSlots  the free list
      * @param firstIndex the first added slot, the previous capacity plus one

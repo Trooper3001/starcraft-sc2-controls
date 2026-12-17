@@ -1,17 +1,20 @@
 package org.fogofwarlabs.sc4j.scr.game.extension;
 
+import org.fogofwarlabs.sc4j.engine.lockstep.ConnectionState;
+import org.fogofwarlabs.sc4j.engine.lockstep.WaitPolicy;
+import org.fogofwarlabs.sc4j.engine.lockstep.WaitingState;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.Picture;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.SpriteSheet;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.SfxdataDat;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrImageAnimation;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrImageSheet;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.presentation.UnitSounds;
-import org.fogofwarlabs.sc4j.scr.game.session.NativeWaitRule;
+import org.fogofwarlabs.sc4j.scr.game.session.NativeWaitPolicy;
 import org.fogofwarlabs.sc4j.scr.game.session.PauseNotice;
-import org.fogofwarlabs.sc4j.scr.game.session.WaitRule;
-import org.fogofwarlabs.sc4j.scr.game.session.WaitingLink;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicMemoryView;
@@ -23,16 +26,28 @@ import java.util.Locale;
 
 /**
  * The per-game state of a {@link ScrGameExtension}. A plugin reads the game and keeps presentation state of its own; it changes no simulation
- * state, so the state hash, saves, replays and network games are the same with or without it. Its methods run on the thread that runs and draws
+ * state, so the state hash, saved games, replays and network games are the same with or without it. Its methods run on the thread that runs and draws
  * the game.
+ * <p>
+ * A plugin whose state follows the game, the same on every machine, such as state it keeps from the game's EUD writes, writes and reads it with
+ * the shared part of the game snapshot by also being a {@link SnapshotContributor} ({@link ScrGamePluginSystem}), so a restore, a replay seek and
+ * a rollback leave it the state of the restored frame; the state hash covers none of it. That part holds no state of this machine alone. A plugin
+ * whose state depends on this machine, such as state it keeps from local input or the local view, writes and reads that state in the snapshot's
+ * local section by also being a {@link LocalSnapshotContributor}: a restore on this machine brings it back, a restore of the shared part only
+ * leaves it as it is, and a snapshot that goes to another machine leaves it out.
+ * <p>
+ * A plugin reads exactly what it wrote, into the plugin its extension created for the game the snapshot is restored into, after the rest of the
+ * game: a restore that creates the game's EUD address space has called {@link #onAddressSpaceCreated} before, and the memory holds its restored
+ * bytes. Every other plugin keeps its state over a restore, and a contributor whose state has no snapshot form
+ * ({@link SnapshotContributor#canSnapshot()}) makes the game unable to snapshot.
  * <p>
  * A plugin turns local input into simulation input only through mod commands: it sees the local keyboard, mouse, chat lines and command card
  * buttons ({@link #onKeyInput}, {@link #onMouseInput}, {@link #onChatInput}, {@link #onButtonInput}) and queues mod commands of the local player
  * through the game's submitter ({@link InterfaceLink#getModCommandSubmitter()}), which a live session supplies after the plugin is created; the
- * game's simulation plugins receive them at the same frame on every peer.
+ * game's simulation plugins receive them at the same frame on every machine.
  * <p>
  * It reads the local camera and centers the local view through the game's local view
- * ({@link InterfaceLink#getLocalView()}):the screen position of the last frame ({@link LocalView#getScreenX()}, {@link LocalView#getScreenY()})
+ * ({@link InterfaceLink#getLocalView()}): the screen position of the last frame ({@link LocalView#getScreenX()}, {@link LocalView#getScreenY()})
  * and the centering of the network game's Center View trigger action ({@link LocalView#centerScreen}), which the client applies after the input
  * method or the frame that called it. It reads the game screen the client last drew, its size, scale, graphics and font measure, through the
  * game's local display ({@link InterfaceLink#getLocalDisplay()}), and blocks kinds of the local player's camera input
@@ -40,8 +55,9 @@ import java.util.Locale;
  */
 public interface ScrGamePlugin {
     /**
-     * Called when the game's EUD address space is created, on the first EUD access of the game's triggers; the plugin may observe writes and
-     * read memory through the view from then on.
+     * Called when the game's EUD address space is created, on the first EUD access of the game's triggers, and again when a restore of the game
+     * drops the address space and a later access or restore creates a new one; the plugin may observe writes and read memory through the view
+     * from then on.
      *
      * @param memory the read-only view of the address space
      */
@@ -166,7 +182,7 @@ public interface ScrGamePlugin {
     }
 
     /**
-     * Finds the HD graphics a sprite image draws instead of its installed anim, in the HD and HD2 graphics; the classic graphics keep
+     * Finds the HD graphics a sprite image draws instead of its installed anim, in the HD and HD2 graphics; the SD graphics keep
      * {@link #findImageSheet}. Selection circles, health bars and the selection tests keep the installed graphics.
      *
      * @param image an image of a drawn sprite
@@ -221,7 +237,7 @@ public interface ScrGamePlugin {
     /**
      * Finds the picture a terrain megatile draws instead of its installed one in the HD and HD2 graphics: a picture of any size, stretched over
      * the tile with linear filtering and drawn with its alpha over the installed HD tile, in place of the picture of {@link #findTerrainTile}. The
-     * classic graphics keep {@link #findTerrainTile}. The same instance is returned while the picture is unchanged.
+     * SD graphics keep {@link #findTerrainTile}. The same instance is returned while the picture is unchanged.
      *
      * @param megatile the megatile index of a drawn tile
      * @return the picture, or {@code null} for the picture of {@link #findTerrainTile} or the installed one
@@ -259,7 +275,7 @@ public interface ScrGamePlugin {
     }
 
     /**
-     * Tells whether the console covers no rows of the game screen, so that the play view is the whole game screen height: the selection box,
+     * Tells whether the console covers no rows of the game screen, which makes the play view the whole game screen height: the selection box,
      * the captured pointer, the camera's scroll range and jumps and the Center View centering reach the bottom edge, and the art of a hidden
      * console takes no press. The client asks every frame; by default the play view is the whole height while the console is hidden
      * ({@link #isConsoleHidden}) or the plugin's placement hides the console art ({@link ScrConsolePlacement#isArtHidden}).
@@ -339,8 +355,8 @@ public interface ScrGamePlugin {
      * extension order, at the real resolution: the {@link ScrDrawList.Space#WORLD} commands above the units and below the console, the
      * {@link ScrDrawList.Space#MINIMAP} commands above the minimap, and the {@link ScrDrawList.Space#SCREEN} commands above the console, below
      * the game menus; the {@link ScrDrawList.Space#GROUND} commands above the terrain and below the units, at the resolution of the world view.
-     * The client reads the list while it draws and keeps nothing of it but the uploaded pictures, so the plugin may refill the
-     * same list for the next frame.
+     * The client reads the list while it draws and keeps nothing of it but the uploaded pictures, so the plugin may refill the same list for
+     * the next frame.
      *
      * @return the list, or {@code null} for none
      */
@@ -363,13 +379,14 @@ public interface ScrGamePlugin {
     }
 
     /**
-     * Finds the rule of the network game's waiting dialog countdown instead of the native rule ({@link NativeWaitRule}). A live network game asks
-     * once, when its session starts; the rule of the first plugin in extension order that returns one decides. The rule changes only the local
+     * Finds the policy of the network game's waiting dialog countdown instead of the transport's own policy (the native policy
+     * {@link NativeWaitPolicy} on a LAN game). A live network game asks once, when its session starts, and sets the policy of the first plugin in
+     * extension order that returns one on its transport's waiting state ({@link WaitingState#setWaitPolicy}). The policy changes only the local
      * countdown, nothing in the turns.
      *
-     * @return the rule, or {@code null} for the native rule
+     * @return the policy, or {@code null} for the transport's own policy
      */
-    default @Nullable WaitRule findWaitRule() {
+    default @Nullable WaitPolicy findWaitPolicy() {
         return null;
     }
 
@@ -377,12 +394,12 @@ public interface ScrGamePlugin {
      * Finds the line the waiting-for-players dialog shows for an awaited player instead of the native line, the player's name. The client asks
      * for every shown line while the dialog is open; the plugins are asked in extension order until one returns a text.
      *
-     * @param name   the player's name
-     * @param link   the state of the connection to the player
-     * @param target the text language of the client
+     * @param name            the player's name
+     * @param connectionState the state of the connection to the player
+     * @param target          the text language of the client
      * @return the line, or {@code null} for the player's name
      */
-    default @Nullable String findWaitingPlayerText(@NotNull String name, @NotNull WaitingLink link, @NotNull Locale target) {
+    default @Nullable String findWaitingPlayerText(@NotNull String name, @NotNull ConnectionState connectionState, @NotNull Locale target) {
         return null;
     }
 

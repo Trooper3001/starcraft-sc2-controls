@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -31,6 +32,7 @@ import java.io.IOException;
 final class UnitTechnologyTest {
     private static final int GHOST_POSITION_X = 3640;
     private static final int GHOST_POSITION_Y = 2280;
+
     /**
      * The Cloak and Decloak orders.
      */
@@ -45,7 +47,7 @@ final class UnitTechnologyTest {
      */
     private static final int FIRST_PLAYER = SelectedUnitScenario.FIRST_PLAYER;
     /**
-     * The pool index of the unit of the selected-unit game.
+     * The pool slot of the unit of the selected-unit game.
      */
     private static final int UNIT_POOL_INDEX = SelectedUnitScenario.UNIT_POOL_INDEX;
     /**
@@ -58,7 +60,7 @@ final class UnitTechnologyTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -74,6 +76,7 @@ final class UnitTechnologyTest {
 
         gameData = null;
     }
+
 
     /**
      * Creates a {@link Game} instance on a small installed-tileset map with one completed unit of the given type, owned and selected by the first
@@ -110,7 +113,6 @@ final class UnitTechnologyTest {
             game.getUnitTechnology().cloakUnit(ghost);
 
             Assertions.assertEquals(CLOAK_ORDER, ghost.getSecondaryOrder());
-
             Assertions.assertNotNull(gameData);
 
             int cost = gameData.getTechdata().get("Energy", ScrTechIds.PERSONNEL_CLOAKING) << ENERGY_FRACTION_BITS;

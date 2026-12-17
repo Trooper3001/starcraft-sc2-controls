@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.trigger.TriggerRegions;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.map.MapLocation;
@@ -29,8 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks ground and air elevation filters through completed units with independent public unit WORD storage, and the locations of the map
- * as the trigger regions of the game.
+ * Checks the ground and air elevation filters of completed units and the map locations as the trigger regions of the game.
  */
 @RequiresInstallation
 final class TriggerLocationsTest {
@@ -46,19 +46,20 @@ final class TriggerLocationsTest {
     private static final int LOCATION_BOTTOM = 131;
     private static final int OUTSIDE_CENTER = -50;
     /**
-     * A left bound whose every byte differs from {@link #LOCATION_LEFT}, so a byte-wise store would change the location four times.
+     * A left bound whose every byte differs from {@link #LOCATION_LEFT}.
      */
     private static final int WRITTEN_LEFT = 0x01010101;
 
+
     /**
-     * Checks aligned positions first, then changes only the unit WORDs while retaining the created sprite.
+     * Asserts that the elevation filter reads the tile under the sprite rather than the unit position storage.
      *
-     * @param unitType      the genuine ground or flying type
-     * @param elevationFlag its low-ground elevation flag
+     * @param unitType      the ground or flying unit type
+     * @param elevationFlag the low-ground elevation flag of the unit type
      * @throws IOException if the installation or replay cannot be loaded
      */
     private static void assertSpriteElevation(int unitType, int elevationFlag) throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             TerrainTileset terrain = data.getTerrainTileset(runtime.getGame().getMap().getTileset());
 
@@ -114,7 +115,7 @@ final class TriggerLocationsTest {
 
     @Test
     void trigger_regions_resolve_the_game_locations_and_move_them_with_the_native_clamp() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             ScrTriggerContext context = runtime.getGame().getTriggerContext();
 
@@ -164,7 +165,7 @@ final class TriggerLocationsTest {
 
     @Test
     void location_bound_dword_write_moves_the_location_once() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             Game game = runtime.getGame();
             ScrTriggerContext context = game.getTriggerContext();

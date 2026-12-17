@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -17,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the issuer scan of replay commands against explicit player-record fixtures.
+ * Verifies how {@link ReplayCommandIssuer} resolves the player record of an issuer byte.
  */
 @RequiresInstallation
 final class ReplayCommandIssuerTest {
@@ -26,7 +27,7 @@ final class ReplayCommandIssuerTest {
      */
     private static final int ISSUER = 7;
     /**
-     * A recorded id whose low byte is the issuer but whose high bits differ.
+     * A recorded network player ID whose low byte is the issuer but whose high bits differ.
      */
     private static final int ALIASED_ISSUER_ID = 0x1000007;
     /**
@@ -55,7 +56,7 @@ final class ReplayCommandIssuerTest {
      */
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     /**
@@ -67,6 +68,7 @@ final class ReplayCommandIssuerTest {
             gameData.close();
         }
     }
+
 
     @Test
     void resolve_should_use_first_full_dword_match_without_type_or_stored_index_gate() {

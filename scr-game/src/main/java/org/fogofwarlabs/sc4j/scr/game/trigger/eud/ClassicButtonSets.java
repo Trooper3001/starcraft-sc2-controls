@@ -19,11 +19,6 @@ import java.util.Map;
  */
 public final class ClassicButtonSets {
     /**
-     * The mask of the low WORD.
-     */
-    private static final int WORD_MASK = 0xFFFF;
-
-    /**
      * The classic address of the button set table.
      */
     public static final int TABLE_BASE = 0x5187E8;
@@ -32,22 +27,18 @@ public final class ClassicButtonSets {
      * The size of a classic table entry: the count DWORD, the button array address and the connected set WORD.
      */
     private static final int ENTRY_SIZE = 12;
-
     /**
      * The number of DWORDs of a classic table entry.
      */
     private static final int ENTRY_DWORDS = ENTRY_SIZE / Integer.BYTES;
-
     /**
      * The entry DWORD holding the button array address.
      */
     private static final int ENTRY_ADDRESS = 1;
-
     /**
      * The entry DWORD holding the connected set WORD.
      */
     private static final int ENTRY_CONNECTED = 2;
-
     /**
      * The connected set of an entry without a set.
      */
@@ -57,27 +48,22 @@ public final class ClassicButtonSets {
      * The size of a classic button.
      */
     private static final int CLASSIC_BUTTON_SIZE = 20;
-
     /**
      * The button DWORD holding the position and icon WORDs.
      */
     private static final int BUTTON_POSITION = 0;
-
     /**
      * The button DWORD holding the condition function address.
      */
     private static final int BUTTON_CONDITION = 1;
-
     /**
      * The button DWORD holding the action function address.
      */
     private static final int BUTTON_ACTION = 2;
-
     /**
      * The button DWORD holding the condition value and action value WORDs.
      */
     private static final int BUTTON_VALUES = 3;
-
     /**
      * The button DWORD holding the enabled and disabled string WORDs.
      */
@@ -87,6 +73,15 @@ public final class ClassicButtonSets {
      * The largest array size Java allocates, the limit of a converted button array.
      */
     private static final int MAXIMUM_ARRAY_BYTES = Integer.MAX_VALUE - 8;
+
+    /**
+     * The mask of the low WORD.
+     */
+    private static final int WORD_MASK = 0xFFFF;
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * The number of values of one row of {@link #FUNCTIONS}.
@@ -117,7 +112,7 @@ public final class ClassicButtonSets {
     };
 
     /**
-     * The emulation's button function records: {classic 1.16 function address, Remastered function address} rows.
+     * The button function records of the emulation: {classic function address, native function address} rows.
      */
     private static final long @NotNull [] FUNCTIONS = {
             0x00423180, 0x14014ED40L, 0x004231D0, 0x1403A9AA0L, 0x004231F0, 0x1403AA110L, 0x00423210, 0x1403AA100L,
@@ -157,7 +152,7 @@ public final class ClassicButtonSets {
     private static final @NotNull Map<Integer, Long> FUNCTION_MAP = new HashMap<>();
 
     /**
-     * The table region: its 1.16 bytes, a write marks it modified.
+     * The table region: its classic bytes, a write marks it modified.
      */
     private static final class Table implements ClassicRegion {
         private final byte @NotNull [] bytes;
@@ -215,6 +210,21 @@ public final class ClassicButtonSets {
         }
 
         /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the table bytes ({@link ClassicStorageChanges#computeStateHash}) and whether a write marked the table for commit.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            hash = this.changes.computeStateHash(hash);
+
+            return HASH_MULTIPLIER * hash + (this.modified ? 1 : 0);
+        }
+
+        /**
          * Writes this part of the simulation state.
          * <p>
          * Writes the table bytes ({@link ClassicStorageChanges#writeSnapshot}) and whether a write marked the table for commit.
@@ -231,7 +241,7 @@ public final class ClassicButtonSets {
          * Reads this part of the simulation state back, replacing the current values.
          *
          * @param reader the reader of the snapshot
-         * @throws IOException if the snapshot ends early or holds a table that does not fit this region
+         * @throws IOException if the snapshot ends early or its values do not fit this part
          */
         @Override
         public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -241,7 +251,7 @@ public final class ClassicButtonSets {
     }
 
     /**
-     * A button array region: its 1.16 bytes, a write marks the table modified.
+     * A button array region: its classic bytes, a write marks the table modified.
      */
     private final class ButtonArray implements ClassicRegion {
         private final int base;
@@ -299,6 +309,19 @@ public final class ClassicButtonSets {
         }
 
         /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the array bytes ({@link ClassicStorageChanges#computeStateHash}).
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            return this.changes.computeStateHash(hash);
+        }
+
+        /**
          * Writes this part of the simulation state.
          * <p>
          * Writes the array bytes ({@link ClassicStorageChanges#writeSnapshot}).
@@ -314,7 +337,7 @@ public final class ClassicButtonSets {
          * Reads this part of the simulation state back, replacing the current values.
          *
          * @param reader the reader of the snapshot
-         * @throws IOException if the snapshot ends early or holds an array that does not fit this region
+         * @throws IOException if the snapshot ends early or its values do not fit this part
          */
         @Override
         public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -329,12 +352,12 @@ public final class ClassicButtonSets {
     }
 
     /**
-     * Creates a {@link ClassicButtonSets} instance with the table and button array regions from their 1.16 records.
+     * Creates a {@link ClassicButtonSets} instance with the table and button array regions from their classic records.
      *
      * @param constants the loaded code constants
      * @param host      the game's button set table the commit rebuilds
-     * @return the created {@link ClassicButtonSets} instance, or {@code null} when a record is missing
-     * @throws UnsupportedOperationException if the executable was not loaded
+     * @return the created {@link ClassicButtonSets} instance, or {@code null} if a record is missing
+     * @throws UnsupportedOperationException if the code constants retain no snapshot
      */
     public static @Nullable ClassicButtonSets create(@NotNull NativeCodeConstants constants, @NotNull HostButtonSets host) {
         byte[] tableBytes = constants.getSnapshot(TABLE_BASE, HostButtonSets.SET_COUNT * ENTRY_SIZE);
@@ -391,7 +414,7 @@ public final class ClassicButtonSets {
      * Translates a classic function address through the function records.
      *
      * @param classic the classic function address
-     * @return the Remastered function of a classic function address, {@code 0} for {@code 0}, {@code -1} without a record
+     * @return the native function address of the classic function address, {@code 0} for {@code 0}, {@code -1} without a record
      */
     private static long translate(int classic) {
         if (classic == 0) {
@@ -430,11 +453,11 @@ public final class ClassicButtonSets {
     private final @NotNull HostButtonSets host;
 
     private final @NotNull Table table;
-
     private final @NotNull List<ClassicRegion> regions;
 
     private ClassicButtonSets(@NotNull HostButtonSets host, byte @NotNull [] tableBytes) {
-        this.host    = host;
+        this.host = host;
+
         this.table   = new Table(tableBytes);
         this.regions = new ArrayList<>();
 

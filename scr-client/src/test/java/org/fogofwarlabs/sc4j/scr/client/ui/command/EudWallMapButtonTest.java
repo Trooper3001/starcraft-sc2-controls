@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
@@ -33,18 +34,15 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Presses the enhancement button the EUD map "Wall and block a million zerglings 3" gives the Marine, through the client's command card and
- * command input: the button sends Carrier Stop, the map's triggers see the unit's Carrier order and replace it with the unit of the next level
- * (the Marine's attempt always succeeds, a Ghost's attempt costs minerals and may fail).
- * <p>
- * The map is a user map: it is read from the client's maps folder ({@link ExternalInput#MAPS}) under its original name.
+ * Verifies that the enhancement button of the EUD map "Wall and block a million zerglings 3", pressed through the client's command card, sends
+ * Carrier Stop and lets the map's triggers replace the unit with the unit of the next level.
  */
 @CorpusTest({ExternalInput.INSTALLATION, ExternalInput.MAPS})
 final class EudWallMapButtonTest {
     private static final @NotNull String MAP_NAME = "eud-wall-million-zergling-3-v0.04.scx";
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
     private static final @NotNull String PLAYER_NAME = "tester";
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
 
     /**
      * The frame the map's start triggers have replaced the button sets by.
@@ -61,7 +59,7 @@ final class EudWallMapButtonTest {
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
     /**
-     * The distance in pixels from the SCV at which the Marine is created.
+     * The distance in map pixels from the SCV at which the Marine is created.
      */
     private static final int MARINE_OFFSET = 64;
     /**
@@ -85,9 +83,9 @@ final class EudWallMapButtonTest {
         private ButtonGame() throws IOException {
             Path mapPath = ExternalInput.MAPS.resolveFile(MAP_NAME);
             byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
-            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
-            this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+            this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
             this.live     = new LiveGame(setup, ClientSessionScenario.GAME_SEED);
             this.runtime  = LiveMapGameScenario.startLive(this.gameData, this.live, mapPath);
             this.game     = this.runtime.getGame();

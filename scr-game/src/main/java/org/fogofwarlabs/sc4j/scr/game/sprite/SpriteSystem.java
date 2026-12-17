@@ -6,6 +6,8 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
@@ -29,16 +31,20 @@ import java.io.IOException;
  * established.
  * <p>
  * The secondary sprite effects keep the fog sprites, which follow the local player's vision: they are the slots of the game's local engine pool
- * ({@link SpriteEffectPoolLayout#SECONDARY}), which the state hash and the snapshot leave out and a restore leaves as it is
- * ({@link #rebuildSecondarySpriteEffects}); the setup's limits establish it when the engine pool is created. The view marks of the sprites, which
- * also follow the local player, are local columns of the engine sprite pool ({@link SpriteViewMarks}); they exist before the pool, because its
- * sprites name them, and are bound to it when it is created ({@link #setSpriteAllocator}).
+ * ({@link SpriteEffectPoolLayout#SECONDARY}), which the state hash and the shared part of the snapshot leave out; the local section of the
+ * snapshot holds them ({@link #writeLocalSnapshot}), and a restore that leaves the local section unread rebuilds them
+ * ({@link #rebuildSecondarySpriteEffects}); the setup's limits establish it when the engine pool is created. The view marks of the sprites,
+ * which also follow the local player, are machine columns of the engine sprite pool ({@link SpriteViewMarks}); they exist before the pool,
+ * because its sprites name them, and are bound to it when it is created ({@link #setSpriteAllocator}).
  * <p>
  * The SC:R game creates its sprite system with itself, and the engine game registers that instance under {@link #KEY}, so the engine state hash
- * mixes the sprite state through this system. The engine game snapshots the slots and columns of the pools; this system's snapshot writes the rest
- * of the sprite state, the startup sprite effect and the snapshot sides of the pools ({@link #writeSnapshot}), and reads it after the pools.
+ * mixes the sprite state through this system. The fog sprites of the local vision take sprites and images from the shared pools in local order,
+ * so the image and sprite pools and this system are of the machine's scope ({@link StateScope#MACHINE}): the full state hash and the snapshot
+ * hold them, the shared state hash leaves them out. The engine game snapshots the slots and columns of the pools; this system's snapshot writes
+ * the rest of the sprite state, the startup sprite effect and the snapshot sides of the pools ({@link #writeSnapshot}), and reads it after the
+ * pools.
  */
-public final class SpriteSystem implements GameSystem, StateHashContributor, SnapshotContributor {
+public final class SpriteSystem implements GameSystem, StateHashContributor, SnapshotContributor, LocalSnapshotContributor {
     /**
      * The key of the sprite system of an SC:R game.
      */
@@ -59,6 +65,11 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     private @Nullable SpriteEffectPool secondarySpriteEffectPool;
 
     private @Nullable SpriteEffect startupSpriteEffect;
+
+    /**
+     * Whether the local section of a restore brought the secondary sprite effects back, so the restore's rebuild keeps them.
+     */
+    private boolean secondarySpriteEffectsRestored;
 
     private final @NotNull SpriteViewMarks spriteViewMarks;
 
@@ -81,6 +92,8 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
         this.secondarySpriteEffectPool      = null;
 
         this.startupSpriteEffect = null;
+
+        this.secondarySpriteEffectsRestored = false;
 
         this.spriteViewMarks = new SpriteViewMarks();
     }
@@ -318,14 +331,21 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
 
     /**
      * Rebuilds the secondary sprite effects from the fog sprites of the sprite pool, after the game was restored from a snapshot: the restore brings
-     * the sprite pool back with its fog sprites and leaves the local secondary pool as it is. Every fog sprite has fog metadata, which the fog
-     * registration and the saved game reader write ({@link SpritePool#registerFogMetadata}). Every secondary slot is cleared and free in ascending
-     * slot order ({@link SpriteEffectPool#clear}, {@link SpriteEffectPool#rebuildLists}), then every allocated sprite with fog metadata, in slot
-     * order, takes the free head with the unit type of its metadata as life ({@link SpritePool#getFogUnitType}), while a slot is free. Nothing
-     * happens before the secondary pool exists; without a sprite pool every secondary slot stays free.
+     * the sprite pool back with its fog sprites and, unless it read the local section ({@link #readLocalSnapshot}), leaves the local secondary pool
+     * as it is. Every fog sprite has fog metadata, which the fog registration and the saved game reader write
+     * ({@link SpritePool#registerFogMetadata}). Every secondary slot is cleared and free in ascending slot order ({@link SpriteEffectPool#clear},
+     * {@link SpriteEffectPool#rebuildLists}), then every allocated sprite with fog metadata, in slot order, takes the free head with the unit type of
+     * its metadata as life ({@link SpritePool#getFogUnitType}), while a slot is free. Nothing happens before the secondary pool exists; without a
+     * sprite pool every secondary slot stays free. A restore whose local section brought the secondary sprite effects back keeps them as read.
      */
     public void rebuildSecondarySpriteEffects() {
         SpriteEffectPool secondaryPool = this.secondarySpriteEffectPool;
+
+        if (this.secondarySpriteEffectsRestored) {
+            this.secondarySpriteEffectsRestored = false;
+
+            return;
+        }
 
         if (secondaryPool == null) {
             return;
@@ -358,9 +378,6 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game, whose game data a snapshot read loads the graphics of the images with; the layouts of the engine
-     * pools bind the storage when the pools are created.
      *
      * @param game the game
      */
@@ -370,13 +387,31 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     }
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same
+     * values on any thread. It never runs while the game runs a tick or while the same part writes its state for another capture. A part made of
+     * other contributors answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written
+     * alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads this part's state and the sprites and images, and changes only a scratch array of the sprite pool that nothing else reads.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the startup sprite effect ({@link SpriteEffectPool#writeSpriteEffect}), then for the sprite effect, sprite and image pools whether each
      * is created and its snapshot side: the ends of the active list and the sprites of the sprite effects ({@link SpriteEffectPool#writeSnapshot}),
      * the native capacity, the row lists and the image lists of the sprites ({@link SpritePool#writeSnapshot}), and the graphics and the sprites of
      * the images ({@link SpriteImagePool#writeSnapshot}). The slots and columns of the pools are the engine pools' part. The local pools stay out:
-     * the secondary sprite effects and the selection images, which a restore rebuilds from the restored game.
+     * the secondary sprite effects, which the local section holds ({@link #writeLocalSnapshot}), and the selection images, which a restore rebuilds
+     * from the restored game.
      *
      * @param writer the writer of the snapshot
      */
@@ -402,12 +437,12 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     }
 
     /**
-     * Reads this part of the simulation state back, replacing the current values: the startup sprite effect and the snapshot sides of the pools,
-     * after the engine game read their slots and columns. The snapshot fits the game when it agrees on which pools are created and on their
-     * capacities, names entries the game has and holds graphics the game data loads.
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * Reads the startup sprite effect and the snapshot sides of the pools, after the engine game read their slots and columns.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early or does not fit the game
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -433,17 +468,53 @@ public final class SpriteSystem implements GameSystem, StateHashContributor, Sna
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Writes the local values of this part into the local section of a state snapshot.
      * <p>
-     * Mixes the slot of the startup sprite effect ({@code -1} for none), then for the sprite effect, sprite and image pools whether each is
-     * created, its free list and slot state and the hashed fields of every slot. The values that follow the local player stay out: the
-     * secondary sprite effects and the selection images, which their local pools hold. The sprite and image sections still follow the fog sprites
-     * of the local vision, which take sprites and images from the shared pools in local order.
+     * Writes whether the secondary sprite effect pool is created, then its slots and its snapshot side ({@link SpriteEffectPool#writeLocalSnapshot}).
      *
-     * @param hash the hash being computed
+     * @param writer the writer of the snapshot
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        SpriteEffectPool secondaryPool = this.secondarySpriteEffectPool;
+
+        if (writer.writePresence(secondaryPool)) {
+            secondaryPool.writeLocalSnapshot(writer);
+        }
+    }
+
+    /**
+     * Reads the local values of this part back from the local section of a state snapshot, replacing the current values.
+     * <p>
+     * Reads the slots and the snapshot side of the secondary sprite effect pool ({@link SpriteEffectPool#readLocalSnapshot}), after the shared
+     * part read the sprite pool. The restore's rebuild keeps the read secondary sprite effects ({@link #rebuildSecondarySpriteEffects}).
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the local section ends early or its values do not fit this part
+     */
+    @Override
+    public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        SpriteEffectPool secondaryPool = this.secondarySpriteEffectPool;
+
+        if (reader.readPresence(secondaryPool, "secondary sprite effect pool")) {
+            secondaryPool.readLocalSnapshot(reader, this.spritePool);
+
+            this.secondarySpriteEffectsRestored = true;
+        }
+    }
+
+    /**
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes the slot of the startup sprite effect ({@code -1} for none), then for the sprite effect, sprite and image pools whether each is
+     * created, its free list and slot state and the hashed fields of every slot. The secondary sprite effects and the selection images stay
+     * out. The shared state hash leaves this system out: its sprite and image sections follow the fog sprites of the local vision.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         SpriteEffect startup = this.startupSpriteEffect;
 
         hash.mix(startup == null ? -1 : startup.getPoolIndex());

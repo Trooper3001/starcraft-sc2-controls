@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
@@ -25,7 +26,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 
 /**
- * Checks map unit routing through the public DAT memory layout contract, including gap/column aliases, input widths and setup gates.
+ * Checks which {@code UNIT} records {@link MapUnitLoader#requestsCreation} accepts: the group flags it reads through the {@code units.dat} memory
+ * layout, which is the contract (the alignment gap after the unit types, and the type past it whose group flags are the first byte of the next
+ * column), the type WORD and owner BYTE it masks, and the setup and owner tests that run before the group read.
  */
 @RequiresInstallation
 final class MapUnitRoutingTest {
@@ -35,19 +38,21 @@ final class MapUnitRoutingTest {
     private static final int NEXT_GROUP_COLUMN_ID = UNIT_BLOCK_COUNT * DAT_BLOCK_ALIGNMENT;
     private static final int LAST_GROUP_GAP_ID = NEXT_GROUP_COLUMN_ID - 1;
     private static final int SUPPLY_ALIAS_ELEMENT_INDEX = 0;
+    private static final int STOCK_UNIT_TYPE_COUNT = 228;
+    private static final int NEUTRAL_GROUP_FLAG = 0x80;
+
     private static final int HIGH_UNIT_ID_BITS = 0x10000;
     private static final int HIGH_OWNER_BITS = 0x100;
     private static final int MAXIMUM_UNIT_ID = 0xFFFF;
+
     private static final int NON_MAP_SETTINGS_VICTORY = 1;
-    private static final int STOCK_UNIT_TYPE_COUNT = 228;
-    private static final int NEUTRAL_GROUP_FLAG = 0x80;
 
     private static @Nullable GameData gameData;
     private static @Nullable ReplayRuntime runtime;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

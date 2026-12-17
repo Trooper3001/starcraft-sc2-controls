@@ -27,7 +27,7 @@ import java.util.function.Supplier;
  *     <li>expansion availability and expansion researched: one byte per player and expansion technology;</li>
  *     <li>the researching bits of all technologies, one bit per player and technology.</li>
  * </ul>
- * The fresh default branch fills both availability ranges with {@code 1} and clears the researched ranges. Map-settings games replace availability
+ * The constructor fills both availability ranges with {@code 1} and clears the researched ranges. Map-settings games replace availability
  * and research with {@link #applySection(byte[], boolean)}.
  * <p>
  * The classic availability bytes follow the death table in the game context; as a {@link ContextDwordTable} the storage serves the DWORDs from there,
@@ -63,7 +63,7 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      */
     public static final int RESEARCHING_OFFSET = 0x10140;
     /**
-     * The number of original (classic) technologies, the technologies a map's {@code PTEC} section covers.
+     * The number of classic technologies, the technologies a map's {@code PTEC} section covers.
      */
     public static final int CLASSIC_TECHNOLOGY_COUNT = 24;
 
@@ -88,7 +88,7 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      */
     private static final int WORD_MASK = 0xFFFF;
     /**
-     * The availability byte the fresh default branch and the availability setter store for an available technology.
+     * The availability byte the constructor and the availability setter store for an available technology.
      */
     static final byte AVAILABLE = 1;
     /**
@@ -197,6 +197,7 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
         return playerIndex >= 0 && playerIndex < PlayerTable.PLAYER_SLOTS && technology < TechdataDat.TECH_COUNT;
     }
 
+
     /**
      * The expansion BYTE of the game context, shared with {@link PlayerUpgrades}.
      */
@@ -259,8 +260,8 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * Tells whether the player may research or use the technology. A player outside the player slots or a technology WORD outside the technology
      * table reads the game-context byte the availability layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
-     * @param technology  the original technology WORD
+     * @param playerIndex the player DWORD, without truncation
+     * @param technology  the technology WORD
      * @return {@code true} if the availability byte is nonzero, {@code false} otherwise
      * @throws UnsupportedOperationException if the addressed byte lies past the game context, or outside the technology tables without a game context
      */
@@ -279,8 +280,8 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * expansion gate. A player outside the player slots or a technology WORD outside the technology table writes the game-context byte the
      * availability layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
-     * @param technology  the original technology WORD
+     * @param playerIndex the player DWORD, without truncation
+     * @param technology  the technology WORD
      * @param available   whether the technology is available
      * @throws UnsupportedOperationException if the addressed byte lies past the game context, or outside the technology tables without one
      */
@@ -300,8 +301,8 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * Tells whether the player has finished the research. A player outside the player slots or a technology WORD outside the technology table reads
      * the game-context byte the researched layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
-     * @param technology  the original technology WORD
+     * @param playerIndex the player DWORD, without truncation
+     * @param technology  the technology WORD
      * @return {@code true} if the researched byte is nonzero, {@code false} otherwise
      * @throws UnsupportedOperationException if the addressed byte lies past the game context, or outside the technology tables without a game context
      */
@@ -320,10 +321,10 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * BYTE is set; otherwise the write is dropped. A player outside the player slots or a technology WORD outside the technology table writes the
      * game-context byte the researched layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
-     * @param technology  the original technology WORD
+     * @param playerIndex the player DWORD, without truncation
+     * @param technology  the technology WORD
      * @param researched  whether the research is complete
-     * @throws UnsupportedOperationException if the expansion gate keeps the write and the addressed byte lies past the game context, or outside the technology tables without a game context
+     * @throws UnsupportedOperationException if a kept write addresses a byte past the game context, or outside the tables without a game context
      */
     public void setResearched(int playerIndex, int technology, boolean researched) {
         this.storeResearched(playerIndex, technology, researched ? RESEARCHED : 0);
@@ -333,7 +334,7 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * Tells whether a building of the player is researching the technology. A player outside the player slots or a technology BYTE outside the
      * technology table tests the bit of the game-context byte the researching bit layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
+     * @param playerIndex the player DWORD, without truncation
      * @param technology  the technology ID, truncated to its BYTE
      * @return {@code true} if the researching bit is set, {@code false} otherwise
      * @throws UnsupportedOperationException if the addressed byte lies past the game context, or outside the technology tables without a game context
@@ -354,7 +355,7 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
      * Sets or clears the researching bit. A player outside the player slots or a technology BYTE outside the technology table sets or clears the bit
      * of the game-context byte the researching bit layout addresses.
      *
-     * @param playerIndex the original player DWORD, without truncation
+     * @param playerIndex the player DWORD, without truncation
      * @param technology  the technology ID, truncated to its BYTE
      * @param researching whether the research is in progress
      * @throws UnsupportedOperationException if the addressed byte lies past the game context, or outside the technology tables without a game context
@@ -409,10 +410,13 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
     }
 
     /**
-     * Reads a byte of the technology tables by its game-context offset, as an EUD read of the game-data block does.
+     * Reads one byte of the game context.
+     * <p>
+     * The offset lies in the technology tables ({@link #hasContextOffset(int)}).
      *
-     * @param contextOffset a game-context offset accepted by {@link #hasContextOffset(int)}
+     * @param contextOffset a game-context offset this instance serves
      * @return the unsigned byte
+     * @throws IllegalArgumentException if the offset lies outside the technology tables
      */
     @Override
     public int readContextByte(int contextOffset) {
@@ -430,11 +434,13 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
     }
 
     /**
-     * Writes a byte of the technology tables by its game-context offset, as an EUD write of the game-data block does: the byte is stored unchanged,
-     * without the setters' write gates.
+     * Writes one byte of the game context.
+     * <p>
+     * The offset lies in the technology tables ({@link #hasContextOffset(int)}); the byte is stored unchanged, without the setters' write gates.
      *
-     * @param contextOffset a game-context offset accepted by {@link #hasContextOffset(int)}
-     * @param value         the byte value
+     * @param contextOffset a game-context offset this instance serves
+     * @param value         the byte in the low eight bits
+     * @throws IllegalArgumentException if the offset lies outside the technology tables
      */
     @Override
     public void writeContextByte(int contextOffset, int value) {
@@ -493,10 +499,10 @@ public final class PlayerTechnology implements ContextDwordTable, GameContextByt
     /**
      * Stores a researched byte after checking the expansion write gate.
      *
-     * @param playerIndex the original player DWORD, without truncation
-     * @param technology  the original technology WORD
+     * @param playerIndex the player DWORD, without truncation
+     * @param technology  the technology WORD
      * @param value       the researched byte
-     * @throws UnsupportedOperationException if the expansion gate keeps the write and the addressed byte lies past the game context, or outside the technology tables without a game context
+     * @throws UnsupportedOperationException if a kept write addresses a byte past the game context, or outside the tables without a game context
      */
     private void storeResearched(int playerIndex, int technology, int value) {
         technology &= WORD_MASK;

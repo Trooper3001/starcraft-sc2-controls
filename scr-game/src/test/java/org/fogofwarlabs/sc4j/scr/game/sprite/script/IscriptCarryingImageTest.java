@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImagePool;
@@ -43,6 +44,7 @@ final class IscriptCarryingImageTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 1;
+
     /**
      * The capacity of the image pool.
      */
@@ -63,6 +65,7 @@ final class IscriptCarryingImageTest {
      * The vertical position of the worker sprite.
      */
     private static final int SPRITE_POSITION_Y = 100;
+
     /**
      * The instruction limit of the carried image's creation scripts.
      */
@@ -75,6 +78,7 @@ final class IscriptCarryingImageTest {
      * The owner of the carried powerup.
      */
     private static final int POWERUP_OWNER = 0;
+
     /**
      * The frame bases of the worker's main image whose special overlay offsets the carried image follows.
      */
@@ -103,6 +107,7 @@ final class IscriptCarryingImageTest {
      * The image count and the allocated image count after the carried image is removed: the main image.
      */
     private static final int REMAINING_IMAGE_COUNT = 1;
+
     /**
      * The flipped frame direction of the worker's main image before the carried image is created.
      */
@@ -124,7 +129,7 @@ final class IscriptCarryingImageTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -203,7 +208,7 @@ final class IscriptCarryingImageTest {
 
     @Test
     void add_mineral_carry_image_should_create_carried_image_facing_direction_zero() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);

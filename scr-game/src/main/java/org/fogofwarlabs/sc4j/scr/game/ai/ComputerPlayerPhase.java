@@ -36,13 +36,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
 /**
- * Owns the computer-player records and executes their scheduler.
+ * Owns the computer-player records and runs their scheduler.
  * <p>
  * The phase owns the per-player records, the region records, the script records, and the town, worker and building
  * pools.
@@ -123,7 +125,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     static final int NO_REGION = REGION_CAPACITY;
 
     /**
-     * The retained scheduler DWORDs, in the order of the constructor's {@code counters}.
+     * The positions of the scheduler DWORDs in the constructor's {@code counters}.
      */
     private static final int COUNTER_PLAYER_UPDATE_COUNTDOWN = 0;
     private static final int COUNTER_UNIT_STATUS_REFRESH_COUNTDOWN = 1;
@@ -169,7 +171,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     private static final int REGION_DEFENSE_START_CLOCK = 10;
 
     /**
-     * The elapsed clock after which the strength comparison runs ({@code 359} ticks).
+     * The elapsed clock after which the strength comparison runs ({@code 359} clock ticks).
      */
     private static final int STRENGTH_COMPARISON_START_CLOCK = 0x167;
     /**
@@ -221,7 +223,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      */
     private static final int EXPANSION_CHOKE_DEPTH = 2;
     /**
-     * The elapsed clock after which a new Bunker gets empty Siege Tank and Ghost guards ({@code 60} ticks).
+     * The elapsed clock after which a new Bunker gets empty Siege Tank and Ghost guards ({@code 60} clock ticks).
      */
     private static final int BUNKER_GUARD_START_CLOCK = 0x3C;
     /**
@@ -276,10 +278,76 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     private static final int DEPOT_REGION_COOLDOWN = 0x2D;
 
     /**
-     * Marks a deferred production failure. Reading the last error derives its non-negative failure code from the retained
+     * Marks a deferred production failure. Reading the last error derives its non-negative failure code from the stored
      * producer and type.
      */
     private static final int UNREPRESENTED_PRODUCTION_ERROR = -1;
+
+    /**
+     * Keeps the saved-game sections of the state snapshot from one capture or restore to the next: the sections in the order a capture writes
+     * them, each reused while its size stays the same.
+     */
+    private static final class SnapshotSections {
+        private final @NotNull List<ByteBuffer> sections;
+
+        private int position;
+
+        /**
+         * Creates a {@link SnapshotSections} instance without sections.
+         */
+        private SnapshotSections() {
+            this.sections = new ArrayList<>();
+
+            this.position = 0;
+        }
+
+        /**
+         * Starts a capture or restore at the first section.
+         */
+        private void rewind() {
+            this.position = 0;
+        }
+
+        /**
+         * Returns the next section of a size with every byte {@code 0} and the position {@code 0}, as {@link #allocateSection} creates it.
+         *
+         * @param size the size of the section
+         * @return the little-endian section
+         */
+        private @NotNull ByteBuffer clearNext(int size) {
+            ByteBuffer section = this.takeNext(size);
+
+            Arrays.fill(section.array(), (byte) 0);
+            section.clear();
+
+            return section;
+        }
+
+        /**
+         * Returns the next section of a size with the bytes it holds.
+         *
+         * @param size the size of the section
+         * @return the little-endian section
+         */
+        private @NotNull ByteBuffer takeNext(int size) {
+            int index = this.position++;
+
+            if (index < this.sections.size() && this.sections.get(index).capacity() == size) {
+                return this.sections.get(index);
+            }
+
+            ByteBuffer section = allocateSection(size);
+
+            if (index < this.sections.size()) {
+                this.sections.set(index, section);
+            } else {
+                this.sections.add(section);
+            }
+
+            return section;
+        }
+    }
+
 
     /**
      * Clears a complete writable saved section without changing its position, limit or mark.
@@ -333,15 +401,16 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Reads a saved-game section of a size from a state snapshot.
+     * Reads a saved-game section of a size from a state snapshot into the next of the kept sections.
      *
-     * @param reader the reader of the snapshot
-     * @param size   the size of the section
+     * @param reader   the reader of the snapshot
+     * @param sections the kept sections of the snapshot
+     * @param size     the size of the section
      * @return the bytes of the section
      * @throws UncheckedIOException if the snapshot ends early or holds a section of another size
      */
-    private static byte @NotNull [] readSnapshotSection(@NotNull StateSnapshotReader reader, int size) {
-        byte[] section = new byte[size];
+    private static byte @NotNull [] readSnapshotSection(@NotNull StateSnapshotReader reader, @NotNull SnapshotSections sections, int size) {
+        byte[] section = sections.takeNext(size).array();
 
         try {
             reader.readBytes(section);
@@ -404,6 +473,10 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     private final @NotNull ComputerUnitRecord @NotNull [] buildingRecords;
 
     private final @NotNull ComputerSaveMetadata saveMetadata;
+    /**
+     * The saved-game sections that the state snapshot writes and reads ({@link #writeSnapshot}).
+     */
+    private final @NotNull SnapshotSections snapshotSections;
 
     private int playerUpdateCountdown;
     private int unitStatusRefreshCountdown;
@@ -431,7 +504,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     private int interceptorAlertFrame;
     /**
      * The forced argument stored by the Irradiate, Spawn Broodlings, Maelstrom and Psionic Storm searches; the Ensnare,
-     * Plague and Stasis callbacks read the stale value.
+     * Plague and Stasis searches read the value stored last.
      */
     private boolean spellSearchForced;
 
@@ -445,15 +518,15 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     private @Nullable ComputerUnitRecord firstFreeBuildingRecord;
 
     /**
-     * Creates a {@link ComputerPlayerPhase} instance with the retained scheduler and regional strength fields.
+     * Creates a {@link ComputerPlayerPhase} instance with the given scheduler counters and regional strengths.
      * <p>
      * The counters are, in order: the player update countdown, the unit status refresh countdown, cycle and request,
      * the regional strength player and region cursors, the player update cursor and the town update player cursor.
      * Fresh initialization stores {@code 60, 15, 6, 0, 0, 0, 0, 0}, with zero regional strengths and empty lists.
      *
      * @param game              the game this phase belongs to
-     * @param regionCount       the original signed WORD region count
-     * @param counters          the eight retained scheduler DWORDs
+     * @param regionCount       the region count, {@code 1..2500}
+     * @param counters          the eight scheduler DWORDs
      * @param regionalStrengths the packed regional strengths, in player-major order
      * @throws IllegalArgumentException if the region count, the array lengths or a cursor is outside its range
      */
@@ -489,8 +562,9 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
         this.workerRecords   = new ComputerUnitRecord[UNIT_RECORD_CAPACITY];
         this.buildingRecords = new ComputerUnitRecord[UNIT_RECORD_CAPACITY];
 
-        this.saveMetadata = new ComputerSaveMetadata(this.towns.length, this.military.getMilitaryRecords().length,
-                                                     this.military.getGuardRecords().length, this.buildingRecords.length);
+        this.saveMetadata     = new ComputerSaveMetadata(this.towns.length, this.military.getMilitaryRecords().length,
+                                                         this.military.getGuardRecords().length, this.buildingRecords.length);
+        this.snapshotSections = new SnapshotSections();
 
         this.playerUpdateCountdown        = counters[COUNTER_PLAYER_UPDATE_COUNTDOWN];
         this.unitStatusRefreshCountdown   = counters[COUNTER_UNIT_STATUS_REFRESH_COUNTDOWN];
@@ -558,7 +632,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * @param playerIndex the player index in {@code 0..7}
+     * @param playerIndex the player slot in {@code 0..7}
      * @param regionIndex the region index below the configured region count
      * @return the packed regional ground and air strength values
      * @throws IndexOutOfBoundsException if either index is outside its domain
@@ -585,7 +659,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * @return the animation script instruction budget of the current update, used by orders issued from computer routines
+     * @return the iscript budget of the current update, used by orders issued from computer routines
      */
     public int getInstructionLimit() {
         return this.instructionLimit;
@@ -826,7 +900,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * Applies the technology-use test for the unit's owner, which stores its failure code (or {@code 0}) as the last
      * error.
      * <p>
-     * The last error changes only after requirement processing returns; invalid technology IDs return before the game-data read.
+     * The last error changes only when the test returns. An invalid technology ID fails the test without reading the game data.
      *
      * @param unit       the unit to use the technology
      * @param technology the technology
@@ -841,7 +915,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Returns whether the owner needs power: no Pylon is in construction and a live unit with
+     * Tests whether the owner needs power: no Pylon is in construction and a live unit with
      * {@link UnitStatusFlags#DISABLED} status stands in a quiet region.
      *
      * @param owner the owner in {@code 0..7}
@@ -883,7 +957,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Returns whether an enemy grounded building is reachable on the ground from the position.
+     * Tests whether an enemy grounded building is reachable on the ground from the position.
      *
      * @param owner     the owner
      * @param positionX the position x coordinate
@@ -923,14 +997,14 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * location; otherwise every player record gets the campaign flag and no script starts.
      *
      * @param meleeScripts whether the Melee scripts start
-     * @throws IOException                   if either original program cannot be read
+     * @throws IOException                   if either AI script program cannot be read
      * @throws IllegalStateException         if a Melee computer has no resolved race, no expansion mode, a start location of another player, or no startable script
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the game has no unit strength tables
      */
     public void initializeScripts(boolean meleeScripts) throws IOException {
         this.resources = this.game.getComputerResources();
-        // Use the established strength tables rather than recomputing values from patched scenario unit settings.
+        // The value tables are the game's established unit strength tables.
         this.values = this.game.getUnitStrengthTable();
 
         if (this.values == null) {
@@ -1009,7 +1083,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
 
     /**
      * Starts a script for a trigger action, after the caller applied the owner check. An absent ID or an
-     * exhausted pool starts nothing, as in the original.
+     * exhausted pool starts nothing.
      *
      * @param id       the four-character script ID
      * @param owner    the trigger owner
@@ -1037,12 +1111,25 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * @param clearFree  {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
      */
     public void writeSaveSections(@NotNull Consumer<byte @NotNull []> output, @NotNull SaveReferences references, boolean clearFree) {
-        ByteBuffer count = allocateSection(SAVED_REGION_COUNT_SIZE);
-        ByteBuffer military = allocateSection(SAVED_MILITARY_SIZE);
+        this.writeSaveSections(ComputerPlayerPhase::allocateSection, output, references, clearFree);
+    }
+
+    /**
+     * Writes the sections of {@link #writeSaveSections(Consumer, SaveReferences, boolean)} into the sections a source gives.
+     *
+     * @param sections   gives the next section of a size, every byte {@code 0}
+     * @param output     receives each little-endian section
+     * @param references the unit references of the game
+     * @param clearFree  {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
+     */
+    private void writeSaveSections(@NotNull IntFunction<@NotNull ByteBuffer> sections, @NotNull Consumer<byte @NotNull []> output,
+                                   @NotNull SaveReferences references, boolean clearFree) {
+        ByteBuffer count = sections.apply(SAVED_REGION_COUNT_SIZE);
+        ByteBuffer military = sections.apply(SAVED_MILITARY_SIZE);
         ByteBuffer[] regionSections = new ByteBuffer[PlayerTable.PLAYABLE_PLAYER_SLOTS];
 
         for (int owner = 0; owner < regionSections.length; owner++) {
-            regionSections[owner] = allocateSection(this.regionCount * SAVED_REGION_RECORD_SIZE);
+            regionSections[owner] = sections.apply(this.regionCount * SAVED_REGION_RECORD_SIZE);
         }
 
         count.putInt(0, this.regionCount);
@@ -1054,17 +1141,17 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
             output.accept(regionSections[owner].array());
         }
 
-        ByteBuffer guards = allocateSection(SAVED_GUARDS_SIZE);
-        ByteBuffer guardHeads = allocateSection(SAVED_GUARD_HEADS_SIZE);
+        ByteBuffer guards = sections.apply(SAVED_GUARDS_SIZE);
+        ByteBuffer guardHeads = sections.apply(SAVED_GUARD_HEADS_SIZE);
 
         this.military.writeSaveGuardRecords(guards, guardHeads, this.saveMetadata, references, clearFree);
         output.accept(guards.array());
         output.accept(guardHeads.array());
 
-        ByteBuffer workers = allocateSection(SAVED_WORKERS_SIZE);
-        ByteBuffer buildings = allocateSection(SAVED_BUILDINGS_SIZE);
-        ByteBuffer townRecords = allocateSection(SAVED_TOWNS_SIZE);
-        ByteBuffer townHeads = allocateSection(SAVED_TOWN_HEADS_SIZE);
+        ByteBuffer workers = sections.apply(SAVED_WORKERS_SIZE);
+        ByteBuffer buildings = sections.apply(SAVED_BUILDINGS_SIZE);
+        ByteBuffer townRecords = sections.apply(SAVED_TOWNS_SIZE);
+        ByteBuffer townHeads = sections.apply(SAVED_TOWN_HEADS_SIZE);
 
         this.writeTownSections(workers, buildings, townRecords, townHeads, references, clearFree);
         output.accept(workers.array());
@@ -1072,15 +1159,15 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
         output.accept(townRecords.array());
         output.accept(townHeads.array());
 
-        ByteBuffer playerRecords = allocateSection(SAVED_PLAYERS_SIZE);
+        ByteBuffer playerRecords = sections.apply(SAVED_PLAYERS_SIZE);
 
         this.writeSavePlayers(playerRecords, references);
         output.accept(playerRecords.array());
     }
 
     /**
-     * Reads the sections that {@link #writeSaveSections} wrote, in the same order. Region records are recreated for the saved region count
-     * ({@link #readSaveRegions}).
+     * Reads the sections that {@link #writeSaveSections(Consumer, SaveReferences, boolean)} wrote, in the same order. Region records are
+     * recreated for the saved region count ({@link #readSaveRegions}).
      *
      * @param input      gives the next little-endian section of a size
      * @param references the unit references of the restored game
@@ -1122,8 +1209,21 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * @throws IllegalStateException if the script pool is not initialized
      */
     public void writeSaveScriptSections(@NotNull Consumer<byte @NotNull []> output, boolean clearFree) {
-        ByteBuffer records = allocateSection(SAVED_SCRIPTS_SIZE);
-        ByteBuffer head = allocateSection(SAVED_SCRIPT_HEAD_SIZE);
+        this.writeSaveScriptSections(ComputerPlayerPhase::allocateSection, output, clearFree);
+    }
+
+    /**
+     * Writes the sections of {@link #writeSaveScriptSections(Consumer, boolean)} into the sections a source gives.
+     *
+     * @param sections  gives the next section of a size, every byte {@code 0}
+     * @param output    receives each little-endian section
+     * @param clearFree {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
+     * @throws IllegalStateException if the script pool is not initialized
+     */
+    private void writeSaveScriptSections(@NotNull IntFunction<@NotNull ByteBuffer> sections, @NotNull Consumer<byte @NotNull []> output,
+                                         boolean clearFree) {
+        ByteBuffer records = sections.apply(SAVED_SCRIPTS_SIZE);
+        ByteBuffer head = sections.apply(SAVED_SCRIPT_HEAD_SIZE);
 
         this.getScripts().writeSaveRecords(records, head, clearFree);
         output.accept(records.array());
@@ -1131,7 +1231,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Reads the sections that {@link #writeSaveScriptSections} wrote.
+     * Reads the sections that {@link #writeSaveScriptSections(Consumer, boolean)} wrote.
      *
      * @param input gives the next little-endian section of a size
      * @throws IllegalStateException if the script pool is not initialized
@@ -1656,8 +1756,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
 
                 Unit worker = record.unit;
                 int type = UnitQueries.getQueueSlotType(worker, 0);
-                // The cost test runs with the error display on; an empty queue entry (228) reads the zero padding after
-                // the cost and supply tables, so it passes with zero costs. The budgets lose the tested costs.
+                // The cost test runs with the error display on; an empty queue entry (228) passes with zero costs.
                 CostTests costs = this.game.getCostTests();
 
                 if (!costs.testUnit(this.game, owner, type, true, true)) {
@@ -1844,8 +1943,8 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * defends its chokes.
      *
      * @param owner            the owner
-     * @param positionX        the town horizontal pixel
-     * @param positionY        the town vertical pixel
+     * @param positionX        the town x coordinate in map pixels
+     * @param positionY        the town y coordinate in map pixels
      * @param resourceArea     the script flags shifted right by three
      * @param instructionLimit the iscript budget for issued orders
      * @return the created town, or {@code null} if the owner has no units or the pool is exhausted
@@ -2241,7 +2340,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Gives the computer AI a unit that no computer producer made: the unit creation wrapper (trigger Create Unit and
+     * Gives the computer player a unit that no computer producer made: the unit creation wrapper (trigger Create Unit and
      * aiscript {@code create_unit}) calls it for every created unit and the owner change for the new owner. For an owner
      * below {@link PlayerTable#PLAYABLE_PLAYER_SLOTS}, a Medic is tracked; a type with the {@code units.dat} AI Internal flag
      * {@link UnitComputerFlags#TOWN_UNIT} joins the first town of its computer owner; any other type of a computer owner
@@ -2875,8 +2974,7 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
         }
 
         if (this.getPlayer(owner).isCampaign()) {
-            // Both required strengths become six times the strength scale before the transition to the under-attack
-            // state; the cooldown is the same as below.
+            // Both required strengths become six times the strength scale before the transition to the under-attack state.
             int required = this.getPlayer(owner).getRegionStrengthScale() * CAMPAIGN_DEPOT_STRENGTH_FACTOR & WORD_MASK;
 
             this.regions.setRequiredGroundStrength(index, required);
@@ -2969,10 +3067,10 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
 
     /**
      * Registers a preplaced map unit of a computer player as a guard, as the preplaced unit constructor does after a
-     * successful completion. Map units are created before this phase exists; replaying the registrations in creation
-     * order on the fresh guard pools gives the same records.
+     * successful completion. Map units are created before this phase exists. The caller registers them afterwards in creation order on
+     * the fresh guard pools, which gives the guard records of a registration at creation.
      * <p>
-     * A missing or noncomputer player returns before the data read.
+     * A unit of a missing or non-computer player adds no guard and reads no game data.
      *
      * @param unit the completed preplaced unit
      */
@@ -2981,10 +3079,11 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
     }
 
     /**
-     * Writes the computer phase: the saved-game sections of the computer pools ({@link #writeSaveSections}) without clearing their free records,
-     * whether the script pool exists, its saved-game sections ({@link #writeSaveScriptSections}), the return address its records share and its
-     * script buffers ({@link ComputerScriptProgram#writeSnapshot}), then the values a saved game does not keep: the countdowns, the cursors and the
-     * flags of the phase, the failure of the last production request, the request queue of every player
+     * Writes the computer phase: the saved-game sections of the computer pools ({@link #writeSaveSections(Consumer, SaveReferences, boolean)})
+     * without clearing their free records, whether the script pool exists, its saved-game sections
+     * ({@link #writeSaveScriptSections(Consumer, boolean)}), the return address its records share and its script buffers
+     * ({@link ComputerScriptProgram#writeSnapshot}), then the values a saved game does not keep: the countdowns, the cursors and the flags of the
+     * phase, the failure of the last production request, the request queue of every player
      * ({@link ComputerPlayer#writeRequestSnapshot}), the route-safety cache of the military pools ({@link ComputerMilitary#writeSafetySnapshot})
      * and the choke regions of the computer terrain.
      *
@@ -2993,11 +3092,13 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      */
     public void writeSnapshot(@NotNull StateSnapshotWriter writer, @NotNull SaveReferences references) {
         ComputerScripts currentScripts = this.scripts;
+        SnapshotSections sections = this.snapshotSections;
 
-        this.writeSaveSections(writer::writeBytes, references, false);
+        sections.rewind();
+        this.writeSaveSections(sections::clearNext, writer::writeBytes, references, false);
 
         if (writer.writePresence(currentScripts)) {
-            this.writeSaveScriptSections(writer::writeBytes, false);
+            this.writeSaveScriptSections(sections::clearNext, writer::writeBytes, false);
             writer.writeInt(currentScripts.getCallReturn());
             currentScripts.getProgram().writeSnapshot(writer);
         }
@@ -3040,8 +3141,11 @@ public final class ComputerPlayerPhase implements ComputerUnitRecordPools {
      * @throws IOException if the snapshot ends early, holds sections, values or script buffers the readers reject, names a missing unit slot or differs in the script pool
      */
     public void readSnapshot(@NotNull StateSnapshotReader reader, @NotNull SaveReferences references) throws IOException {
-        IntFunction<byte[]> sections = size -> readSnapshotSection(reader, size);
+        SnapshotSections kept = this.snapshotSections;
+        IntFunction<byte[]> sections = size -> readSnapshotSection(reader, kept, size);
         ComputerScripts currentScripts = this.scripts;
+
+        kept.rewind();
 
         try {
             this.readSaveSections(sections, references);

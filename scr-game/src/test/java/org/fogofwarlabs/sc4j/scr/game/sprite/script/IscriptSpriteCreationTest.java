@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -59,6 +60,7 @@ final class IscriptSpriteCreationTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 0;
+
     /**
      * The capacity of the sprite pool of the fog copy test.
      */
@@ -103,6 +105,7 @@ final class IscriptSpriteCreationTest {
      * The capacity of an image pool with room for the marine and its shadow.
      */
     private static final int SHADOW_IMAGE_POOL_CAPACITY = 2;
+
     /**
      * The instruction limit of every iscript call of the fog copy, construction image, geyser and Built animation tests.
      */
@@ -119,6 +122,7 @@ final class IscriptSpriteCreationTest {
      * The instruction limit of the marine creation and the execution that reaches {@code end}.
      */
     private static final int END_INSTRUCTION_LIMIT = 16;
+
     /**
      * The horizontal position of the mineral field.
      */
@@ -163,6 +167,7 @@ final class IscriptSpriteCreationTest {
      * The allocated sprites of the fog copy test: the mineral field and its copy.
      */
     private static final int FOG_SPRITE_COUNT = 2;
+
     /**
      * The horizontal position of the created unit sprites.
      */
@@ -212,6 +217,15 @@ final class IscriptSpriteCreationTest {
      * The registration value of the created marine sprite.
      */
     private static final int MARINE_REGISTRATION_VALUE = 0;
+
+    /**
+     * The SHA-256 digest of the construction image replacement cases.
+     */
+    private static final @NotNull String CONSTRUCTION_CASES_HASH = "807277b972c1e326190c95164d26ad6d15d00945883ab2b172b486f4f0ae1311";
+    /**
+     * The digest algorithm of the construction image replacement cases.
+     */
+    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     /**
      * The byte capacity of one case vector.
      */
@@ -240,6 +254,7 @@ final class IscriptSpriteCreationTest {
      * The animation force that honors the sprite's nonbreaking flag.
      */
     private static final int UNFORCED = 0;
+
     /**
      * The sprite flag of a selection circle.
      */
@@ -272,6 +287,7 @@ final class IscriptSpriteCreationTest {
      * The field of a selection flag case that holds the selection flags after the construction image.
      */
     private static final int CASE_RESTORED_FLAGS = 1;
+
     /**
      * The geyser image type.
      */
@@ -329,13 +345,14 @@ final class IscriptSpriteCreationTest {
      */
     private static final int REMAPPING_MODIFIER = 9;
     /**
-     * The color remapping of the Nexus overlay.
+     * The colour remapping of the Nexus overlay.
      */
     private static final int OVERLAY_COLOR_REMAPPING = 3;
     /**
      * The sprite executions after the forced Built animation.
      */
     private static final int EXECUTION_COUNT = 7;
+
     /**
      * A sprite type outside {@code sprites.dat}.
      */
@@ -368,6 +385,7 @@ final class IscriptSpriteCreationTest {
      * The third sprite slot.
      */
     private static final int THIRD_SLOT = 2;
+
     /**
      * The horizontal and vertical position of the ending marine.
      */
@@ -404,20 +422,12 @@ final class IscriptSpriteCreationTest {
      * The Death animation.
      */
     private static final int DEATH_ANIMATION = 1;
-    /**
-     * The SHA-256 digest of the construction image replacement cases.
-     */
-    private static final @NotNull String CONSTRUCTION_CASES_HASH = "807277b972c1e326190c95164d26ad6d15d00945883ab2b172b486f4f0ae1311";
-    /**
-     * The digest algorithm of the construction image replacement cases.
-     */
-    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

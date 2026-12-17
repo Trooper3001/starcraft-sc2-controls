@@ -4,10 +4,12 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
 import org.fogofwarlabs.sc4j.engine.session.GameSession;
 import org.fogofwarlabs.sc4j.engine.session.SimulationPacer;
+import org.fogofwarlabs.sc4j.scr.client.extension.SnapshotlessSimulationExtension;
 import org.fogofwarlabs.sc4j.scr.client.world.ClientCamera;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.SoundPathResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -17,12 +19,12 @@ import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
-import org.fogofwarlabs.sc4j.scr.game.presentation.CommandErrorEvents;
-import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
-import org.fogofwarlabs.sc4j.scr.game.presentation.NotificationEvents;
+import org.fogofwarlabs.sc4j.scr.game.presentation.*;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandIssuer;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveGameKind;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
+import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
+import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.GameEnd;
@@ -51,9 +53,10 @@ import java.util.*;
 
 /**
  * Verifies that a client session inspects synthetic replay inputs without executing them, retains startup and frame failures, ends a frame failure
- * by a seek back past it, restarts installed replays with their camera and vision, starts a replay at the first human start location and at the
- * viewer's speed setting, runs the paused viewer's held loops, plays alike whatever the audio set and seeks, reports command errors and
- * notifications of live games, writes the replay of a stopped live game, ends an EUD replay at its EUD failure and resumes saved games.
+ * by a seek back past it, seeks back by a restart a replay whose game cannot snapshot, restarts installed replays with their camera and vision,
+ * starts a replay at the first human start location and at the viewer's speed setting, runs the paused viewer's held loops, plays alike whatever
+ * the audio set and seeks, keeps the viewer's local view over a seek back, reports command errors and notifications of live games, writes the
+ * replay of a stopped live game, ends an EUD replay at its EUD failure and resumes saved games.
  */
 @RequiresInstallation
 final class ClientSessionTest {
@@ -253,7 +256,7 @@ final class ClientSessionTest {
      */
     private static final @NotNull String CAMPAIGN_REPLAY_FILE_NAME = "campaign-bw-zerg-2-transmissions.rep";
     /**
-     * The player index of the mission's human, the replay local player of the viewer.
+     * The player slot of the mission's human, the replay local player of the viewer.
      */
     private static final int REPLAY_LOCAL_PLAYER = 3;
     /**
@@ -283,6 +286,17 @@ final class ClientSessionTest {
     private static final int FAILED_LOOP_FRAME = 36;
     private static final int SEEK_BEFORE_FAILURE_FRAME = 12;
     private static final int AFTER_FAILURE_FRAME = 60;
+    /**
+     * The frame at which the viewer selects units, before the replay player's snapshot at tick {@code 1000}, the frame the viewer seeks back from
+     * and the frame after the snapshot it seeks back to, the number of Probes the viewer selects, and the camera center the viewer moves to before
+     * the seek.
+     */
+    private static final int VIEWER_SELECTION_FRAME = 4;
+    private static final int LOCAL_VIEW_SEEK_FROM_FRAME = 1300;
+    private static final int LOCAL_VIEW_SEEK_BACK_FRAME = 1200;
+    private static final int VIEWER_SELECTED_UNITS = 2;
+    private static final float VIEWER_CAMERA_X = 1200.0f;
+    private static final float VIEWER_CAMERA_Y = 900.0f;
     /**
      * The screen top-left corners centered on the start location in the screen width and the 383-row play view, and with the tall screen clamped
      * to the map.
@@ -335,19 +349,17 @@ final class ClientSessionTest {
     private static final @NotNull String LAST_REPLAY_FILE_NAME = "LastReplay.rep";
 
     /**
-     * The installed EUD test map whose first view read stops the frame, the frames the stopped game may run, and the Stop command type.
+     * The frames a live game of the EUD worm growing map, whose first view read stops the frame, may run after the stop, and the Stop command type.
      */
-    private static final @NotNull String EUD_MAP = "worm.scx";
     private static final int MAXIMUM_STOP_FRAMES = 1000;
     private static final int STOP_COMMAND_TYPE = 0x1A;
 
     /**
-     * The installed civilization defense map and the frames its live game runs before its replay is viewed.
+     * The frames the live game of the civilization defense map runs before its replay is viewed.
      */
-    private static final @NotNull String CIVILIZATION_DEFENSE_MAP = "civ.scx";
     private static final int EUD_LIVE_FRAMES = 400;
     /**
-     * The frame at which the replay branch of the civilization defense map reads an EUD address without a native region.
+     * The frame at which the replay branch of the civilization defense map reads an EUD address without a classic region.
      */
     private static final int EUD_FAILURE_FRAME = 2;
     /**
@@ -510,6 +522,68 @@ final class ClientSessionTest {
     }
 
     /**
+     * Finds the first allocated units of a type that have a sprite.
+     *
+     * @param game  the initialized world
+     * @param type  the unit type
+     * @param count the number of units
+     * @return the units in pool order
+     * @throws AssertionError if the world has fewer such units
+     */
+    private static @NotNull Unit @NotNull [] findUnits(@NotNull Game game, int type, int count) {
+        UnitPool pool = game.getUnitSystem().getUnitPool();
+        List<Unit> found = new ArrayList<>();
+
+        Assertions.assertNotNull(pool);
+
+        for (int index = 1; index <= pool.getCapacity() && found.size() < count; index++) {
+            if (pool.isAllocated(index) && pool.getUnit(index).getUnitId() == type && pool.getUnit(index).getSpriteOrNull() != null) {
+                found.add(pool.getUnit(index));
+            }
+        }
+
+        Assertions.assertEquals(count, found.size(), "units of type " + type);
+
+        return found.toArray(Unit[]::new);
+    }
+
+    /**
+     * Selects units in the local selection and marks their circles as the console does, as a local action of the game.
+     *
+     * @param session the playback session
+     * @param units   the selected units
+     */
+    private static void selectLocally(@NotNull ClientSession session, @NotNull Unit @NotNull [] units) {
+        Game game = session.getGame();
+        InterfaceLink link = game.getInterfaceLink();
+
+        link.runLocalAction(() -> {
+            UnitPool pool = game.getUnitSystem().getUnitPool();
+            LocalSelection selection = link.getLocalSelection();
+            Unit[] previous = new Unit[LocalSelection.CAPACITY];
+
+            Assertions.assertNotNull(pool);
+
+            for (int position = 0; position < LocalSelection.CAPACITY; position++) {
+                int poolIndex = selection.getSelectedPoolIndex(position);
+
+                previous[position] = poolIndex == LocalSelection.EMPTY_SLOT ? null : pool.getUnit(poolIndex);
+            }
+
+            selection.showSelection(units);
+            session.getPresentation().getSelectionImages().changeLocalSelection(previous, units);
+        });
+    }
+
+    /**
+     * @param sprite the sprite, or {@code null}
+     * @return {@code true} if the sprite is selected or shows its selection circle, {@code false} otherwise
+     */
+    private static boolean isMarked(@Nullable Sprite sprite) {
+        return sprite != null && (sprite.getFlags() & (Sprite.FLAG_SELECTED | Sprite.FLAG_SELECTION_CIRCLE)) != 0;
+    }
+
+    /**
      * Supplies the local viewer inputs and initializes message layouts on their first use.
      *
      * @param game the replay world
@@ -618,7 +692,7 @@ final class ClientSessionTest {
                                                        int frames) throws IOException {
         List<Long> stateDigests = new ArrayList<>();
 
-        try (ClientSession loaded = ClientSession.startSavedGame(installationDirectory, installation, file, null)) {
+        try (ClientSession loaded = ClientSession.startSavedGame(TestWorkUtils.getScope(), installationDirectory, installation, file, null)) {
             loaded.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             loaded.startReplay();
 
@@ -641,7 +715,7 @@ final class ClientSessionTest {
     void one_on_one_replay_starts_with_map_resources_two_bases_and_eight_workers() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             Assertions.assertEquals(ONE_ON_ONE_GAME_TYPE, session.getReplay().getHeader().getType());
             Assertions.assertEquals(RECORDED_VICTORY_CONDITION, session.getReplay().getHeader().getSettings().getVictoryCondition());
 
@@ -725,7 +799,7 @@ final class ClientSessionTest {
     void session_retains_partial_frame_and_pending_command_until_reset() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.selectPlacementForInspection(0);
             session.startReplay();
@@ -776,7 +850,7 @@ final class ClientSessionTest {
     void reset_should_keep_the_replay_vision_and_the_reveal_of_the_vision_dialog() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
             session.getGame().getLocalVision().acceptDialog(FIRST_PLAYER, false);
@@ -803,7 +877,7 @@ final class ClientSessionTest {
     void get_active_players_should_drop_a_computer_out_of_the_game() throws IOException {
         Path replayPath = GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1108,8 +1182,7 @@ final class ClientSessionTest {
 
 
     /**
-     * The replay and its restart start on the screen of the first human start location with the set screen size, so camera-dependent trigger
-     * waits follow the recorded timing.
+     * The replay and its restart start on the screen of the first human start location with the set screen size.
      */
     @Test
     void replay_starts_on_first_human_start_location(@TempDir @NotNull Path folder) throws IOException {
@@ -1118,14 +1191,14 @@ final class ClientSessionTest {
 
         Files.copy(recording, replay);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.setInteractiveReplay(true);
             session.setScreenSize(SCREEN_WIDTH, SCREEN_HEIGHT);
             session.startReplay();
 
             Assertions.assertNull(session.getFailureBoundary(), session.getStatus());
-            // The human of the mission is player 4 (index 3), the native replay local player of the viewer.
+            // The human of the mission is player 4 (player slot 3), the native replay local player of the viewer.
             Assertions.assertEquals(REPLAY_LOCAL_PLAYER, session.getTriggerLocalPlayer());
             // A 768 x 480 screen (a 1280 x 800 window at the native 480 rows) with (3360,3760) in the middle of its width and play view: the local
             // view the triggers read starts on it, and the client's camera takes it.
@@ -1149,7 +1222,7 @@ final class ClientSessionTest {
     void replay_viewer_plays_at_its_speed_setting_after_play() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_UMS_SURVIVAL);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.setInteractiveReplay(true);
             session.setReplaySpeedSetting(GameSpeed.FASTEST);
@@ -1174,7 +1247,7 @@ final class ClientSessionTest {
     void update_paused_replay_should_run_held_loops_until_the_gate_stops_them() throws IOException {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, PAUSE_FRAME, false);
@@ -1218,14 +1291,14 @@ final class ClientSessionTest {
         String remasteredRun;
         byte[] remastered;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             Assertions.assertEquals(SoundPathResolver.AudioSet.REMASTERED, session.getAudioSet());
 
             remastered    = session.getSoundFiles().read(session.getGameData().getSoundTypes(), BUZZ_SOUND);
             remasteredRun = playFramesAndDescribeState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.setAudioSet(SoundPathResolver.AudioSet.CLASSIC);
 
             byte[] classic = session.getSoundFiles().read(session.getGameData().getSoundTypes(), BUZZ_SOUND);
@@ -1248,7 +1321,7 @@ final class ClientSessionTest {
         Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1260,7 +1333,7 @@ final class ClientSessionTest {
 
         String seeking;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1284,7 +1357,7 @@ final class ClientSessionTest {
 
     /**
      * A seek back restores a snapshot of the same game, keeps the vision dialog's choice and runs only the replay's own game loops: the paused
-     * loops the viewer ran before the seek do not run again, so the replay reaches a later frame at the tick and in the state of straight
+     * loops the viewer ran before the seek do not run again, and the replay reaches a later frame at the tick and in the state of straight
      * playback.
      */
     @Test
@@ -1293,7 +1366,7 @@ final class ClientSessionTest {
         int straightTick;
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, AFTER_PAUSE_FRAME, true);
@@ -1302,7 +1375,7 @@ final class ClientSessionTest {
             straight     = describeFinalState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, PAUSE_FRAME, true);
@@ -1333,7 +1406,90 @@ final class ClientSessionTest {
     }
 
     /**
-     * A game loop that fails part way stops the session. A seek back restores a snapshot before the failed loop, which ends the failure, so the
+     * The listener of the changes that were not presented hears the restore of a seek back and the end of each seek after its last game loop.
+     */
+    @Test
+    void seek_end_is_heard_by_the_resync_listener() throws IOException {
+        Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
+
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
+            session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
+            session.startReplay();
+            advanceToFrame(session, PAUSE_FRAME, true);
+
+            List<String> heard = new ArrayList<>();
+
+            session.setResyncListener(() -> heard.add(session.isSeeking() + " " + session.getLastCompletedFrame()));
+            seekToFrame(session, SEEK_BACK_FRAME);
+
+            Assertions.assertEquals(2, heard.size(), "The restore and the end of the seek back are heard: " + heard);
+            Assertions.assertEquals("false " + SEEK_BACK_FRAME, heard.getLast());
+
+            seekToFrame(session, AFTER_PAUSE_FRAME);
+
+            Assertions.assertEquals(List.of("false " + AFTER_PAUSE_FRAME), heard.subList(2, heard.size()), "The end of the seek forward is heard.");
+
+            advanceToFrame(session, AFTER_PAUSE_FRAME + 1, true);
+
+            Assertions.assertEquals(3, heard.size(), "A frame step is presented and not heard.");
+        }
+    }
+
+    /**
+     * A seek back of a replay whose game cannot snapshot (a simulation plugin without a snapshot form) restarts the replay on a new game, keeps the
+     * vision dialog's choice and runs forward from the replay's start, and the replay reaches a later frame at the tick and in the state of
+     * straight playback.
+     */
+    @Test
+    void request_seek_should_restart_a_replay_whose_game_cannot_snapshot_when_seeking_back() throws Throwable {
+        Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
+        int straightTick;
+        String straight;
+
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
+            session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
+            session.startReplay();
+            advanceToFrame(session, AFTER_PAUSE_FRAME, true);
+
+            straightTick = readTick(session);
+            straight     = describeFinalState(session);
+        }
+
+        SnapshotlessSimulationExtension.run(() -> {
+            try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
+                session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
+                session.startReplay();
+                advanceToFrame(session, PAUSE_FRAME, true);
+
+                Game game = session.getGame();
+
+                Assertions.assertFalse(game.getEngineGame().canSnapshot());
+
+                game.getLocalVision().acceptDialog(FIRST_PLAYER, false);
+                session.requestSeek(SEEK_BACK_FRAME);
+
+                Assertions.assertNotSame(game, session.getGame(), "A seek back of a game that cannot snapshot restarts the replay.");
+
+                while (session.isSeeking() && session.updateSeek() > 0) {
+                }
+
+                LocalVision restarted = session.getGame().getLocalVision();
+
+                Assertions.assertFalse(session.isSeeking(), session.getStatus());
+                Assertions.assertEquals(SEEK_BACK_FRAME, session.getLastCompletedFrame(), session.getStatus());
+                Assertions.assertEquals(FIRST_PLAYER, restarted.getReplayMask(), "The players the dialog unchecked stay hidden.");
+                Assertions.assertTrue(session.canStep(), session.getStatus());
+
+                advanceToFrame(session, AFTER_PAUSE_FRAME, true);
+
+                Assertions.assertEquals(straightTick, readTick(session));
+                Assertions.assertEquals(straight, describeFinalState(session));
+            }
+        });
+    }
+
+    /**
+     * A game loop that fails part way stops the session. A seek back restores a snapshot before the failed loop and ends the failure: the
      * session drops its stopping reason and plays on through the failed loop to the state of straight playback; a seek forward after the failure
      * starts none.
      */
@@ -1343,7 +1499,7 @@ final class ClientSessionTest {
         int straightTick;
         String straight;
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, AFTER_FAILURE_FRAME, true);
@@ -1352,7 +1508,7 @@ final class ClientSessionTest {
             straight     = describeFinalState(session);
         }
 
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), replay)) {
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
             session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
             session.startReplay();
             advanceToFrame(session, FAILED_LOOP_FRAME, true);
@@ -1381,9 +1537,63 @@ final class ClientSessionTest {
         }
     }
 
+    /**
+     * A seek back keeps the viewer's local view: the camera and the vision dialog's choice stay, and the local selection is empty with no selection
+     * circle marked, although the restored snapshot holds the selection the viewer made before it with its circles.
+     */
+    @Test
+    void seek_back_keeps_the_viewer_local_view() throws IOException {
+        Path replay = GameTestResources.getPath(GameTestResources.REPLAY_PVP_FORTRESS);
+
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replay)) {
+            session.getCamera().setViewportSize(PLAYBACK_VIEWPORT_WIDTH, PLAYBACK_VIEWPORT_HEIGHT);
+            session.startReplay();
+            advanceToFrame(session, VIEWER_SELECTION_FRAME, true);
+
+            Game game = session.getGame();
+            Unit[] selected = findUnits(game, ScrUnitIds.PROTOSS_PROBE, VIEWER_SELECTED_UNITS);
+
+            selectLocally(session, selected);
+
+            for (Unit unit : selected) {
+                Assertions.assertTrue(isMarked(unit.getSpriteOrNull()), "The viewer's selection marks its circles.");
+            }
+
+            advanceToFrame(session, LOCAL_VIEW_SEEK_FROM_FRAME, true);
+
+            ClientCamera camera = session.getCamera();
+
+            camera.centerOn(VIEWER_CAMERA_X, VIEWER_CAMERA_Y);
+            game.getLocalVision().acceptDialog(FIRST_PLAYER, false);
+
+            float cameraX = camera.getX();
+            float cameraY = camera.getY();
+
+            seekToFrame(session, LOCAL_VIEW_SEEK_BACK_FRAME);
+
+            Assertions.assertEquals(cameraX, camera.getX(), "The camera stays.");
+            Assertions.assertEquals(cameraY, camera.getY(), "The camera stays.");
+            Assertions.assertEquals(FIRST_PLAYER, game.getLocalVision().getReplayMask(), "The players the dialog unchecked stay hidden.");
+
+            LocalSelection selection = game.getInterfaceLink().getLocalSelection();
+
+            for (int position = 0; position < LocalSelection.CAPACITY; position++) {
+                Assertions.assertEquals(LocalSelection.EMPTY_SLOT, selection.getSelectedPoolIndex(position), "The local selection is empty.");
+            }
+
+            SpritePool sprites = game.getSpriteSystem().getSpritePool();
+
+            Assertions.assertNotNull(sprites);
+
+            for (int poolIndex = 0; poolIndex < sprites.getCapacity(); poolIndex++) {
+                Assertions.assertFalse(isMarked(sprites.getSprite(poolIndex)), "No selection circle stays marked.");
+            }
+        }
+    }
+
     @Test
     void rejected_train_raises_mineral_error() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1429,7 +1639,7 @@ final class ClientSessionTest {
 
     @Test
     void trained_unit_raises_unit_ready_notification() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1465,7 +1675,7 @@ final class ClientSessionTest {
 
     @Test
     void blocked_build_site_shows_placement_text_without_sound() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             startMission(session);
@@ -1519,17 +1729,18 @@ final class ClientSessionTest {
     }
 
     /**
-     * A live game whose simulation stops (here an EUD map whose local view nobody supplies, so its first view read stops the frame) still
-     * writes its replay at the stop, with every command executed before the stop and ending at the last completed frame.
+     * A live game whose simulation stops (an EUD map without a supplied local view stops the frame at its first view read) writes its replay
+     * at the stop, with every command executed before the stop and ending at the last completed frame.
      */
     @Test
     void stopped_live_game_writes_replay_up_to_stop(@TempDir @NotNull Path folder) throws IOException {
         Path gameDirectory = ExternalInput.INSTALLATION.getPath();
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, EUD_MAP);
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_WORM_GROWING);
 
         MeleeGameSetup setup = MeleeGameSetup.loadUseMapSettings(map, MELEE_PLAYER_NAME, MELEE_PLAYER_RACE, 0, FASTEST_SPEED);
 
-        try (ClientSession session = ClientSession.startMelee(gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+        try (ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup,
+                                                              ClientSessionScenario.GAME_SEED, null)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
 
@@ -1571,17 +1782,18 @@ final class ClientSessionTest {
 
     /**
      * The replay viewer of an EUD map keeps the replay file's path and ends the game with the EUD error notice at the frame whose replay
-     * branch reads an EUD address without a native region, instead of stopping or playing to the end.
+     * branch reads an EUD address without a classic region; the game neither stops nor plays to the end.
      */
     @Test
     void eud_map_replay_ends_at_its_eud_failure_in_viewer(@TempDir @NotNull Path folder) throws IOException {
         Path gameDirectory = ExternalInput.INSTALLATION.getPath();
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, CIVILIZATION_DEFENSE_MAP);
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_CIVILIZATION_DEFENSE);
 
         Path replay = folder.resolve(LAST_REPLAY_FILE_NAME);
         MeleeGameSetup setup = MeleeGameSetup.loadUseMapSettings(map, MELEE_PLAYER_NAME, MELEE_PLAYER_RACE, 0, GameSpeed.FASTEST);
 
-        try (ClientSession live = ClientSession.startMelee(gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+        try (ClientSession live = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup,
+                                                           ClientSessionScenario.GAME_SEED, null)) {
             live.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             live.startReplay();
             supplyViewerInputs(live.getGame());
@@ -1595,7 +1807,7 @@ final class ClientSessionTest {
             live.saveReplay(replay);
         }
 
-        try (ClientSession viewer = ClientSession.load(gameDirectory, replay)) {
+        try (ClientSession viewer = ClientSession.load(TestWorkUtils.getScope(), gameDirectory, replay)) {
             viewer.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             viewer.startReplay();
 
@@ -1633,12 +1845,13 @@ final class ClientSessionTest {
 
         MeleeGameSetup setup = MeleeGameSetup.load(map, MELEE_PLAYER_NAME, SAVED_GAME_PLAYER_RACE, COMPUTER_RACE, 0, FASTEST_SPEED);
 
-        try (ScrInstallation installation = ScrInstallation.open(gameDirectory)) {
+        try (ScrInstallation installation = ScrInstallation.open(gameDirectory, TestWorkUtils.getCompute())) {
             List<Long> stateDigests = new ArrayList<>();
             int savedFrame;
             Path file = folder.resolve(SAVE_NAME + SaveGameKind.of(setup.isExpansion(), false).getExtension());
 
-            try (ClientSession live = ClientSession.startMelee(gameDirectory, installation, map, setup, ClientSessionScenario.GAME_SEED, null)) {
+            try (ClientSession live = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, installation, map, setup,
+                                                               ClientSessionScenario.GAME_SEED, null)) {
                 live.setSaveDirectory(folder);
                 live.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
                 live.startReplay();
@@ -1771,6 +1984,6 @@ final class ClientSessionTest {
 
         Files.write(replayPath, ReplayFileScenario.encode(header.array(), commands, map.array()));
 
-        return ClientSession.load(ExternalInput.INSTALLATION.getPath(), replayPath);
+        return ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), replayPath);
     }
 }

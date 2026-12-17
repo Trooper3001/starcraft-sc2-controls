@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayLimits;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
@@ -29,10 +30,8 @@ import java.io.IOException;
 import java.util.stream.IntStream;
 
 /**
- * Checks the projectile list updates, the Halo Rockets creation limit and the cover tile of the miss chance of {@link ProjectilePhase}, the
- * unsigned halt distance test of a fast bullet, the creation of a bullet with given target, flingy entry and heading, and its detonation, the
- * held bullets, and the bullets as the slots of an engine projectile pool in the native free-list order, with their flingy motion in the columns
- * of the pool.
+ * Checks the list updates, creation limits, miss chance, braking, creation, detonation and held bullets of {@link ProjectilePhase} and its bullets
+ * as the slots of an engine projectile pool.
  */
 final class ProjectilePhaseTest {
     /**
@@ -65,6 +64,10 @@ final class ProjectilePhaseTest {
      */
     private static final int STATE_HASH_SEED = 1;
     /**
+     * The generation a restore gives the bullet storage.
+     */
+    private static final long RESTORED_GENERATION = 0x1_0000_0002L;
+    /**
      * A target X outside the signed WORD the target field keeps, and a negative target Y.
      */
     private static final int WRAPPED_TARGET_X = 70000;
@@ -75,7 +78,7 @@ final class ProjectilePhaseTest {
     private static final int WRAPPED_REMAINING_TIME = 300;
 
     /**
-     * The native miss chance, out of {@code 256}, against a target on higher ground.
+     * The miss chance, out of {@code 256}, against a target on higher ground.
      */
     private static final int MISS_CHANCE_COVERED = 119;
     /**
@@ -111,6 +114,7 @@ final class ProjectilePhaseTest {
      * The speed after one braking update: {@link #OVERFLOWING_SPEED} less {@link #OVERFLOWING_ACCELERATION}.
      */
     private static final int BRAKED_SPEED = 49999;
+
     /**
      * The target position and heading a created bullet is given, and the order state of a dying bullet.
      */
@@ -118,6 +122,7 @@ final class ProjectilePhaseTest {
     private static final int GIVEN_TARGET_Y = 260;
     private static final int GIVEN_HEADING = 96;
     private static final int DYING_STATE = 5;
+
     /**
      * A small bullet capacity, its native free-list order and the entries a free-list commit adds to it, with their order.
      */
@@ -138,7 +143,7 @@ final class ProjectilePhaseTest {
     private static final int RELEASED_FRAMES = 60;
 
     /**
-     * The sprite effects the image scripts of the aimed bullets may create.
+     * The sprite effects that the iscripts of the aimed bullets may create.
      */
     private static final int SPRITE_EFFECT_CAPACITY = 16;
 
@@ -157,9 +162,11 @@ final class ProjectilePhaseTest {
         Unit source = pool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
         Unit target = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
         boolean active = game.getRandom().setActive(true);
-        ProjectilePhase.Bullet bullet = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES, CombatGameScenario.FIRST_UNIT_X,
-                                                                         CombatGameScenario.FIRST_UNIT_Y, target, 0, 0, ProjectilePhase.WEAPON_FLINGY,
-                                                                         source.getHeading(), CombatGameScenario.INSTRUCTION_LIMIT);
+        ProjectilePhase.Bullet bullet = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES,
+                                                                         CombatGameScenario.FIRST_UNIT_X, CombatGameScenario.FIRST_UNIT_Y,
+                                                                         target, 0, 0,
+                                                                         ProjectilePhase.WEAPON_FLINGY, source.getHeading(),
+                                                                         CombatGameScenario.INSTRUCTION_LIMIT);
 
         game.getRandom().setActive(active);
 
@@ -168,6 +175,20 @@ final class ProjectilePhaseTest {
         return bullet;
     }
 
+
+    @Test
+    void set_generation_should_restore_the_generation_of_the_context_and_of_a_bullet() {
+        ProjectilePhase.Context context = new ProjectilePhase.Context();
+        ProjectilePhase.Bullet bullet = context.getBullet(0);
+
+        Assertions.assertEquals(0, context.getGeneration());
+
+        context.setGeneration(RESTORED_GENERATION);
+        bullet.setGeneration(RESTORED_GENERATION - 1);
+
+        Assertions.assertEquals(RESTORED_GENERATION, context.getGeneration());
+        Assertions.assertEquals(RESTORED_GENERATION - 1, bullet.getGeneration());
+    }
 
     @Test
     void bullet_and_flingy_updates_require_established_lists_and_context() {
@@ -214,7 +235,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void get_miss_chance_should_read_the_cover_tile_under_a_target_sprite_off_the_map() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameMap map = game.getMap();
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -256,7 +277,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void update_bullets_should_brake_when_the_wrapped_halt_distance_reaches_the_waypoint_unsigned() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameFrame frame = game.getFrame();
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -294,7 +315,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void a_created_bullet_takes_the_next_generation_and_its_field_writes_keep_the_native_widths() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameFrame frame = game.getFrame();
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -319,6 +340,15 @@ final class ProjectilePhaseTest {
             Assertions.assertEquals(ScrWeaponIds.GEMINI_MISSILES, first.getWeapon());
             Assertions.assertSame(source, first.getSourceUnit());
 
+            context.setGeneration(RESTORED_GENERATION);
+
+            ProjectilePhase.Bullet restored = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES,
+                                                                               CombatGameScenario.FIRST_UNIT_X, CombatGameScenario.FIRST_UNIT_Y,
+                                                                               CombatGameScenario.INSTRUCTION_LIMIT);
+
+            Assertions.assertNotNull(restored);
+            Assertions.assertEquals(RESTORED_GENERATION + 1, restored.getGeneration(), "the next bullet continues from a restored generation");
+
             long hash = game.getEngineGame().computeStateHash();
 
             first.setTargetPosition(WRAPPED_TARGET_X, NEGATIVE_TARGET_Y);
@@ -334,7 +364,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void create_with_the_source_inputs_should_create_the_bullet_the_source_gives() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             long[] hashes = new long[2];
 
             for (int run = 0; run < hashes.length; run++) {
@@ -366,7 +396,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void create_should_take_the_given_target_flingy_and_heading() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             UnitPool pool = game.getUnitSystem().getUnitPool();
 
@@ -375,12 +405,14 @@ final class ProjectilePhaseTest {
             Unit source = pool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
             Unit target = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
             int otherFlingy = gameData.getWeaponTypes().getFlingyType(ScrWeaponIds.ARCLITE_SHOCK_CANNON);
-            ProjectilePhase.Bullet atPosition = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES, CombatGameScenario.FIRST_UNIT_X,
-                                                                                 CombatGameScenario.FIRST_UNIT_Y, null, GIVEN_TARGET_X,
-                                                                                 GIVEN_TARGET_Y, otherFlingy, GIVEN_HEADING,
+            ProjectilePhase.Bullet atPosition = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES,
+                                                                                 CombatGameScenario.FIRST_UNIT_X, CombatGameScenario.FIRST_UNIT_Y,
+                                                                                 null, GIVEN_TARGET_X, GIVEN_TARGET_Y,
+                                                                                 otherFlingy, GIVEN_HEADING,
                                                                                  CombatGameScenario.INSTRUCTION_LIMIT);
-            ProjectilePhase.Bullet atUnit = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES, CombatGameScenario.FIRST_UNIT_X,
-                                                                             CombatGameScenario.FIRST_UNIT_Y, target, GIVEN_TARGET_X, GIVEN_TARGET_Y,
+            ProjectilePhase.Bullet atUnit = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES,
+                                                                             CombatGameScenario.FIRST_UNIT_X, CombatGameScenario.FIRST_UNIT_Y,
+                                                                             target, GIVEN_TARGET_X, GIVEN_TARGET_Y,
                                                                              ProjectilePhase.WEAPON_FLINGY, GIVEN_HEADING,
                                                                              CombatGameScenario.INSTRUCTION_LIMIT);
 
@@ -398,7 +430,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void detonate_should_start_the_death_and_apply_the_hit_at_once() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             UnitPool pool = game.getUnitSystem().getUnitPool();
 
@@ -408,9 +440,11 @@ final class ProjectilePhaseTest {
             Unit target = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
             int hitPoints = target.getHitPoints();
             boolean active = game.getRandom().setActive(true);
-            ProjectilePhase.Bullet bullet = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES, CombatGameScenario.FIRST_UNIT_X,
-                                                                             CombatGameScenario.FIRST_UNIT_Y, target, 0, 0, ProjectilePhase.WEAPON_FLINGY,
-                                                                             source.getHeading(), CombatGameScenario.INSTRUCTION_LIMIT);
+            ProjectilePhase.Bullet bullet = game.getProjectilePhase().create(source, ScrWeaponIds.GEMINI_MISSILES,
+                                                                             CombatGameScenario.FIRST_UNIT_X, CombatGameScenario.FIRST_UNIT_Y,
+                                                                             target, 0, 0,
+                                                                             ProjectilePhase.WEAPON_FLINGY, source.getHeading(),
+                                                                             CombatGameScenario.INSTRUCTION_LIMIT);
 
             game.getRandom().setActive(active);
 
@@ -432,7 +466,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void update_bullets_should_skip_the_image_script_and_the_order_of_a_held_bullet() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameFrame frame = game.getFrame();
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -490,7 +524,7 @@ final class ProjectilePhaseTest {
     @RequiresInstallation
     @Test
     void a_held_bullet_is_game_state_that_the_snapshot_keeps_and_a_new_bullet_of_its_entry_drops() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameFrame frame = game.getFrame();
             UnitPool pool = game.getUnitSystem().getUnitPool();

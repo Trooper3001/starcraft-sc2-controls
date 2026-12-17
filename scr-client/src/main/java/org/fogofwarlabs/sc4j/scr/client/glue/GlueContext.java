@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.glue;
 
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.catalog.ReleaseStatus;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
@@ -23,7 +24,7 @@ import org.fogofwarlabs.sc4j.scr.data.format.casc.GameLocaleUtils;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceTimers;
 import org.fogofwarlabs.sc4j.scr.game.state.GameCheats;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClient;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceAssets;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -65,7 +66,7 @@ public final class GlueContext {
 
     private boolean multiplayer;
     private boolean beaconLinkSelected;
-    private @Nullable LanClient lanClient;
+    private @Nullable ScrRoomClient roomClient;
     private @Nullable LanLaunch lanLaunch;
     private @Nullable ChannelChat channelChat;
     private @NotNull ChannelChatTexts channelChatTexts;
@@ -84,7 +85,7 @@ public final class GlueContext {
      * @param missionNames the campaign episode entry names ({@code gluHist.json})
      * @param navigator    the glue flow
      * @param flicLayout   the high definition video placements ({@code rez/flc.json})
-     * @param folders      the install folders of IDs, maps and replays
+     * @param folders      the folders of IDs, maps and replays
      * @param settings     the menu choices kept across starts
      */
     public GlueContext(@NotNull ClientContext client,
@@ -125,11 +126,18 @@ public final class GlueContext {
 
         this.multiplayer        = false;
         this.beaconLinkSelected = false;
-        this.lanClient          = null;
+        this.roomClient         = null;
         this.lanLaunch          = null;
         this.channelChat        = null;
         this.channelChatTexts   = new ChannelChatTexts(this.getTextPresenter(), this.getTextLocale());
         this.roomFilter         = new RoomFilter();
+    }
+
+    /**
+     * @return the client's work scope, which the glue's loaders and network clients open their work in
+     */
+    public @NotNull WorkScope getWork() {
+        return this.client.getWork();
     }
 
     /**
@@ -192,7 +200,7 @@ public final class GlueContext {
 
     /**
      * @param tileset a tileset index
-     * @return the client's interface data of the tileset (tile groups, minimap colors), loaded once per run
+     * @return the client's interface data of the tileset (tile groups, minimap colours), loaded once per run
      * @throws IOException if the tileset cannot be read
      */
     public @NotNull InterfaceAssets getTilesetAssets(int tileset) throws IOException {
@@ -306,7 +314,7 @@ public final class GlueContext {
     }
 
     /**
-     * @return the install folders of IDs, maps and replays
+     * @return the folders of IDs, maps and replays
      */
     public @NotNull GlueFolders getFolders() {
         return this.folders;
@@ -343,7 +351,7 @@ public final class GlueContext {
     }
 
     /**
-     * @return {@code true} if Brood War was chosen instead of the original game, {@code false} otherwise
+     * @return {@code true} if Brood War is chosen, {@code false} for StarCraft
      */
     public boolean isExpansion() {
         return this.expansion;
@@ -352,7 +360,7 @@ public final class GlueContext {
     /**
      * Sets the selected game edition.
      *
-     * @param expansion {@code true} for Brood War, {@code false} for the original game
+     * @param expansion {@code true} for Brood War, {@code false} for StarCraft
      */
     public void setExpansion(boolean expansion) {
         this.expansion = expansion;
@@ -422,7 +430,7 @@ public final class GlueContext {
     }
 
     /**
-     * @return {@code true} if the run has a player to play as: the run's account or a chosen local ID, {@code false} for a guest
+     * @return {@code true} if the run has a player to play as: the run's account or a chosen local ID, {@code false} for a guest account
      */
     public boolean hasPlayer() {
         return !this.client.getPlayer().isGuest();
@@ -483,7 +491,7 @@ public final class GlueContext {
     }
 
     /**
-     * @return the screen the multiplayer screens return to after a lobby or a canceled game creation: the channel chat over Beacon.Link, the game list on the local network
+     * @return the screen the multiplayer screens return to after a lobby or a cancelled game creation: the channel chat over Beacon.Link, the game list on the local network
      */
     public GlueNavigator.@NotNull Destination getMultiplayerHome() {
         return this.beaconLinkSelected ? GlueNavigator.Destination.CHANNEL_CHAT : GlueNavigator.Destination.GAME_LIST;
@@ -506,37 +514,37 @@ public final class GlueContext {
     }
 
     /**
-     * @return the LAN client of the multiplayer screens, or {@code null} before the game list opened it
+     * @return the room client of the multiplayer screens, or {@code null} before the game list opened it
      */
-    public @Nullable LanClient getLanClient() {
-        return this.lanClient;
+    public @Nullable ScrRoomClient getRoomClient() {
+        return this.roomClient;
     }
 
     /**
-     * Sets the LAN client, closing the previous one unless it is the same; a new client ends the channel chat of the previous one and
+     * Sets the room client, closing the previous one unless it is the same; a new client ends the channel chat of the previous one and
      * clears the room list's filter.
      *
-     * @param lanClient the client, or {@code null} to close the LAN protocol
+     * @param roomClient the client, or {@code null} to close the multiplayer network
      */
-    public void setLanClient(@Nullable LanClient lanClient) {
-        LanClient previous = this.lanClient;
+    public void setRoomClient(@Nullable ScrRoomClient roomClient) {
+        ScrRoomClient previous = this.roomClient;
         ChannelChat chat = this.channelChat;
 
-        if (chat != null && previous != lanClient) {
+        if (chat != null && previous != roomClient) {
             chat.close();
             this.channelChat      = null;
             this.channelChatTexts = new ChannelChatTexts(this.getTextPresenter(), this.getTextLocale());
         }
 
-        if (previous != lanClient) {
+        if (previous != roomClient) {
             this.roomFilter = new RoomFilter();
         }
 
-        if (previous != null && previous != lanClient) {
+        if (previous != null && previous != roomClient) {
             previous.close();
         }
 
-        this.lanClient = lanClient;
+        this.roomClient = roomClient;
     }
 
     /**
@@ -557,17 +565,16 @@ public final class GlueContext {
     }
 
     /**
-     * Returns the Beacon.Link channel chat of the LAN client's network. It is kept while the client is open, so the chat screen shows its log
-     * again on every visit.
+     * Returns the Beacon.Link channel chat of the room client's network. It is kept while the client is open.
      *
-     * @return the Beacon.Link channel chat of the LAN client's network, or {@code null} before the chat screen opened it
+     * @return the Beacon.Link channel chat of the room client's network, or {@code null} before the chat screen opened it
      */
     public @Nullable ChannelChat getChannelChat() {
         return this.channelChat;
     }
 
     /**
-     * Sets the Beacon.Link channel chat of the LAN client's network, with new shown texts for its entries; {@link #setLanClient} ends it
+     * Sets the Beacon.Link channel chat of the room client's network, with new shown texts for its entries; {@link #setRoomClient} ends it
      * with the client.
      *
      * @param channelChat the chat
@@ -585,7 +592,7 @@ public final class GlueContext {
     }
 
     /**
-     * @return the filter of the Beacon.Link room list, kept while the LAN client is open so that the list shows the same rooms on every visit
+     * @return the filter of the Beacon.Link room list, kept while the room client is open
      */
     public @NotNull RoomFilter getRoomFilter() {
         return this.roomFilter;
@@ -593,21 +600,21 @@ public final class GlueContext {
 
 
     /**
-     * @return the run player's name in games, lobbies and Beacon.Link: the account name, the local ID's name, or the guest name
+     * @return the run player's name in games, lobbies and Beacon.Link: the account name, the local ID's name, or the guest account's name
      */
     public @NotNull String getPlayerName() {
         return this.client.getPlayer().getName();
     }
 
     /**
-     * @return the run player's name as the menus show it: the account name with its tag, the local ID's name, or the guest name
+     * @return the run player's name as the menus show it: the account name with its tag, the local ID's name, or the guest account's name
      */
     public @NotNull String getTaggedPlayerName() {
         return this.client.getPlayer().getTaggedName();
     }
 
     /**
-     * @return the folder of the run player's saved games
+     * @return the folder of the run player's single-player saved games
      */
     public @NotNull Path getSaveDirectory() {
         return this.folders.getSaveDirectory(this.client.getPlayer());

@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.path;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -26,7 +27,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Checks that the local collision appends the destination as a terminal candidate past its candidate capacity, as the native collector does.
+ * Checks that the local collision appends the destination as a terminal candidate past its candidate capacity.
  */
 @RequiresInstallation
 final class PathObstacleCollectorTest {
@@ -34,12 +35,21 @@ final class PathObstacleCollectorTest {
      * The width and height of the test map in tiles.
      */
     private static final int MAP_SIDE_TILES = 32;
+    /**
+     * The tile count of the test map.
+     */
     private static final int TILE_COUNT = MAP_SIDE_TILES * MAP_SIDE_TILES;
     /**
-     * The number of terrain tile groups, the miniature flag bytes and the walkable miniature tiles of the parsed tileset.
+     * The number of terrain tile groups of the parsed tileset.
      */
     private static final int TILE_GROUP_COUNT = 3;
+    /**
+     * The minitile flag bytes of the parsed tileset.
+     */
     private static final int MINIATURE_FLAG_BYTES = 32;
+    /**
+     * The walkable minitiles of the parsed tileset.
+     */
     private static final int WALKABLE_MINIATURE_TILES = 16;
 
     /**
@@ -47,25 +57,38 @@ final class PathObstacleCollectorTest {
      */
     private static final int UNIT_POSITION = 512;
     /**
-     * The Scarab rows above and below the moving Scarab: their first horizontal offset and the last horizontal offset they reach.
+     * The first horizontal offset of the Scarab rows above and below the moving Scarab.
      */
     private static final int ROW_START = -64;
+    /**
+     * The last horizontal offset that the Scarab rows reach.
+     */
     private static final int ROW_END = 64;
     /**
-     * The rows of the first layout: their vertical distance from the moving Scarab and the horizontal spacing of their Scarabs.
+     * The vertical distance of the rows of the first layout from the moving Scarab.
      */
     private static final int NEAR_ROW_DISTANCE = 8;
+    /**
+     * The horizontal spacing of the Scarabs of the first layout.
+     */
     private static final int NEAR_ROW_SPACING = 12;
     /**
-     * The rows of the second layout, whose destination lies in two visited rectangles.
+     * The vertical distance of the rows of the second layout, whose destination lies in two visited rectangles.
      */
     private static final int FAR_ROW_DISTANCE = 16;
+    /**
+     * The horizontal spacing of the Scarabs of the second layout.
+     */
     private static final int FAR_ROW_SPACING = 24;
     /**
-     * The distance of the destination to the left of and above the moving Scarab in the first and in the second layout.
+     * The distance of the destination to the left of and above the moving Scarab in the first layout.
      */
     private static final int NEAR_DESTINATION_DISTANCE = 2;
+    /**
+     * The distance of the destination to the left of and above the moving Scarab in the second layout.
+     */
     private static final int FAR_DESTINATION_DISTANCE = 11;
+
     /**
      * The candidate capacity of the collector.
      */
@@ -83,7 +106,7 @@ final class PathObstacleCollectorTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

@@ -19,7 +19,7 @@ import java.util.List;
  * <p>
  * The panel slides in after its delay, selects Overview when locked and counts the values. Tabs select score
  * categories. OK and Escape stop sounds and slide out; Watch Replay also starts the recorded game.
- * The screen plays the race victory or defeat music and offers replay actions for the completed session.
+ * The screen plays the race's victory or defeat music and offers Save Replay and Watch Replay for the game.
  */
 public final class GlueScoreScreen extends GlueScreen {
     private static final @NotNull String DIALOG = "gluScore";
@@ -54,6 +54,7 @@ public final class GlueScoreScreen extends GlueScreen {
      * The right margin of the last tab's cover with HD graphics.
      */
     private static final int LAST_TAB_COVER_RIGHT_MARGIN = 5;
+
     /**
      * The row portrait position relative to its name control.
      */
@@ -61,39 +62,43 @@ public final class GlueScoreScreen extends GlueScreen {
     private static final int ICON_OFFSET_Y = 20;
     private static final int NAME_CLIP_RIGHT = 156;
     private static final int FORCE_NAME_OFFSET_X = 40;
+
     private static final int ACTIONS_PER_MINUTE_LEFT = 158;
     private static final int ACTIONS_PER_MINUTE_RIGHT = 186;
     private static final int ACTIONS_PER_MINUTE_OFFSET_Y = 4;
+
     /**
      * Offsets of value and score text within their controls.
      */
     private static final int VALUE_TEXT_OFFSET_Y = 2;
     private static final int SCORE_TEXT_OFFSET_X = 4;
+
     /**
-     * {@code iScore} frames: race portraits from {@code 3}, then six frames per player color from {@code 6}.
+     * {@code iScore} frames: race portraits from {@code 3}, then six frames per player colour from {@code 6}.
      */
     private static final int RACE_ICON_FRAME = 3;
+    private static final int MAXIMUM_RACE_ICON = 2;
     private static final int BAR_SOLID_FRAME = 6;
     private static final int BAR_OUTLINE_FRAME = 9;
     private static final int FRAMES_PER_COLOR = 6;
     /**
-     * The gray frame set (color {@code 6}: frames {@code 42} solid, {@code 45} outline) that the extended-color path tints.
+     * The gray frame set (colour {@code 6}: frames {@code 42} solid, {@code 45} outline) that the custom-colour tint draws over.
      */
     private static final int NEUTRAL_COLOR = 6;
     /**
-     * The color multiplier for tinted extended player colors.
+     * The colour multiplier of the custom-colour tint.
      */
     private static final float TINT_FACTOR = 3;
     /**
      * The dialog frame providing the center tile width of score bars.
      */
     private static final int BAR_TILE_FRAME = 133;
+
     /**
-     * The number of player colors read from the minimap color image.
+     * The number of player colours read from the minimap colour image.
      */
     private static final int MINIMAP_COLORS = 12;
     private static final int OPAQUE_WHITE = 0xFFFFFFFF;
-    private static final int MAXIMUM_RACE_ICON = 2;
 
     /**
      * The images of the palette and score folders.
@@ -168,8 +173,8 @@ public final class GlueScoreScreen extends GlueScreen {
     }
 
     /**
-     * @param playerColor a player color index
-     * @return the packed color of the player color, or opaque white for a color without a minimap color
+     * @param playerColor a player colour index
+     * @return the packed colour of the player colour, or opaque white for a colour without a minimap colour
      */
     private int getPlayerColor(int playerColor) {
         return playerColor >= 0 && playerColor < MINIMAP_COLORS ? this.playerColors[playerColor] : OPAQUE_WHITE;
@@ -179,7 +184,7 @@ public final class GlueScoreScreen extends GlueScreen {
     /**
      * Called after the dialog is loaded: hide, disable or fill controls here.
      * <p>
-     * Initializes the score transitions, the music, the counting sounds, the player colors and the score controls.
+     * Initializes the score transitions, the music, the counting sounds, the player colours and the score controls.
      *
      * @param glueContext the shared services
      * @throws IOException if an asset cannot be read
@@ -191,7 +196,9 @@ public final class GlueScoreScreen extends GlueScreen {
         this.rowControls      = this.bindControls(FIRST_ROW_BOX, ROW_CONTROLS * ScoreScreen.MAXIMUM_ROWS);
 
         this.setSwish(SWISH, SWISH_DELAY_MILLISECONDS);
+
         glueContext.getAudio().playMusic(this.score.getMusicTrack());
+
         this.score.setTimers(glueContext.getTimers());
         this.score.setFillListener(new ScoreScreen.FillListener() {
             /**
@@ -329,7 +336,6 @@ public final class GlueScoreScreen extends GlueScreen {
             // Complete the transition before invoking the recorded-game watcher.
             this.leaveTo(this.getContext(), this.replayWatcher);
         } else if (control == ScoreScreen.SAVE_REPLAY_CONTROL && this.score.isEnabled(control)) {
-            // Open the replay-saving popup over the score screen.
             this.showPopup(new GlueSavePopup(this.getPaletteFolder(),
                                              GluePopup.NO_CONSOLE_RACE,
                                              this.replaySaver,
@@ -416,7 +422,7 @@ public final class GlueScoreScreen extends GlueScreen {
             canvas.drawImageColumns(uncheckedTab, left, top + TAB_COVER_OFFSET_Y, Float.NEGATIVE_INFINITY, clipRight);
         }
 
-        // Draw hovered tabs with the highlight code; hotkey letters retain their embedded color code.
+        // Draw hovered tabs with the highlight code; hotkey letters retain their embedded colour code.
         GluePalette palette = this.getPalette();
         int code = control.getId() == this.getHoveredControl() ? DialogPainter.CODE_HIGHLIGHT : DialogPainter.CODE_BUTTON;
 
@@ -487,7 +493,7 @@ public final class GlueScoreScreen extends GlueScreen {
                            int shownRow, int column,
                            @NotNull ControlDefinition control,
                            float left, float top) throws IOException {
-        // A game that keeps its custom colors tints the gray bars with the player's custom color.
+        // A game that keeps its custom colours tints the gray bars with the player's custom colour.
         boolean tinted = row.isCustomColorShown();
         int colorIndex = tinted ? NEUTRAL_COLOR : row.getColor();
         int tint = tinted ? row.getCustomColor() : 0;
@@ -515,13 +521,13 @@ public final class GlueScoreScreen extends GlueScreen {
     }
 
     /**
-     * Draws a three-slice score bar with optional extended-player-color tinting.
+     * Draws a three-slice score bar, optionally tinted with a custom colour.
      *
      * @param canvas the glue canvas
      * @param sheet  the row sheet of the score folder
      * @param frame  the first frame of the bar's three slices
-     * @param tinted whether the slices are tinted with the player color
-     * @param tint   the packed player color of tinted slices
+     * @param tinted whether the slices are tinted with the player's custom colour
+     * @param tint   the packed custom colour of tinted slices
      * @param x      the left edge in interface pixels
      * @param y      the top edge in interface pixels
      * @param length the bar length in interface pixels
@@ -545,7 +551,7 @@ public final class GlueScoreScreen extends GlueScreen {
     }
 
     /**
-     * Draws the race portrait, player-color outline, clipped name, force name and actions per minute.
+     * Draws the race portrait, player-colour outline, clipped name, force name and actions per minute.
      *
      * @param canvas  the glue canvas
      * @param palette the screen palette
@@ -604,7 +610,7 @@ public final class GlueScoreScreen extends GlueScreen {
         int actionsPerMinute = this.score.getActionsPerMinute(row.getPlayer());
 
         if (this.score.hasActionsPerMinute() && actionsPerMinute != 0) {
-            // Center the actions per minute in their column of the dialog, in the small font and the text color.
+            // Center the actions per minute in their column of the dialog, in the small font and the text colour.
             canvas.drawText(GlueCanvas.SMALL_FONT,
                             Integer.toString(actionsPerMinute),
                             dialogLeft + ACTIONS_PER_MINUTE_LEFT, top + ACTIONS_PER_MINUTE_OFFSET_Y,
@@ -617,7 +623,7 @@ public final class GlueScoreScreen extends GlueScreen {
 
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Detaches the score fill timers before releasing the inherited screen resources.
      */

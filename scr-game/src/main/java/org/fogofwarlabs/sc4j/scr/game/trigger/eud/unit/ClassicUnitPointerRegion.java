@@ -85,8 +85,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
 
     /**
      * Creates a {@link ClassicUnitPointerRegion} instance for the unit-list heads {@link #UNIT_LISTS}: first hidden unit, last dying unit, first
-     * active unit, first map revealer, first free slot and last free slot (the tail that the initialization clears and the free-list insertion and
-     * removal then keep, {@link UnitPool#getLastFreeIndex()}).
+     * active unit, first map revealer, first free slot and last free slot ({@link UnitPool#getLastFreeIndex()}).
      *
      * @param pool the unit pool of at least 1700 slots
      * @return the created {@link ClassicUnitPointerRegion} instance
@@ -106,8 +105,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
     }
 
     /**
-     * Creates a {@link ClassicUnitPointerRegion} instance for the owner-list heads {@link #OWNER_LISTS}: the first unit of each owner's list (the
-     * game start clears the twelve pointers; storage initialization prepends).
+     * Creates a {@link ClassicUnitPointerRegion} instance for the owner-list heads {@link #OWNER_LISTS}: the first unit of each owner's list.
      *
      * @param pool the unit pool of at least 1700 slots
      * @return the created {@link ClassicUnitPointerRegion} instance
@@ -280,6 +278,19 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
     }
 
     /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the flagged shadows ({@link ClassicSnapshotUtils#computeShadowsHash}); the unit slots are their owner's.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        return ClassicSnapshotUtils.computeShadowsHash(hash, this.shadowValues, this.shadowSet);
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes the flagged shadows ({@link ClassicSnapshotUtils#writeShadows}); the unit slots are their owner's.
@@ -295,7 +306,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early or holds a shadow outside the region
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

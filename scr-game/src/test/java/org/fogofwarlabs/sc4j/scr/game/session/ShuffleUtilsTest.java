@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayInitialization;
@@ -34,6 +35,7 @@ final class ShuffleUtilsTest {
     private static final @NotNull List<String> ENTRIES = List.of("first", "second", "third", "fourth");
     private static final @NotNull List<String> SHUFFLED_ENTRIES = List.of("first", "third", "fourth", "second");
     private static final int FOUR_ENTRY_SHUFFLE_STATE = 0x15072338;
+
     /**
      * The frame of the live game at which the list is shuffled, before the first creep growth, and the frame the game runs to.
      */
@@ -50,8 +52,7 @@ final class ShuffleUtilsTest {
      * @return the tile IDs
      * @throws IOException if the replay cannot be read
      */
-    private static int @NotNull [] runZergGame(@NotNull GameData gameData, @NotNull Consumer<Game> atShuffleFrame,
-                                               int @NotNull [] creepGrowth) throws IOException {
+    private static int @NotNull [] runZergGame(@NotNull GameData gameData, @NotNull Consumer<Game> atShuffleFrame, int @NotNull [] creepGrowth) throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE)));
         byte[] mapData = replay.getMapData();
 
@@ -94,6 +95,7 @@ final class ShuffleUtilsTest {
         return tiles;
     }
 
+
     @Test
     void shuffle_should_reseed_the_generator_with_the_seed_and_draw_once_per_entry() {
         RuntimeRandom runtimeRandom = new RuntimeRandom(GAME_GENERATOR_STATE);
@@ -106,7 +108,7 @@ final class ShuffleUtilsTest {
     @RequiresInstallation
     @Test
     void shuffle_before_creep_growth_changes_the_creep_variants_as_a_reseed_with_the_seed_does() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int[] plainGrowth = new int[2];
             int[] shuffledGrowth = new int[2];
             int[] reseededGrowth = new int[2];

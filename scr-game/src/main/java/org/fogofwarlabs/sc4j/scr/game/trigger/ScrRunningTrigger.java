@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * Retains one player's mutable execution flags and action cursor independently of its definition.
@@ -47,7 +48,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
      */
     private final class ExecutionRecords implements TriggerRecords {
         /**
-         * @return the number of conditions the trigger walk reads ({@link TriggerDefinition#getConditionCount()})
+         * @return the number of conditions
          */
         @Override
         public int getConditionCount() {
@@ -69,7 +70,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
         }
 
         /**
-         * @return the number of actions the trigger walk reads ({@link TriggerDefinition#getActionCount()})
+         * @return the number of actions
          */
         @Override
         public int getActionCount() {
@@ -132,6 +133,18 @@ public final class ScrRunningTrigger implements RunningTrigger {
                (offset - TriggerRecordCodec.ACTIONS_OFFSET) % TriggerRecordCodec.ACTION_SIZE == TriggerRecordCodec.ACTION_FLAGS_FIELD;
     }
 
+    /**
+     * Tests whether a record offset holds execution state: a byte of the execution flags DWORD, the action cursor or the flags byte of an action,
+     * which holds the action's started bit.
+     *
+     * @param offset the record offset
+     * @return {@code true} if the byte holds execution state, {@code false} otherwise
+     */
+    private static boolean isExecutionStateByte(int offset) {
+        return offset >= TriggerRecordCodec.FLAGS_OFFSET && offset < TriggerRecordCodec.OWNERS_OFFSET ||
+               offset == TriggerRecordCodec.ACTION_INDEX_OFFSET || isActionFlagsByte(offset);
+    }
+
     @NotNull TriggerDefinition definition;
     int executionFlags;
     int currentActionIndex;
@@ -158,6 +171,15 @@ public final class ScrRunningTrigger implements RunningTrigger {
      * Whether a write changed {@link #recordBytes}, which the caller may have supplied ({@link #setRecordBytes}).
      */
     private boolean recordBytesWritten;
+
+    /**
+     * The hash of the written {@link #recordBytes} ({@link #computeStateHash}), current while {@link #recordHashCurrent} is set.
+     */
+    private int recordHash;
+    /**
+     * Whether {@link #recordHash} holds the hash of {@link #recordBytes}, until the next write or snapshot read.
+     */
+    private boolean recordHashCurrent;
 
     /**
      * Creates a {@link ScrRunningTrigger} instance whose started bits come from the definition's action flags.
@@ -190,12 +212,12 @@ public final class ScrRunningTrigger implements RunningTrigger {
 
         this.recordBytes        = null;
         this.recordBytesWritten = false;
+
+        this.recordHash        = 0;
+        this.recordHashCurrent = false;
     }
 
     /**
-     * Returns the engine trigger of the execution: a trigger of the player the execution runs for, whose records are the conditions and actions
-     * of the execution's current definition. It is the same trigger until the execution is bound to another player.
-     *
      * @return the trigger
      * @throws IllegalStateException if the execution is bound to no trigger context
      */
@@ -214,7 +236,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return the player the execution runs for: the owner of the trigger list that holds it, or the player whose trigger walk ran it last
+     * @return the player the trigger runs for
      * @throws IllegalStateException if the execution is bound to no trigger context or the game has no such player
      */
     @Override
@@ -229,7 +251,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return {@code true} if the execution flags hold {@link TriggerFlags#EXECUTION_ACTIONS_RUNNING}, so the next run resumes the actions at the action cursor without testing the conditions, {@code false} if the next run tests the conditions first
+     * @return {@code true} if the actions run and the next run resumes at the action index, {@code false} if the next run tests the conditions
      */
     @Override
     public boolean isRunningActions() {
@@ -237,7 +259,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Sets or clears {@link TriggerFlags#EXECUTION_ACTIONS_RUNNING} in the execution flags.
+     * Sets whether the conditions of the trigger held and its actions run until the last one finished.
      *
      * @param runningActions whether the actions run
      */
@@ -248,7 +270,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return the action cursor: the index of the action the next run resumes at while the actions of the execution run ({@link TriggerFlags#EXECUTION_ACTIONS_RUNNING}); while they do not, the next run tests the conditions first and starts the actions at {@code 0}
+     * @return the index of the action the next run resumes at, {@code 0} while the actions do not run
      */
     @Override
     public int getActionIndex() {
@@ -256,9 +278,9 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Sets the action cursor, truncated to its BYTE.
+     * Sets the index of the action the next run resumes at.
      *
-     * @param actionIndex the action index: while the actions of the execution run ({@link TriggerFlags#EXECUTION_ACTIONS_RUNNING}), the next run resumes the actions there, at {@code 0} too; the conditions are tested first only while the actions do not run
+     * @param actionIndex the action index, {@code 0} while the actions do not run
      */
     @Override
     public void setActionIndex(int actionIndex) {
@@ -266,7 +288,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return {@code true} if the started bit of the action at the cursor is set, {@code false} otherwise
+     * @return {@code true} if a wait action of the trigger started a wait and waits for it to end, {@code false} otherwise
      */
     @Override
     public boolean isWaiting() {
@@ -276,7 +298,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Sets or clears the started bit of the action at the cursor; a cursor past the actions has none.
+     * Sets whether a wait action of the trigger started a wait and waits for it to end.
      *
      * @param waiting whether the wait action waits
      */
@@ -290,9 +312,8 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Returns the wait the wait actions of the trigger start and wait for: the wait of the player the execution runs for in the trigger globals
-     * ({@link ScrTriggerContext#getWait(int)}), which every execution of the player shares, in milliseconds of game time. It is the same wait
-     * until the execution is bound to another player.
+     * Returns the wait the wait actions of the trigger start and wait for: the trigger's own or one shared by a wider owner. The same wait is
+     * returned on every call.
      *
      * @return the wait
      * @throws IllegalStateException if the execution is bound to no trigger context
@@ -303,7 +324,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return {@code true} if the execution flags hold {@link TriggerFlags#EXECUTION_PRESERVE}, {@code false} otherwise
+     * @return {@code true} if the trigger runs again each time its conditions hold, {@code false} if it is done after one run
      */
     @Override
     public boolean isRepeating() {
@@ -311,7 +332,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Sets or clears {@link TriggerFlags#EXECUTION_PRESERVE} in the execution flags.
+     * Sets whether the trigger runs again each time its conditions hold.
      *
      * @param repeating whether the trigger repeats
      */
@@ -322,7 +343,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * @return {@code true} if the execution flags hold {@link TriggerFlags#EXECUTION_DISABLED}, so the trigger walk skips the record, {@code false} otherwise
+     * @return {@code true} if the trigger ran and does not repeat, {@code false} otherwise
      */
     @Override
     public boolean isDone() {
@@ -330,7 +351,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
     }
 
     /**
-     * Sets or clears {@link TriggerFlags#EXECUTION_DISABLED} in the execution flags.
+     * Sets whether the trigger is done.
      *
      * @param done whether the trigger is done
      */
@@ -346,7 +367,8 @@ public final class ScrRunningTrigger implements RunningTrigger {
      * @param recordBytes the 2400 record bytes, matching {@link #definition}
      */
     void setRecordBytes(byte @NotNull [] recordBytes) {
-        this.recordBytes = recordBytes;
+        this.recordBytes       = recordBytes;
+        this.recordHashCurrent = false;
     }
 
     /**
@@ -390,6 +412,8 @@ public final class ScrRunningTrigger implements RunningTrigger {
 
         this.recordBytes        = null;
         this.recordBytesWritten = false;
+
+        this.recordHashCurrent = false;
     }
 
     /**
@@ -399,8 +423,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
      * @return the unsigned byte the node memory shows
      */
     int readByte(int offset) {
-        if (this.recordBytes == null || (offset >= TriggerRecordCodec.FLAGS_OFFSET && offset < TriggerRecordCodec.OWNERS_OFFSET) ||
-            offset == TriggerRecordCodec.ACTION_INDEX_OFFSET || isActionFlagsByte(offset)) {
+        if (this.recordBytes == null || isExecutionStateByte(offset)) {
             return TriggerRecordCodec.readByte(this, offset);
         }
 
@@ -420,16 +443,14 @@ public final class ScrRunningTrigger implements RunningTrigger {
 
         if (offset < TriggerRecordCodec.ACTIONS_OFFSET) {
             int index = offset / TriggerRecordCodec.CONDITION_SIZE;
+            int position = index * TriggerRecordCodec.CONDITION_SIZE;
 
-            this.definition = this.definition.withCondition(index,
-                                                            TriggerRecordCodec.decodeCondition(bytes, index * TriggerRecordCodec.CONDITION_SIZE));
+            this.definition = this.definition.withCondition(index, TriggerRecordCodec.decodeCondition(bytes, position));
         } else if (offset < TriggerRecordCodec.FLAGS_OFFSET) {
             int index = (offset - TriggerRecordCodec.ACTIONS_OFFSET) / TriggerRecordCodec.ACTION_SIZE;
+            int position = TriggerRecordCodec.ACTIONS_OFFSET + index * TriggerRecordCodec.ACTION_SIZE;
 
-            this.definition = this.definition.withAction(index,
-                                                         TriggerRecordCodec.decodeAction(bytes,
-                                                                                         TriggerRecordCodec.ACTIONS_OFFSET +
-                                                                                         index * TriggerRecordCodec.ACTION_SIZE));
+            this.definition = this.definition.withAction(index, TriggerRecordCodec.decodeAction(bytes, position));
 
             if (isActionFlagsByte(offset)) {
                 this.startedActions = updateStartedAction(this.startedActions, index, value);
@@ -486,33 +507,36 @@ public final class ScrRunningTrigger implements RunningTrigger {
 
         for (int changed = changedConditions; changed != 0; changed &= changed - 1) {
             int index = Integer.numberOfTrailingZeros(changed);
+            int position = index * TriggerRecordCodec.CONDITION_SIZE;
 
-            this.definition = this.definition.withCondition(index,
-                                                            TriggerRecordCodec.decodeCondition(bytes, index * TriggerRecordCodec.CONDITION_SIZE));
+            this.definition = this.definition.withCondition(index, TriggerRecordCodec.decodeCondition(bytes, position));
         }
 
         for (long changed = changedActions; changed != 0; changed &= changed - 1) {
             int index = Long.numberOfTrailingZeros(changed);
+            int position = TriggerRecordCodec.ACTIONS_OFFSET + index * TriggerRecordCodec.ACTION_SIZE;
 
-            this.definition = this.definition.withAction(index,
-                                                         TriggerRecordCodec.decodeAction(bytes,
-                                                                                         TriggerRecordCodec.ACTIONS_OFFSET +
-                                                                                         index * TriggerRecordCodec.ACTION_SIZE));
+            this.definition = this.definition.withAction(index, TriggerRecordCodec.decodeAction(bytes, position));
         }
     }
 
     /**
-     * Writes the execution: its record bytes with the execution flags, the cursor and the started bits ({@link TriggerRecordCodec#exportRecord}),
-     * the player it runs for, the record bytes it keeps and whether a write changed them.
+     * Writes the execution: the player it runs for, the execution flags, the cursor, the started bits, whether it keeps record bytes, then the
+     * kept record bytes, from which its definition is decoded, or else its record bytes with the execution state
+     * ({@link TriggerRecordCodec#exportRecord}), and whether a write changed the kept record bytes.
      *
      * @param writer the writer of the snapshot
      */
     void writeSnapshot(@NotNull StateSnapshotWriter writer) {
-        writer.writeBytes(TriggerRecordCodec.exportRecord(this));
         writer.writeInt(this.player);
+        writer.writeInt(this.executionFlags);
+        writer.writeInt(this.currentActionIndex);
+        writer.writeLong(this.startedActions);
 
         if (writer.writePresence(this.recordBytes)) {
             writer.writeBytes(this.recordBytes);
+        } else {
+            writer.writeBytes(TriggerRecordCodec.exportRecord(this));
         }
 
         writer.writeBoolean(this.recordBytesWritten);
@@ -520,48 +544,77 @@ public final class ScrRunningTrigger implements RunningTrigger {
 
     /**
      * Reads the values written by {@link #writeSnapshot} back into this execution, which stays the execution its trigger list and the classic
-     * trigger lists hold.
+     * trigger lists hold. Kept record bytes equal to the written ones stay with the definition decoded from them; other written bytes are
+     * decoded again.
      *
-     * @param reader the reader of the snapshot
+     * @param reader  the reader of the snapshot
+     * @param scratch the array of {@link TriggerRecordCodec#RECORD_SIZE} bytes that takes the written record bytes, overwritten
      * @throws IOException if the snapshot ends early or holds record bytes of another size
      */
-    void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
-        byte[] record = new byte[TriggerRecordCodec.RECORD_SIZE];
-
-        reader.readBytes(record);
-
-        ScrRunningTrigger decoded = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(record, 0), record, 0);
+    void readSnapshot(@NotNull StateSnapshotReader reader, byte @NotNull [] scratch) throws IOException {
         int restoredPlayer = reader.readInt();
+        int restoredFlags = reader.readInt();
+        int restoredActionIndex = reader.readInt();
+        long restoredStartedActions = reader.readLong();
+        boolean kept = reader.readBoolean();
 
-        this.reset(decoded.definition, decoded.executionFlags, decoded.currentActionIndex, decoded.startedActions);
+        reader.readBytes(scratch);
+
+        byte[] keptBytes = null;
+        TriggerDefinition restoredDefinition;
+
+        if (kept && this.recordBytes != null && Arrays.equals(this.recordBytes, scratch)) {
+            keptBytes          = this.recordBytes;
+            restoredDefinition = this.definition;
+        } else {
+            restoredDefinition = TriggerRecordCodec.decodeDefinition(scratch, 0);
+
+            if (kept) {
+                keptBytes = scratch.clone();
+            }
+        }
+
+        this.reset(restoredDefinition, restoredFlags, restoredActionIndex, restoredStartedActions);
 
         if (this.player != restoredPlayer) {
             this.player  = restoredPlayer;
             this.trigger = null;
         }
 
-        byte[] restoredBytes = reader.readBoolean() ? reader.readByteArray() : null;
-
-        if (restoredBytes != null && restoredBytes.length != TriggerRecordCodec.RECORD_SIZE) {
-            throw Exceptions.newIOException("Invalid trigger record length {0} in the state snapshot.", restoredBytes.length);
-        }
-
-        this.recordBytes        = restoredBytes;
+        this.recordBytes        = keptBytes;
         this.recordBytesWritten = reader.readBoolean();
     }
 
     /**
-     * Adds the definition and execution state of this execution to a diagnostic hash.
+     * Adds what {@link #writeSnapshot} writes to a diagnostic hash: the definition of this execution, its execution state, the player it runs for,
+     * whether it keeps record bytes, whether a write changed them and the written record bytes. Kept record bytes that no write changed are the
+     * bytes the definition was decoded from and add only their presence. The hash of the written record bytes is kept until the next write or
+     * snapshot read.
      *
      * @param hash the preceding hash
      * @return the hash including this execution
      */
     int computeStateHash(int hash) {
+        byte[] bytes = this.recordBytes;
+
         hash = this.definition.computeStateHash(hash);
         hash = HASH_MULTIPLIER * hash + this.executionFlags;
         hash = HASH_MULTIPLIER * hash + this.currentActionIndex;
+        hash = HASH_MULTIPLIER * hash + Long.hashCode(this.startedActions);
+        hash = HASH_MULTIPLIER * hash + this.player;
+        hash = HASH_MULTIPLIER * hash + (bytes == null ? 0 : 1);
+        hash = HASH_MULTIPLIER * hash + (this.recordBytesWritten ? 1 : 0);
 
-        return HASH_MULTIPLIER * hash + Long.hashCode(this.startedActions);
+        if (bytes == null || !this.recordBytesWritten) {
+            return hash;
+        }
+
+        if (!this.recordHashCurrent) {
+            this.recordHash        = Arrays.hashCode(bytes);
+            this.recordHashCurrent = true;
+        }
+
+        return HASH_MULTIPLIER * hash + this.recordHash;
     }
 
     /**
@@ -594,6 +647,7 @@ public final class ScrRunningTrigger implements RunningTrigger {
         }
 
         this.recordBytesWritten = true;
+        this.recordHashCurrent  = false;
 
         return bytes;
     }

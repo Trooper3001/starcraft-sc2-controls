@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.client.ClientSession;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerColorRows;
@@ -21,7 +22,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Checks the Shift+Tab cycle of the player color mode and that the mode carries from one game into the next.
+ * Checks the Shift+Tab cycle of the player colour mode and that the mode carries from one game into the next.
  */
 final class PlayerColorModeTest {
     private static final @NotNull String MELEE_MAP_FILE = "(2)Bottleneck.scm";
@@ -29,7 +30,10 @@ final class PlayerColorModeTest {
     private static final int GAMES = 2;
 
     /**
-     * Returns the slot of the computer player.
+     * Finds the slot of the computer player.
+     *
+     * @param players the player table
+     * @return the slot of the first computer player
      */
     private static int findComputer(@NotNull PlayerTable players) {
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
@@ -88,7 +92,7 @@ final class PlayerColorModeTest {
         for (int game = 0; game < GAMES; game++) {
             MeleeGameSetup setup = MeleeGameSetup.load(map, PLAYER_NAME, "terran", "zerg", 0, GameSpeed.FASTEST);
 
-            try (ClientSession session = ClientSession.startMelee(gameDirectory, map, setup, null)) {
+            try (ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup, null)) {
                 session.setPlayerColorMode(mode);
                 session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
                 session.startReplay();
@@ -107,7 +111,7 @@ final class PlayerColorModeTest {
                                         "game " + game + ": the computer");
                 Assertions.assertNotEquals(localColor, computerColor, "game " + game + ": own teal and enemy red");
 
-                // The classic graphics take the rows whose first byte gives the shown colors.
+                // SD graphics take the rows whose first byte gives the shown colours.
                 byte[] rows = new byte[PlayerColorRows.UNIT_ROW * PlayerTable.PLAYER_SLOTS];
 
                 session.copyShownRows(rows);

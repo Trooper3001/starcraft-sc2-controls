@@ -12,7 +12,7 @@ import java.nio.ByteOrder;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Places and animates HD foliage with a dedicated xorshift generator seeded from the map seed. Resource footprints block the placed foliage
+ * Places and animates HD foliage with a dedicated xorshift generator seeded from the game seed. Resource footprints block the placed foliage
  * independently of simulation randomness.
  */
 final class HdFoliage {
@@ -96,13 +96,18 @@ final class HdFoliage {
     private static final int BIT_SET_BIT_MASK = 7;
 
     /**
-     * The game pixels of a tile.
+     * The map pixels of a tile.
      */
     private static final float TILE_SIZE = 32.0f;
+    private static final int INITIAL_COVERED_CAPACITY = 64;
+
+    /**
+     * The rate of the exponential visibility draw and the draw a visible foliage reaches.
+     */
     private static final float DISTRIBUTION_LAMBDA = 1.618033f;
     private static final float DISTRIBUTION_THRESHOLD = 0.8f;
+
     private static final float MILLISECONDS_PER_SECOND = 1000.0f;
-    private static final int INITIAL_COVERED_CAPACITY = 64;
 
     /**
      * The shifts of the foliage xorshift generator.
@@ -163,7 +168,7 @@ final class HdFoliage {
         ByteBuffer foliage = ByteBuffer.wrap(contents).order(ByteOrder.LITTLE_ENDIAN);
         int entryCount = foliage.getInt(FOL_ENTRY_COUNT_OFFSET);
 
-        // The loader rejects a .fol whose type count differs from foliage.bin.
+        // A .fol whose type count differs from foliage.bin gives no foliage.
         if (foliage.getInt(FOL_TYPE_COUNT_OFFSET) != typeCount) {
             return null;
         }
@@ -194,9 +199,9 @@ final class HdFoliage {
      * @param low       the low bound in tiles
      * @param high      the high bound as a fraction of the footprint
      * @param tiles     the footprint along the axis in tiles
-     * @param frameSize the frame size along the axis in game pixels
+     * @param frameSize the frame size along the axis in map pixels
      * @param scale     the placement scale
-     * @return the offset in game pixels
+     * @return the offset in map pixels
      */
     private static short pickRandomOffset(int @NotNull [] draw, float low, float high, float tiles, int frameSize, float scale) {
         int state = draw[0];
@@ -247,6 +252,7 @@ final class HdFoliage {
 
         return (float) ((double) (unsigned % UNIT_MODULUS + 1) / UNIT_DIVISOR);
     }
+
 
     private final float @NotNull [] typeFloats;
     private final int @NotNull [] typeInts;
@@ -362,7 +368,7 @@ final class HdFoliage {
 
     /**
      * @param tile the row-major tile index
-     * @return the horizontal placement offset in game pixels
+     * @return the horizontal placement offset in map pixels
      */
     int getOffsetX(int tile) {
         return this.offsetX[tile];
@@ -370,7 +376,7 @@ final class HdFoliage {
 
     /**
      * @param tile the row-major tile index
-     * @return the vertical placement offset in game pixels
+     * @return the vertical placement offset in map pixels
      */
     int getOffsetY(int tile) {
         return this.offsetY[tile];
@@ -596,8 +602,9 @@ final class HdFoliage {
                 }
             }
 
-                                this.maximumWidth  = Math.max(this.maximumWidth, tilesWide);
-                                this.maximumHeight = Math.max(this.maximumHeight, tilesHigh);
+            this.maximumWidth  = Math.max(this.maximumWidth, tilesWide);
+            this.maximumHeight = Math.max(this.maximumHeight, tilesHigh);
+
             this.flags[tile] |= FLAG_PLACED;
         }
 

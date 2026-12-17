@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.path;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -36,7 +37,7 @@ final class UnitPathUpdateTest {
     private static final int MAP_SIDE_TILES = 32;
     private static final int TILE_COUNT = MAP_SIDE_TILES * MAP_SIDE_TILES;
     /**
-     * The number of terrain tile groups, the miniature flag bytes and the walkable miniature tiles of the parsed tileset.
+     * The number of terrain tile groups, the minitile flag bytes and the walkable minitiles of the parsed tileset.
      */
     private static final int TILE_GROUP_COUNT = 3;
     private static final int MINIATURE_FLAG_BYTES = 32;
@@ -64,7 +65,7 @@ final class UnitPathUpdateTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

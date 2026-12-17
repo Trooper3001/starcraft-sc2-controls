@@ -14,16 +14,18 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 
 /**
- * Creates the marine-filled game and replaces its selection for the tests of the control-group and history hotkey records.
+ * Creates a game full of marines and replaces its selection for the control-group and history hotkey tests.
  */
 final class ControlGroupScenario {
-    private static final int UNIT_POOL_CAPACITY = 16;
     private static final int MAP_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int MAP_TILESET = 0;
+
     private static final int RANDOM_SEED = 1;
-    private static final int UNIT_POSITION = 100;
+    private static final int UNIT_POOL_CAPACITY = 16;
     private static final int LOCAL_PLAYER_INDEX = 8;
+
+    private static final int UNIT_POSITION = 100;
 
     /**
      * Creates a {@link Game} instance on an empty map whose whole unit pool holds guarding marines of player {@code 0}.
@@ -59,10 +61,10 @@ final class ControlGroupScenario {
     }
 
     /**
-     * Replaces the selection of player {@code 0} with the units at the supplied pool indices.
+     * Replaces the selection of player {@code 0} with the units at the supplied pool slots.
      *
      * @param game        the game whose selection is replaced
-     * @param poolIndices the pool indices of the units to select
+     * @param poolIndices the pool slots of the units to select
      */
     static void selectUnits(@NotNull Game game, int @NotNull ... poolIndices) {
         long[] handles = new long[poolIndices.length];

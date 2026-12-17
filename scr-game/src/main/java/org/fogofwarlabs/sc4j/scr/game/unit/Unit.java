@@ -2,19 +2,21 @@ package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
 import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.UnitLifecycleState;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
 import org.fogofwarlabs.sc4j.scr.game.combat.ScrShieldLayer;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyEntity;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotion;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
+import org.fogofwarlabs.sc4j.scr.game.movement.*;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
@@ -31,7 +33,7 @@ import java.util.Objects;
  * and hangar state, status effects and its links to other game objects.
  * <p>
  * The SC:R unit is the engine {@link org.fogofwarlabs.sc4j.engine.entity.Unit} of its slot, so the engine systems and hooks take it as
- * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD stay the stores that EUD and the native
+ * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD are the stores that EUD and the native
  * tables address ({@link #getOwnerIndex()}, {@link #getUnitId()}); each of their setters also sets the engine owner and type, the
  * game's player of the owner BYTE ({@link UnitPool#getPlayer(int)}) and the SC:R identity of the unit type WORD, so the engine fields
  * always name the native values.
@@ -46,7 +48,7 @@ import java.util.Objects;
  * {@link UnitBaseState}, {@link UnitVitals}, {@link UnitOrderState}, {@link UnitCombatState}, {@link UnitStatusState}, {@link UnitBuildState},
  * {@link UnitMovementState}, {@link UnitCargoState}, {@link FlingyMotion}, {@link UnitSpareState}, {@link UnitLinks}, {@link UnitObjectLinks},
  * {@link ComputerUnitRecord} and {@link UnitStatusTimers} and the SC:R systems of the native union define them, and the local interface bytes (the
- * alert mark and the local event bytes) are local columns of the pool, which follow the local player ({@link UnitInterfaceState}). The accessors
+ * alert mark and the local event bytes) are columns of the pool that follow the local player ({@link UnitInterfaceState}). The accessors
  * read and write the columns; a link to a unit holds the slot index of the linked unit, so a unit links only units of its own pool, a link to a
  * sprite, sprite effect or order holds its entity index in the pool of its kind the unit pool is bound to, and the computer record holds its kind
  * and index in the record pools the unit pool is bound to ({@link ComputerUnitRecord#encodeReference}). The order type follows the primary order
@@ -70,7 +72,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      */
     public static final int HANGAR_LIST_COUNT = 2;
     /**
-     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break script
+     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break iscript
      * section activates the queue again while it is set.
      */
     public static final int USER_ACTION_ORDER_DONE = 0x1;
@@ -116,20 +118,20 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      */
     public static final int SPELL_COOLDOWN_MASK = 0xFF << SPELL_COOLDOWN_SHIFT;
     /**
-     * The order signal bit ({@link #getOrderSignal()}) a sprite script sets when the scripted action of the order ends: a
+     * The order signal bit ({@link #getOrderSignal()}) the iscript sets when the scripted action of the order ends: a
      * Scarab or Spider Mine explosion, a door, trap or warp animation, a turret attack.
      */
     public static final int ORDER_SIGNAL_ACTION_DONE = 0x1;
     /**
-     * The order signal bit a sprite script sets when a spell cast or a missile launch ends.
+     * The order signal bit the iscript sets when a spell cast or a missile launch ends.
      */
     public static final int ORDER_SIGNAL_CAST_DONE = 0x2;
     /**
-     * The order signal bit a sprite script sets when a cloak, burrow, morph or merge animation ends.
+     * The order signal bit the iscript sets when a cloak, burrow, morph or merge animation ends.
      */
     public static final int ORDER_SIGNAL_ANIMATION_DONE = 0x4;
     /**
-     * The order signal bit a sprite script sets when the lift-off or landing animation of a building ends.
+     * The order signal bit the iscript sets when the lift-off or landing animation of a building ends.
      */
     public static final int ORDER_SIGNAL_LIFT_DONE = 0x10;
     /**
@@ -262,7 +264,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * @return the native unit type WORD, the units.dat entry of the unit type or any value EUD wrote
+     * @return the native unit type WORD, the {@code units.dat} entry of the unit type or any value EUD wrote
      */
     public int getUnitId() {
         return this.pool.getUnitTypes().get(this.getIndex());
@@ -270,8 +272,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
     /**
      * Sets the native unit type WORD. A unit in the engine unit lifecycle changes its engine type there ({@link UnitPool#changeType}): to the
-     * content type of the value, a units.dat entry or a unit type added after them, or to no type for a value without one, which the unit keeps as
-     * its native type WORD. A unit outside the lifecycle gets the engine type of its value when the pool announces it
+     * content type of the value, a {@code units.dat} entry or a unit type added after them, or to no type for a value without one, which the
+     * unit keeps as its native type WORD. A unit outside the lifecycle gets the engine type of its value when the pool announces it
      * ({@link UnitPool#commitInitializedUnit}).
      *
      * @param value the unit type, truncated to a WORD
@@ -561,7 +563,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Sets the acceleration per tick, narrowed to its native WORD.
+     * Sets the acceleration per frame, narrowed to its native WORD.
      *
      * @param acceleration the acceleration, fixed-point with eight fraction bits, truncated to sixteen bits
      */
@@ -771,7 +773,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * @return the retained kill count integer; left out of the SC:R unit hash ({@link #computeStateHash(long)})
+     * @return the kill count integer; left out of the SC:R unit hash ({@link #computeStateHash(long)})
      */
     public int getKillCount() {
         return this.pool.getKillCounts().get(this.getIndex());
@@ -780,7 +782,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     /**
      * Sets the kill count.
      *
-     * @param value the kill count integer, retained without narrowing
+     * @param value the kill count integer, kept without narrowing
      */
     public void setKillCount(int value) {
         this.pool.getKillCounts().set(this.getIndex(), value);
@@ -890,7 +892,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     /**
      * Sets the current command-panel button set without changing the unit type.
      *
-     * @param value the ID truncated to its original unsigned WORD
+     * @param value the button-set ID, truncated to a WORD
      */
     public void setCurrentButtonSet(int value) {
         this.pool.getCurrentButtonSets().set(this.getIndex(), value & WORD_MASK);
@@ -1421,7 +1423,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Sets only the secondary-order BYTE, as a raw memory write does.
+     * Sets only the secondary-order BYTE, as an EUD write and a saved game load do; the secondary-order position stays.
      *
      * @param value the order ID in the low eight bits
      */
@@ -1493,7 +1495,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * @return the retained classic-layout unused byte
+     * @return the classic-layout unused byte
      */
     public int getClassicUnusedByte() {
         return this.pool.getClassicUnusedBytes().get(this.getIndex());
@@ -1510,8 +1512,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
     /**
      * Returns the under-attack area mark: the local attack alert sets it to {@code 100} on every unit near an alerted one and suppresses a new alert
-     * of a marked unit; the interface tick decrements it on every unit each {@code 100} ms tick. The unit initializer clears it. It is local
-     * interface state, a local column of the pool ({@link UnitInterfaceState#ALERT_MARK_COLUMN}).
+     * of a marked unit; each interface tick ({@code 100} ms) decrements it on every unit. The unit initializer clears it. It is local
+     * interface state, a column of the machine's scope ({@link UnitInterfaceState#ALERT_MARK_COLUMN}).
      *
      * @return the mark, {@code 0} when unmarked
      */
@@ -1538,7 +1540,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     /**
      * Sets the order signal flags.
      *
-     * @param orderSignal the new order signal flags
+     * @param orderSignal the order signal flags, truncated to a BYTE
      */
     public void setOrderSignal(int orderSignal) {
         this.pool.getOrderSignals().set(this.getIndex(), orderSignal & BYTE_MASK);
@@ -1913,6 +1915,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the unit type of one build queue slot.
+     *
      * @param index the queue slot from {@code 0} through {@code 4}
      * @return the queued {@code units.dat} type, or {@code 228} for an empty slot
      * @throws IllegalArgumentException if the index is outside {@code 0..4}
@@ -2271,12 +2275,12 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Reads the signed side count used by Larva placement without duplicating its shared storage.
+     * Returns the signed count of one Larva placement side.
      * <p>
      * Side {@code 0} uses the same WORD as {@link #getResources()}.
      *
      * @param side the side index: left {@code 0}, upper {@code 1}, right {@code 2}, lower {@code 3}
-     * @return the retained signed 16-bit count, including negative values
+     * @return the signed 16-bit count, including negative values
      * @throws IllegalArgumentException if the side is outside {@code 0..3}
      */
     public int getLarvaSideCount(int side) {
@@ -2382,7 +2386,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     /**
      * Sets the resource amount.
      *
-     * @param resources the new resource amount
+     * @param resources the resource amount, truncated to a WORD
      */
     public void setResources(int resources) {
         this.pool.getResourceAmounts().set(this.getIndex(), resources & WORD_MASK);
@@ -2695,6 +2699,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
 
 
     /**
+     * Returns the base handle of one loaded unit slot.
+     *
      * @param position the transport slot from {@code 0} through {@code 7}
      * @return the unsigned base handle WORD, before capacity-dependent extension bits
      * @throws IndexOutOfBoundsException if the position is outside {@code 0..7}
@@ -2764,6 +2770,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the first unit of one hangar list.
+     *
      * @param outside whether to read the list of units outside the hangar
      * @return the first Interceptor or Scarab inside or outside the hangar, or {@code null}
      */
@@ -2783,6 +2791,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the number of units of one hangar list.
+     *
      * @param outside whether to count units outside the hangar
      * @return the number of Interceptors or Scarabs inside or outside
      */
@@ -3081,6 +3091,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
+     * Returns the timer of one Acid Spore slot.
+     *
      * @param index the Acid Spore slot from {@code 0} through {@code 8}
      * @return the unsigned timer byte
      * @throws IndexOutOfBoundsException if the index is outside {@code 0..8}
@@ -3361,7 +3373,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
      * Stores the next speed of an iscript movement; a changed speed also updates the current speed and the velocity along the movement
      * direction.
      *
-     * @param speed the DWORD speed after the speed modifiers ({@link org.fogofwarlabs.sc4j.scr.game.movement.UnitSpeed#calculateModifiedSpeed}), in
+     * @param speed the DWORD speed after the speed modifiers ({@link UnitSpeed#calculateModifiedSpeed}), in
      *              units with eight fraction bits
      */
     public void applyIscriptMovementSpeed(int speed) {
@@ -3416,7 +3428,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     /**
      * Tests whether the sprite position and destination share a terrain component.
      *
-     * @param regions   the established terrain regions
+     * @param regions   the terrain regions
      * @param positionX the destination horizontal coordinate
      * @param positionY the destination vertical coordinate
      * @return {@code true} if the positions share a component, {@code false} otherwise
@@ -3459,29 +3471,50 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+     * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+     * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+     * every part before it and before every part after it, as a single writer writes it.
      * <p>
-     * Mixes the engine unit state, then the SC:R unit hash of {@link #computeStateHash(long)}, started from {@code 0}.
+     * Writing reads only the fields of this entity.
      *
-     * @param hash the hash being computed
+     * @return {@code true}
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
-        super.contributeStateHash(hash);
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Mixes this part of the simulation state into the hash: the position, the owner, the type
+     * ({@link ContentType#hashOf}), the lifecycle state and the release time.
+     * <p>
+     * After them, mixes the SC:R unit hash of {@link #computeStateHash(long)}, started from {@code 0}.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        super.contributeStateHash(hash, scope);
 
         hash.mixLong(this.computeStateHash(0L));
     }
 
     /**
-     * Mixes the selected simulation fields and relationships into a domain-state hash without allocating.
+     * Mixes the simulation fields and links of the unit into a state hash. A sprite link mixes only whether it names a sprite, as the sprite pool is
+     * of the machine's scope. The unit pool columns of the machine's scope stay out ({@link StateScope#MACHINE}): the button set, the wireframe
+     * randomizer, the secondary-order position and the classic event bytes; the full state hash holds them through the unit pool.
      *
      * @param hash the preceding state hash
-     * @return the hash including this unit's semantic state
+     * @return the hash including the unit state
      */
     public long computeStateHash(long hash) {
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getPreviousPsiProviders().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextPsiProviders().get(this.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getPsiFieldSprites().get(this.getIndex()) + 1);
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getPsiFieldSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
         hash = STATE_HASH_MULTIPLIER * hash + this.getUnitId();
         hash = STATE_HASH_MULTIPLIER * hash + this.getOwnerIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPositionX();
@@ -3555,15 +3588,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getThirdLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getFourthLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrderState();
-
-        if (this.getSecondaryOrderPosition() != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrderPosition();
-        }
-
-        if (this.getClassicEventBytes() != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.getClassicEventBytes();
-        }
-
         hash = STATE_HASH_MULTIPLIER * hash + this.getMovementDestinationCountdown();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPathRecalculationCountdown();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPathCollisionFlags();
@@ -3579,7 +3603,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getCreepTimer();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCarryingFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getLastAttackingPlayer();
-        hash = STATE_HASH_MULTIPLIER * hash + this.getWireframeRandomizer();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCloakCounter();
         hash = STATE_HASH_MULTIPLIER * hash + this.getParasiteFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getBlindnessState();
@@ -3593,7 +3616,6 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionDirection();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellY();
-        hash = STATE_HASH_MULTIPLIER * hash + this.getCurrentButtonSet();
         hash = STATE_HASH_MULTIPLIER * hash + this.getHighlightedOrderCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getUserActionFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSpellTargetFlags();
@@ -3639,7 +3661,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
             hash = STATE_HASH_MULTIPLIER * hash + this.getAcidSporeTimer(index);
         }
 
-        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSprites().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSubunits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getOrderTargetUnits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getParentUnits().get(this.getIndex());
@@ -3705,9 +3727,10 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Resets lifetime, Defensive Matrix health and the eight contiguous status durations before inner initialization.
+     * Resets the remaining lifetime, the Defensive Matrix hit points, the eight status durations (Defensive Matrix, speed increase and decrease,
+     * Lockdown, Irradiate, Stasis Field, Plague, Psionic Storm) and the irradiation source.
      * <p>
-     * The irradiation source is cleared here; Acid Spore and Maelstrom belong to the following initialization group.
+     * Acid Spore and Maelstrom are reset with the other status effects ({@link #resetStatusEffectsAndLoadedUnitExtensions()}).
      */
     void resetLifetimeAndStatusDurations() {
         this.setRemainingLifetime(0);
@@ -3729,7 +3752,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit impleme
     }
 
     /**
-     * Resets lingering status effects and transport-handle extension bits, retaining base handles.
+     * Resets the lingering status effects and the extension bits of the loaded unit handles, keeping the base handles.
      */
     void resetStatusEffectsAndLoadedUnitExtensions() {
         this.setParasiteFlags(0);

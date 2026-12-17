@@ -19,6 +19,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
@@ -36,8 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Checks the hotkey bindings' table order, their reading rules and custom command-card strings and keys, which in a live game reach the training
- * command.
+ * Verifies the hotkey bindings' table order, their reading rules, and the custom command card strings and keys that train a unit in a live game.
  */
 final class HotkeyBindingsUtilsTest {
     private static final int RESEARCH_STIM = 324;
@@ -174,7 +174,7 @@ final class HotkeyBindingsUtilsTest {
     @RequiresInstallation
     @Test
     void custom_binding_trains_scv_with_bound_key_instead_of_default() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  "bw-terran-1", "Tester", FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  "enUS")) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
@@ -204,7 +204,7 @@ final class HotkeyBindingsUtilsTest {
             input.select(commandCenter);
             stepFrames(session, COMMAND_FRAMES);
             console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
-            buttons.update(profile, null);
+            buttons.update(profile, slot -> true, null);
 
             Assertions.assertEquals(CommandCardButtons.NO_SLOT, buttons.findSlot(DEFAULT_SCV_HOTKEY), "the default key no longer trains an SCV");
             Assertions.assertNotEquals(CommandCardButtons.NO_SLOT, buttons.findSlot(BOUND_SCV_HOTKEY), "the bound key finds the SCV button");

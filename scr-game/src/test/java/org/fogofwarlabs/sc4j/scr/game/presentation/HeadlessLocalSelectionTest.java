@@ -15,9 +15,11 @@ final class HeadlessLocalSelectionTest {
     private static final int LAST_SLOT = 11;
     private static final int LAST_POOL_INDEX = 1700;
     private static final int EMPTY_SLOT = 0;
+
     private static final int FIRST_UNIT_POOL_INDEX = 5;
     private static final int SECOND_UNIT_POOL_INDEX = 6;
     private static final int THIRD_UNIT_POOL_INDEX = 7;
+
     /**
      * The selection of three units and the selection after the second one leaves it.
      */
@@ -39,7 +41,7 @@ final class HeadlessLocalSelectionTest {
      * Writes every slot of a local selection.
      *
      * @param selection the local selection
-     * @param slots     the pool indices of the twelve slots
+     * @param slots     the unit pool slots in the twelve selection slots
      */
     private static void writeSlots(@NotNull LocalSelection selection, int @NotNull [] slots) {
         for (int position = 0; position < LocalSelection.CAPACITY; position++) {
@@ -51,7 +53,7 @@ final class HeadlessLocalSelectionTest {
      * Reads every slot of a local selection.
      *
      * @param selection the local selection
-     * @return the pool indices of the twelve slots
+     * @return the unit pool slots in the twelve selection slots
      */
     private static int @NotNull [] readSlots(@NotNull LocalSelection selection) {
         int[] slots = new int[LocalSelection.CAPACITY];

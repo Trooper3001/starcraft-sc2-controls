@@ -49,7 +49,7 @@ public final class LockableCameraControl implements CameraControl {
     }
 
     /**
-     * @return the largest x of the position; below {@link #getMinimumX} the camera has no room to move on the axis
+     * @return the largest x of the position; at or below {@link #getMinimumX} the camera has no room to move on the axis
      */
     @Override
     public float getMaximumX() {
@@ -65,7 +65,7 @@ public final class LockableCameraControl implements CameraControl {
     }
 
     /**
-     * @return the largest y of the position; below {@link #getMinimumY} the camera has no room to move on the axis
+     * @return the largest y of the position; at or below {@link #getMinimumY} the camera has no room to move on the axis
      */
     @Override
     public float getMaximumY() {
@@ -98,8 +98,9 @@ public final class LockableCameraControl implements CameraControl {
 
 
     /**
-     * Moves the camera to a position of the top-left corner unless the lock holds it; the camera keeps itself inside the map as it does for
-     * every move.
+     * Moves the top-left corner of the camera to a position, kept inside the map.
+     * <p>
+     * Does nothing while the lock holds the camera.
      *
      * @param x the projected x shown at the left edge
      * @param y the projected y shown at the top edge

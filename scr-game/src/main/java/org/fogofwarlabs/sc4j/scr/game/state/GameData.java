@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationLibrary;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationProgram;
 import org.fogofwarlabs.sc4j.engine.content.table.GameContent;
@@ -54,9 +55,8 @@ import java.util.Map;
  * <p>
  * Loaded once from the CASC storage ({@link #load}) and shared by all simulations. Its DAT tables are what the content of its game definition is
  * imported from ({@link #registerContent}). A game works on its own copy ({@link #createGameCopy(GameContent)}): DAT tables with the installed
- * fields and native memory layout over the game's engine content, which is the only store of the game's DAT values and starts with the
- * definition's values, so EUD, map settings, saved games and the typed tables all read and write the content. The copy shares the storage,
- * scripts, images and resource caches with the installed data.
+ * fields and native memory layout over the game's engine content, the only store of the game's DAT values. EUD, map settings, saved games and
+ * the typed tables read and write that content. The copy shares the storage, scripts, images and resource caches with the installed data.
  * <p>
  * The state snapshot holds the DAT values of a game copy through its engine content, and the values the copy keeps outside it through
  * {@link #writeSnapshot}.
@@ -72,7 +72,7 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     public static final @NotNull String EXECUTABLE_FILE_NAME = "StarCraft.exe";
 
     /**
-     * The file name prefixes of the eight classic tilesets, in tileset index order.
+     * The file name prefixes of the eight tilesets, in tileset index order.
      */
     private static final @NotNull String @NotNull [] TILESET_NAMES = {
             "badlands",
@@ -131,11 +131,12 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
      * Closes the opened storage if loading fails. The returned instance owns the storage and closes it when closed.
      *
      * @param gameRoot the game installation directory accepted by {@link CascStorage#open}
+     * @param compute  the compute lane that inflates the chunks of large storage files in parallel
      * @return the created {@link GameData} instance
      * @throws IOException if the storage cannot be opened or a table cannot be loaded
      */
-    public static @NotNull GameData loadFrom(@NotNull Path gameRoot) throws IOException {
-        CascStorage storage = CascStorage.open(gameRoot);
+    public static @NotNull GameData loadFrom(@NotNull Path gameRoot, @NotNull ComputeLane compute) throws IOException {
+        CascStorage storage = CascStorage.open(gameRoot, compute);
 
         try {
             return load(storage);
@@ -185,7 +186,6 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
         return gameData;
     }
 
-    /* Storage and tables. */
     private final @NotNull CascStorage storage;
     /**
      * The installed data this game copy is made from, or {@code null} for the installed data itself.
@@ -234,7 +234,6 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
 
     private final @NotNull ScrFlingyProperties flingyProperties;
 
-    /* Scripts, strings and shared resources. */
     /**
      * The iscript of the games: the installed file, replaced once by the file with the added scripts when the game definition is built.
      */
@@ -266,7 +265,6 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
      */
     private final @NotNull NativeCodeConstants codeConstants;
 
-    /* Image overlays. */
     private final int @NotNull [] imageDamageOverlayCounts;
     /**
      * The installed data whose damage-overlay bytes a game's copy starts from, or {@code null} for the installed data
@@ -283,7 +281,6 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
      */
     private final @NotNull Map<String, byte[]> overlayResourceFiles;
 
-    /* Process-wide caches shared by the game copies. */
     private final @Nullable TerrainTileset @NotNull [] terrainTilesets;
     /**
      * The race sound preload lists ({@link SoundPreloadListUtils}), built once from {@code rez/sfx.json} and shared by the game
@@ -291,14 +288,11 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
      */
     private final byte @NotNull [] @Nullable [] @NotNull [] soundPreloadLists;
     /**
-     * The unit finder search counter of the process: the counter belongs to the client process, not to a game; it starts at zero with the
-     * process and no game start resets it (the finder reset clears only the stamps), so the local interface queries and every earlier game of
-     * the process move it. The installed data is loaded once per client process and every game copy shares it; data loaded afresh is a fresh
-     * process.
+     * The unit finder search counter of the client process, shared by every game copy: it starts at zero with the installed data and no game
+     * start resets it.
      */
     private final @NotNull SearchCounter unitFinderSearchCounter;
 
-    /* Caches of this instance, read on first use. */
     /**
      * The player color tables ({@link #getPlayerColorTables()}).
      */
@@ -592,9 +586,8 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * Returns the native unit type whose per-type rules apply to a unit: the base type ({@link #getBaseType(int)}) of its type. The computer
-     * player reads the type of a unit through this for every per-type rule (comparisons, switches, per-type lists), so it handles an added unit
-     * as a unit of its base type; the values of the unit type table stay the unit's own.
+     * Returns the native unit type whose per-type rules apply to a unit: the base type ({@link #getBaseType(int)}) of its type. The values of
+     * the unit type table stay the unit's own.
      *
      * @param unit the unit
      * @return the native unit type of the per-type rules
@@ -698,7 +691,7 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * @return the flingy type values of the units for the engine motion algorithm: over {@link #getFlingyTypes()} and, in a game copy, the accelerating turn column of its content
+     * @return the flingy type values for the engine motion algorithm, over {@link #getFlingyTypes()} and a game copy's accelerating turn column
      */
     public @NotNull ScrFlingyProperties getFlingyProperties() {
         return this.flingyProperties;
@@ -998,7 +991,7 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * Loads and caches the classic terrain flag tables for a map tileset.
+     * Loads and caches the terrain flag tables of a map tileset.
      *
      * @param tileset the tileset index from {@code 0} through {@code 7}
      * @return the shared terrain tables
@@ -1020,15 +1013,15 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * Creates a {@link Foliage} instance used before map-unit loading and grid population.
+     * Creates a {@link Foliage} instance for a map, before the map units are created and the foliage grid is populated.
      * <p>
-     * Loads the {@code 60}-byte foliage definitions and the selected tileset distribution, requiring matching definition counts.
-     * Rendering resources and the later procedural grid are outside this context.
+     * Reads the foliage definitions ({@code 60}-byte records), the foliage animation and the distribution and terrain groups of the tileset
+     * once and keeps them; the definition counts must match.
      *
-     * @param mapWidth the original unsigned WORD map width
+     * @param mapWidth the unsigned WORD map width
      * @param tileset  the map tileset index
-     * @return the created {@link Foliage} instance, enabled, with the earlier cleared grid
-     * @throws IOException if the required files or their extents are unsupported
+     * @return the created {@link Foliage} instance, enabled, with a cleared grid
+     * @throws IOException if the tileset is unsupported, a file cannot be read, or the data has an unsupported size or content
      */
     public @NotNull Foliage createFoliage(int mapWidth, int tileset) throws IOException {
         if (tileset < 0 || tileset >= TILESET_NAMES.length) {
@@ -1346,7 +1339,7 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
      * installed one. An added image of a game without own offsets of the table reads the resource its game's {@code images.dat} values name.
      *
      * @param imageTypeId  the {@code images.dat} index or added image id
-     * @param overlayType  the original overlay table index from attack {@code 0} through shield {@code 5}
+     * @param overlayType  the overlay table index from attack {@code 0} through shield {@code 5}
      * @param frameIndex   the actual image frame index
      * @param overlayIndex the coordinate pair within that frame
      * @return the horizontal signed WORD in the low half and vertical signed WORD in the high half
@@ -1408,21 +1401,22 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * Loads the audited SD observer overlay subscriber-node metadata.
+     * Reads the subscriber node of the SD observer overlay resource ({@code SD/rez/BroadcastObserver.ui.json}).
      *
-     * @return the parsed node before dialog callbacks
-     * @throws IOException if the resource cannot be read
+     * @return the parsed observer overlay
+     * @throws IOException                   if the resource cannot be read
+     * @throws UnsupportedOperationException if the resource differs from the expected one
      */
     public @NotNull ObserverOverlay loadObserverOverlay() throws IOException {
         return ObserverOverlay.parse(this.storage.readFile("SD/rez/BroadcastObserver.ui.json"));
     }
 
     /**
-     * Reads one of the two installed computer strategy bytecode resources.
+     * Reads one of the two installed AI script files.
      *
-     * @param expansionScripts {@code true} to read {@code bwscript.bin} instead of {@code aiscript.bin}
-     * @return the complete original resource
-     * @throws IOException if the installed resource cannot be read
+     * @param expansionScripts {@code true} to read {@code bwscript.bin}, {@code false} to read {@code aiscript.bin}
+     * @return the file bytes
+     * @throws IOException if the installed file cannot be read
      */
     public byte @NotNull [] readComputerScripts(boolean expansionScripts) throws IOException {
         return this.storage.readFile(expansionScripts ? "scripts/bwscript.bin" : "scripts/aiscript.bin");
@@ -1431,9 +1425,8 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     /**
      * Writes this part of the simulation state.
      * <p>
-     * Writes the values of this game copy that its engine content does not hold: whether its damage-overlay table holds a value of its own (an
-     * EUD write, or the count of a file this game was given), then the table if it does. The DAT tables are columns of the engine content,
-     * which the engine part of the snapshot holds. The files this game was given ({@link #putGameFile}) belong to its setup and are not written.
+     * Writes whether the damage-overlay table of this game copy holds a value of its own, then the table if it does. The DAT tables and the
+     * files this game was given ({@link #putGameFile}) are not written.
      *
      * @param writer the writer of the snapshot
      * @throws IllegalStateException if this is the installed data
@@ -1462,11 +1455,10 @@ public final class GameData implements AutoCloseable, SnapshotContributor {
     }
 
     /**
-     * Reads this part of the simulation state back, replacing the current values. A table without values of its own reads through to the
-     * installed data again.
+     * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException           if the snapshot ends early, holds a table of another size or a damage-overlay value outside a BYTE
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
      * @throws IllegalStateException if this is the installed data
      */
     @Override

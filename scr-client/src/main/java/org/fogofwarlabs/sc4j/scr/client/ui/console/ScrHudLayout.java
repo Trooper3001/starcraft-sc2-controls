@@ -21,9 +21,9 @@ import java.util.function.BooleanSupplier;
  * the minimap, the selection display and the command display their console dialogs, the replay controls the replay pane of the observer console
  * (its command card dialog) through the queue region, and the message display the rows of the message lines. A part whose dialog is hidden, by
  * the placement or a closed pane of the observer console ({@link Console#findShownDialog}), is hidden, and so is every other part while the
- * console is not drawn; the observer console shows no resource display and no command display. The console plate is shown while the console is
- * drawn, and while the game's plugins hide it and the play view still ends at it, so that its hit, the console art's mask
- * ({@link ScrConsolePlate}), does not depend on the drawing; a hidden console under a play view of the whole window height
+ * console is not drawn; the observer console shows no resource display and no command display. The console plate, whose hit is the console
+ * art's mask ({@link ScrConsolePlate}), is shown while the console is drawn, and while the game's plugins hide it and the play view still ends
+ * at it; a hidden console under a play view of the whole window height
  * ({@link GameViewport#isFullHeightView}) has no plate, and its art takes no press. The view insets are the edges of the window outside the
  * game view's columns and below the play view's rows ({@link GameViewport#getViewInsetRight}, {@link GameViewport#getViewInsetBottom}). The
  * command grid is the native card's columns and rows ({@link CommandCard#COLUMNS}, {@link CommandCard#ROWS}).
@@ -92,10 +92,13 @@ public final class ScrHudLayout implements HudLayout {
 
     /**
      * Places one dialog and its controls: a moved dialog or control at its place in the classic screen, which stands where the dialog's anchor
-     * puts it in the interface width ({@link ScrConsolePlacement.Anchor#computeClassicLeft}), a hidden one past the interface's right edge, where
-     * it is neither drawn nor hit; the controls of a hidden dialog are hidden with it. The minimap dialog first grows or shrinks with its area to
-     * the minimap size of the placement, its bottom-left corner kept ({@link DialogLayout#createResizedLayout}), so that a moved dialog keeps its
-     * top left and an unmoved one the bottom of its area.
+     * puts it in the interface width ({@link ScrConsolePlacement.Anchor#computeClassicLeft}), a hidden dialog past the interface's right edge; the
+     * controls of a hidden dialog are hidden with it, and the console neither draws nor hits a hidden dialog
+     * ({@link ConsoleView#isConsoleDialogShown}). A hidden control keeps its place, and the console neither draws nor hits it nor lets it take a
+     * hotkey ({@link ConsoleView#isConsoleControlShown}); a dialog with a placed control is a new layout, whose runtime state the console hides
+     * the control in ({@link ConsoleDialog#hideControls}). The minimap dialog first grows or shrinks with its area to the minimap size of the
+     * placement, its bottom-left corner kept ({@link DialogLayout#createResizedLayout}), so that a moved dialog keeps its top left and an unmoved
+     * one the bottom of its area.
      *
      * @param layout         the dialog
      * @param dialog         the dialog's name in the placement
@@ -128,13 +131,7 @@ public final class ScrHudLayout implements HudLayout {
             return sized;
         }
 
-        int dialogTop = top;
-
         return sized.createPlacedLayout(left, top, id -> {
-            if (placement.isControlHidden(dialog, id)) {
-                return new int[]{hiddenLeft, dialogTop};
-            }
-
             if (placement.isControlMoved(dialog, id)) {
                 return new int[]{placement.getControlLeft(dialog, id) + classicLeft, placement.getControlTop(dialog, id)};
             }
@@ -302,7 +299,7 @@ public final class ScrHudLayout implements HudLayout {
 
     /**
      * Moves the dialogs of a layout and their controls to the places the placement gives them, in the classic screen at each dialog's anchor,
-     * and the hidden dialogs and controls out of the interface.
+     * and the hidden dialogs out of the interface.
      *
      * @param base the layout of the interface width
      * @return the layout with the dialogs placed, the same layout while the placement is unchanged, or {@code base} without a placed dialog
@@ -320,14 +317,15 @@ public final class ScrHudLayout implements HudLayout {
             return placed;
         }
 
-        DialogLayout[] dialogs = {base.getCommandButtons(), base.getSelectionPanel(), base.getResources(), base.getPortrait(), base.getMinimap(),
-                                  base.getMenu()};
+        DialogLayout[] dialogs = {base.getCommandButtons(), base.getSelectionPanel(), base.getResources(),
+                                  base.getPortrait(), base.getMinimap(), base.getMenu()};
         boolean moved = false;
 
         for (int index = 0; index < dialogs.length; index++) {
             DialogLayout dialog = placeDialog(dialogs[index], PLACED_DIALOGS[index], placement, base.getInterfaceWidth());
 
-                             moved |= dialog != dialogs[index];
+            moved |= dialog != dialogs[index];
+
             dialogs[index] = dialog;
         }
 

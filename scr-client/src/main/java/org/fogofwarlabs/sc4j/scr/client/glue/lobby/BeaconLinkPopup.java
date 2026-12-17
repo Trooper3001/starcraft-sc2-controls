@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Shows a Beacon.Link popup over the channel chat on one of the install's chat popup dialogs (a dimmed screen, the popup's background and
+ * Shows a Beacon.Link popup over the channel chat on one of the installed chat popup dialogs (a dimmed screen, the popup's background and
  * its page): the page's title, a framed list of rows ({@link WebRowList#drawFramed}, rows as high as the participant lists' rows), a note line
  * (a hint, or a separator with a word in its middle), a text field over the page's width, and the row of buttons at the bottom that share the
  * row's width ({@code .sideBySideButtons}). The title and the note are the screens' texts, the field and the buttons the screens' framed text
@@ -47,6 +47,7 @@ abstract class BeaconLinkPopup extends GluePopup {
     private static final int TITLE_TOP = 6;
     private static final int TITLE_HEIGHT = 20;
     private static final int LIST_TOP = TITLE_TOP + TITLE_HEIGHT;
+
     /**
      * The text field and the buttons ({@code 8} between the field's row and the buttons' row; the buttons of a row {@code 2} % of its width
      * apart). The note line (the screens' small text, a line of {@code 14}, {@code 4} below the list and above the field) is a hint, or a
@@ -118,8 +119,10 @@ abstract class BeaconLinkPopup extends GluePopup {
     }
 
     /**
-     * Returns the width of the buttons that share a row's width ({@code .sideBySideButtons}) and the space between them.
+     * Returns the width of each button of a row whose buttons share the row's width ({@code .sideBySideButtons}) with gaps between them.
      *
+     * @param buttons  the buttons of the row
+     * @param rowWidth the row's width
      * @return the width of each button
      */
     private static int getButtonWidth(@NotNull List<Button> buttons, int rowWidth) {
@@ -147,7 +150,7 @@ abstract class BeaconLinkPopup extends GluePopup {
      *
      * @param dialog        the popup dialog, for example {@code gluBattlenetChannelListPopup}
      * @param paletteFolder the palette folder of the chat screen
-     * @param locale        the install locale of the texts, for example {@code koKR}
+     * @param locale        the locale of the texts, for example {@code koKR}
      * @param buttons       the buttons of the bottom row, in order
      */
     BeaconLinkPopup(@NotNull String dialog, @NotNull String paletteFolder, @NotNull String locale, @NotNull List<Button> buttons) {
@@ -166,17 +169,10 @@ abstract class BeaconLinkPopup extends GluePopup {
     }
 
     /**
-     * @return the install locale of the texts
+     * @return the locale of the texts
      */
     final @NotNull String getLocale() {
         return this.locale;
-    }
-
-    /**
-     * Clears the selected row.
-     */
-    final void clearSelection() {
-        this.rows.setSelection(WebRowList.NO_SELECTION);
     }
 
     /**
@@ -226,6 +222,14 @@ abstract class BeaconLinkPopup extends GluePopup {
      * @return the number of list rows
      */
     abstract int getRowCount();
+
+
+    /**
+     * Clears the selected row.
+     */
+    final void clearSelection() {
+        this.rows.setSelection(WebRowList.NO_SELECTION);
+    }
 
     /**
      * Draws a list row.
@@ -387,7 +391,7 @@ abstract class BeaconLinkPopup extends GluePopup {
     }
 
     /**
-     * Called for every pointer move of the screen (after an open combo box or popup takes it).
+     * Called for every pointer move of the screen that no open popup or open combo box takes, while the screen takes input.
      * <p>
      * Drags the list's scroll bar.
      *

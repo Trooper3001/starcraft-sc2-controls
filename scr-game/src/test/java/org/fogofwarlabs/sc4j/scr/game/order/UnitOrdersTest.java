@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -41,6 +42,7 @@ final class UnitOrdersTest {
     private static final int MAP_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int INSTRUCTION_LIMIT = 10000;
+
     /**
      * The classic upgrades; an upgrade ID from this count on takes effect only with the expansion enabled.
      */
@@ -54,8 +56,9 @@ final class UnitOrdersTest {
      */
     private static final int FENIX_DRAGOON_RANGE_BONUS = 2;
     private static final int HERO_RANGE_BONUS = 3;
+
     /**
-     * The capacity and the pool index of the single unit of the acquisition and guard tests.
+     * The capacity and the pool slot of the single unit of the acquisition and guard tests.
      */
     private static final int SINGLE_UNIT_CAPACITY = 1;
     private static final int UNIT_INDEX = 1;
@@ -81,12 +84,13 @@ final class UnitOrdersTest {
      */
     private static final int WORKER_OWNER_VISIBILITY = 1;
     /**
-     * The pool indices of the worker, of the neutral Mineral Field, of the hidden enemy and of the distant enemy.
+     * The pool slots of the worker, of the neutral Mineral Field, of the hidden enemy and of the distant enemy.
      */
     private static final int WORKER_INDEX = 1;
     private static final int NEUTRAL_INDEX = 2;
     private static final int HIDDEN_ENEMY_INDEX = 3;
     private static final int DISTANT_ENEMY_INDEX = 4;
+
     /**
      * The Player Guard order, which a guarding unit keeps without a target.
      */
@@ -119,7 +123,7 @@ final class UnitOrdersTest {
      */
     private static final int PRIMARY_ORDER_RANDOM_CALLS = 16;
     /**
-     * The pool index of the captured unit.
+     * The pool slot of the captured unit.
      */
     private static final int CAPTURE_UNIT_INDEX = 1;
 
@@ -210,7 +214,7 @@ final class UnitOrdersTest {
      */
     private static final int CAPTURE_SPRITE_POSITION = 64;
     /**
-     * The capacity of the sprite pool of a captured unit order case, whose unit owns the sprite of index {@code 1}.
+     * The capacity of the sprite pool of a captured unit order case, whose unit owns the sprite in pool slot {@code 1}.
      */
     private static final int CAPTURE_SPRITE_CAPACITY = 2;
 
@@ -223,7 +227,7 @@ final class UnitOrdersTest {
      */
     private static final int AFTER_INITIAL_FRAME = 1;
     /**
-     * The pool index of the unit that the hatchery builds.
+     * The pool slot of the unit that the hatchery builds.
      */
     private static final int BUILD_UNIT_INDEX = 2;
     /**
@@ -235,7 +239,7 @@ final class UnitOrdersTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -575,7 +579,7 @@ final class UnitOrdersTest {
                                 UnitMemoryScenario.of(unit).readMemoryUnsignedByte(PRIMARY_ORDER_OFFSET));
         Assertions.assertEquals(SPREAD_CREEP_ORDER, UnitMemoryScenario.of(unit).readMemoryUnsignedByte(SECONDARY_ORDER_OFFSET));
 
-        // This unclassified diagnostic value is not live secondary-order state.
+        // The update keeps the unclassified value at the secondary order position.
         Assertions.assertEquals(SECONDARY_ORDER_POSITION_MARKER, UnitMemoryScenario.of(unit).readMemoryInteger(SECONDARY_ORDER_POSITION_OFFSET));
         Assertions.assertFalse(unit.hasCurrentBuildUnit());
         Assertions.assertEquals(0, UnitMemoryScenario.of(unit).readMemoryUnsignedByte(SECONDARY_ORDER_STATE_OFFSET));

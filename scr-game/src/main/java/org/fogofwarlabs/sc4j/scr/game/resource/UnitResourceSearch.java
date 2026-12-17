@@ -24,14 +24,13 @@ public final class UnitResourceSearch {
      */
     private static final int BYTE_MASK = 0xFF;
 
-
     private final @NotNull Game game;
     private final @NotNull BiPredicate<Unit, Unit> depotPredicate;
 
     /**
      * Creates a {@link UnitResourceSearch} instance for one game.
      *
-     * @param game the game this system belongs to
+     * @param game the game whose depots it searches
      */
     public UnitResourceSearch(@NotNull Game game) {
         this.game           = game;
@@ -42,8 +41,8 @@ public final class UnitResourceSearch {
     /**
      * Finds the nearest active resource depot of the worker's owner that its ground-path query accepts.
      * <p>
-     * No finder or terrain state is acquired when the owner has none of the completed depot types.
-     * Otherwise the ordered edge search runs each candidate test before distance comparison, retaining directional tie order.
+     * Returns {@code null} without a search when the owner has no completed depot type. The ordered edge search tests each candidate before
+     * comparing distances, which keeps the directional tie order.
      *
      * @param worker the returning worker
      * @return the nearest qualifying depot, or {@code null}

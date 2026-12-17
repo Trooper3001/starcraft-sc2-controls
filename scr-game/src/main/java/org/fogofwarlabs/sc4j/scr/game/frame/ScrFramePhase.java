@@ -8,9 +8,9 @@ import org.fogofwarlabs.sc4j.scr.game.visibility.MapVisibility;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * The world frame phases of the SC:R systems, in native order: creep, the computer players, map visibility, units, bullets, flingies and sprite
- * effects. Each is a step of the game's frame sequence ({@link FrameSequence}), an engine tick phase between the begin and end brackets of the
- * world, inside the frame's execution scope and random scope.
+ * The world frame phases of the SC:R systems, in native order: creep, the computer players, map visibility, units, bullets, independent flingy
+ * objects and sprite effects. Each is a step of the game's frame sequence ({@link FrameSequence}), an engine tick phase between the begin and end
+ * brackets of the world, inside the frame's execution scope and random scope.
  * <p>
  * A phase reads the frame's inputs (player types, caller controls, instruction budget) from the {@link GameFrame} and the game's systems from the
  * {@link Game} at the time it runs. It runs once per frame and must not allocate.
@@ -103,7 +103,7 @@ public enum ScrFramePhase {
                                                viewport[GameFrame.VIEWPORT_HORIZONTAL], viewport[GameFrame.VIEWPORT_VERTICAL],
                                                viewport[GameFrame.VIEWPORT_WIDTH], viewport[GameFrame.VIEWPORT_HEIGHT]);
 
-                visibility.resetVisibility(game.getMap());
+                visibility.resetVisibility(game.getMap(), game.getGameCheats());
             }
         }
     },
@@ -143,7 +143,7 @@ public enum ScrFramePhase {
         }
     },
     /**
-     * Updates the flingies of the projectile context.
+     * Runs the step of the independent flingy objects, of which the game has none ({@link ProjectilePhase#updateFlingies}).
      */
     FLINGIES {
         /**

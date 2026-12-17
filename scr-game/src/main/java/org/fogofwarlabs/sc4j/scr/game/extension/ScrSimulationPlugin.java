@@ -1,9 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.extension;
 
+import org.fogofwarlabs.sc4j.engine.session.ReplayPlayer;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.scr.game.extension.simulation.SimulationDecision;
 import org.fogofwarlabs.sc4j.scr.game.extension.simulation.SimulationEvent;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
+import org.fogofwarlabs.sc4j.scr.game.save.SaveGameUtils;
+import org.fogofwarlabs.sc4j.scr.game.save.SaveLayout;
 import org.fogofwarlabs.sc4j.scr.game.session.NativePauseRule;
 import org.fogofwarlabs.sc4j.scr.game.session.PauseRule;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -13,10 +18,21 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The per-game state of a {@link ScrSimulationExtension}. A plugin reads and changes the game through the {@link Game} it was created for; its
- * methods run on the thread that runs the game, inside the routines that call them, in the same order on every peer and in every replay of the
- * game. A plugin keeps the simulation deterministic: it draws no numbers from the game's random generator and keeps its own
- * generator, seeded from the game's seed, for its own draws. Its state is not part of the game's state hash or saves; a plugin whose game must not
- * be saved says so ({@link #allowsSave()}).
+ * methods other than {@link #close()} run on the thread that runs the game, inside the routines that call them, in the same order on every machine
+ * and in every replay of the game. A plugin keeps the simulation deterministic: it draws no numbers from the game's random generator and keeps
+ * its own generator, seeded from the game's seed, for its own draws. Its state reaches a saved game only through the parts a saved-game layout
+ * adds ({@link SaveLayout#createModParts}); a plugin whose game must not be saved says so ({@link #allowsSave()}), and a plugin whose game's
+ * replay must not be recorded says so as well ({@link #allowsReplay()}).
+ * <p>
+ * A plugin with state between frames writes and reads it with the game snapshot by also being a {@link SnapshotContributor}; a plugin without
+ * such state still implements {@link SnapshotContributor} and writes and reads nothing. Every other plugin, and a contributor whose state has no
+ * snapshot form in its game ({@link SnapshotContributor#canSnapshot()}), makes the game unable to snapshot ({@link Game#canSnapshot()}): the
+ * game runs forward only, its replays seek back by a restart and nothing restores it without the plugin's state. A plugin reads exactly what it
+ * wrote, into the plugin its extension created for the game the snapshot is restored into. It reads within the SC:R game system's part of the
+ * snapshot ({@link Game#readSnapshot}): after the entity pools, and before the systems registered after the SC:R game system, the trigger
+ * context and its EUD address space included, are restored; so it reads only its own state there and looks at no other part of the game. The
+ * state hash covers the state of a plugin that is also a {@link StateHashContributor}, which mixes the state that is the same on every machine, as
+ * the last part of the game's shared state hash ({@link ScrGamePluginSystem#contributeStateHash}); it covers no state of any other plugin.
  * <p>
  * Decisions ({@link #decide}) run inside the routine that offers them, which continues with the values the plugin leaves in the decision
  * object; a plugin changes only the decision object there. Events ({@link #onEvent}) are reported while their routine runs, so a plugin that
@@ -115,12 +131,24 @@ public interface ScrSimulationPlugin {
 
     /**
      * Tells whether the game can be saved while this plugin runs it; a game is saved only when every plugin allows it
-     * ({@link Game#isSaveAllowed()}), so a plugin whose state a saved game would lose returns {@code false}. The SC:R mod asks when it offers a
-     * save, when it sends a save command and when it writes a saved game.
+     * ({@link Game#isSaveAllowed()}), so a plugin whose state a saved game would lose returns {@code false}. A plugin's state can go into a saved
+     * game through the parts a saved-game layout adds ({@link SaveLayout#createModParts}). The SC:R mod asks when it offers a save, when it sends
+     * a save command, when it writes a saved game and when it loads one ({@link SaveGameUtils#read}).
      *
      * @return {@code true} if the game can be saved, {@code false} otherwise
      */
     default boolean allowsSave() {
+        return true;
+    }
+
+    /**
+     * Tells whether the replay of the live game is recorded while this plugin runs it; a replay is recorded only when every plugin allows it
+     * ({@link Game#isReplayAllowed()}), so a plugin whose game a replay would not play back returns {@code false}. The SC:R mod asks when it
+     * writes the replay of a live game.
+     *
+     * @return {@code true} if the replay is recorded, {@code false} otherwise
+     */
+    default boolean allowsReplay() {
         return true;
     }
 
@@ -134,5 +162,17 @@ public interface ScrSimulationPlugin {
      */
     default @Nullable PauseRule findPauseRule() {
         return null;
+    }
+
+    /**
+     * Called at most once, when the owner of the game is done with it ({@link Game#closeSimulationPlugins()}): the client replaced the game with
+     * another one, dropped it or closed; an engine replay player replaced the game by a restart or was closed ({@link ReplayPlayer#close()}); or
+     * the creation of the game failed after the plugin was created. The plugin releases what it holds; no other method is called afterwards. An
+     * owner that never closes the game, such as an engine replay player that is never closed, never calls it.
+     * <p>
+     * Called outside the simulation, on the thread of the game's owner, after the game's last frame; not in the same order on every machine. The
+     * plugin changes no game state here.
+     */
+    default void close() {
     }
 }

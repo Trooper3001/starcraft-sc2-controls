@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
  * Holds the immutable file definition of a trigger record, shared by independent player executions.
  * <p>
  * Operand interpretation depends on condition or action type; names describe their common use rather than validating
- * every opcode. Unknown extensions retain their exact file bits; unused action padding is not game state.
+ * every opcode. Unknown extensions and the mask markers of the actions retain their exact file bits, so every byte of a record is decoded.
  * <p>
  * The definition is the engine {@link TriggerRecords} of the record as the trigger walk reads it: the conditions up to the first enabled No
  * Condition and the actions up to the first enabled No Action, where a disabled condition holds and a disabled action finishes without running.
@@ -91,8 +91,7 @@ public final class TriggerDefinition implements TriggerRecords {
         }
 
         /**
-         * @return {@code true} if the extension WORD holds the marker {@code 'S','C'} that makes an extended Deaths read masked by the location
-         *         DWORD, {@code false} otherwise
+         * @return {@code true} if the extension WORD holds the marker {@code 'S','C'} that makes an extended Deaths read masked by the location DWORD, {@code false} otherwise
          */
         boolean isMasked() {
             return this.extension == TriggerRecordCodec.MASK_MARKER;
@@ -105,7 +104,7 @@ public final class TriggerDefinition implements TriggerRecords {
          * condition registry over the condition's fields; a type past the registry does not hold. The condition count of the records ends before
          * the first enabled No Condition ({@link TriggerDefinition#getConditionCount()}).
          *
-         * @param context the context of the evaluation, the SC:R trigger context
+         * @param context the context of the evaluation
          * @return {@code true} if the condition holds, {@code false} otherwise
          * @throws IllegalArgumentException if the context is not the SC:R trigger context
          */
@@ -133,7 +132,7 @@ public final class TriggerDefinition implements TriggerRecords {
 
     /**
      * Retains the action operands. The secondary operand can designate a count or another player depending on action type. Location, duration,
-     * unit type and modifier are also type-dependent; the extension retains its encoded file value.
+     * unit type and modifier are also type-dependent; the extension and the mask marker retain their encoded file values.
      * <p>
      * An action is an engine trigger action that runs on the SC:R trigger context and an SC:R running trigger only ({@link ScrTriggerContext},
      * {@link ScrRunningTrigger}).
@@ -150,7 +149,7 @@ public final class TriggerDefinition implements TriggerRecords {
         private final int modifier;
         private final int flags;
         private final int extension;
-        private final boolean masked;
+        private final int marker;
 
         Action(int location,
                int stringIndex,
@@ -163,7 +162,7 @@ public final class TriggerDefinition implements TriggerRecords {
                int modifier,
                int flags,
                int extension,
-               boolean masked) {
+               int marker) {
             this.location         = location;
             this.stringIndex      = stringIndex;
             this.soundIndex       = soundIndex;
@@ -175,7 +174,7 @@ public final class TriggerDefinition implements TriggerRecords {
             this.modifier         = modifier;
             this.flags            = flags;
             this.extension        = extension;
-            this.masked           = masked;
+            this.marker           = marker;
         }
 
         /**
@@ -256,11 +255,17 @@ public final class TriggerDefinition implements TriggerRecords {
         }
 
         /**
-         * @return {@code true} if the mask marker WORD holds the marker {@code 'S','C'} that makes an extended Set Deaths write masked by the
-         *         location DWORD, {@code false} otherwise
+         * @return the mask marker WORD at the end of the action, whose low byte is the high byte of the extension WORD
+         */
+        public int getMarker() {
+            return this.marker;
+        }
+
+        /**
+         * @return {@code true} if the mask marker WORD holds the marker {@code 'S','C'} that makes an extended Set Deaths write masked by the location DWORD, {@code false} otherwise
          */
         public boolean isMasked() {
-            return this.masked;
+            return this.marker == TriggerRecordCodec.MASK_MARKER;
         }
 
 
@@ -271,8 +276,8 @@ public final class TriggerDefinition implements TriggerRecords {
          * action registry on the running trigger and the action's fields; a type past the registry finishes at once. The action count of the
          * records ends before the first enabled No Action ({@link TriggerDefinition#getActionCount()}).
          *
-         * @param context the context of the evaluation, the SC:R trigger context
-         * @param trigger the running trigger, an SC:R running trigger
+         * @param context the context of the evaluation
+         * @param trigger the running trigger
          * @return {@code true} if the action finished and the next action runs, {@code false} if the trigger waits at this action
          * @throws IllegalArgumentException if the context is not the SC:R trigger context or the trigger not an SC:R running trigger
          */
@@ -299,6 +304,13 @@ public final class TriggerDefinition implements TriggerRecords {
     private final byte @NotNull [] ownerSelectors;
 
     /**
+     * The factor and the constant of {@link #computeStateHash}, kept from its first hash; a factor of {@code 0} means none is kept, as the factor
+     * is a power of {@code 31}, odd and never {@code 0}.
+     */
+    private int hashFactor;
+    private int hashConstant;
+
+    /**
      * Creates a {@link TriggerDefinition} instance.
      *
      * @param conditions     the conditions of the record
@@ -309,10 +321,13 @@ public final class TriggerDefinition implements TriggerRecords {
         this.conditions     = conditions;
         this.actions        = actions;
         this.ownerSelectors = ownerSelectors;
+
+        this.hashFactor   = 0;
+        this.hashConstant = 0;
     }
 
     /**
-     * @return the number of conditions the trigger walk reads: those before the first enabled No Condition, all {@code 16} without one
+     * @return the number of conditions
      */
     @Override
     public int getConditionCount() {
@@ -342,7 +357,7 @@ public final class TriggerDefinition implements TriggerRecords {
     }
 
     /**
-     * @return the number of actions the trigger walk reads: those before the first enabled No Action, all {@code 64} without one
+     * @return the number of actions
      */
     @Override
     public int getActionCount() {
@@ -381,12 +396,32 @@ public final class TriggerDefinition implements TriggerRecords {
 
 
     /**
-     * Adds every field of the definition to a diagnostic hash.
+     * Adds every field of the definition to a diagnostic hash, except the started bit of each action's flags ({@link TriggerFlags#ACTION_STARTED}):
+     * the execution of the record holds that bit ({@link ScrRunningTrigger#startedActions}), and a definition decoded from an exported record
+     * carries the execution's bit.
+     * <p>
+     * The fields fold into the preceding hash as {@code hash = 31 * hash + field}, so the result is {@code factor * hash + constant} in
+     * {@code int} arithmetic. The definition is immutable and keeps both from its first hash.
      *
      * @param hash the preceding hash
      * @return the hash including this definition
      */
     int computeStateHash(int hash) {
+        if (this.hashFactor == 0) {
+            this.hashConstant = this.foldFields(0);
+            this.hashFactor   = this.foldFields(1) - this.hashConstant;
+        }
+
+        return this.hashFactor * hash + this.hashConstant;
+    }
+
+    /**
+     * Folds every hashed field into a preceding hash, one field at a time.
+     *
+     * @param hash the preceding hash
+     * @return the hash including every hashed field
+     */
+    private int foldFields(int hash) {
         for (Condition condition : this.conditions) {
             hash = HASH_MULTIPLIER * hash + condition.location;
             hash = HASH_MULTIPLIER * hash + condition.playerSelector;
@@ -409,8 +444,9 @@ public final class TriggerDefinition implements TriggerRecords {
             hash = HASH_MULTIPLIER * hash + action.unitType;
             hash = HASH_MULTIPLIER * hash + action.type;
             hash = HASH_MULTIPLIER * hash + action.modifier;
-            hash = HASH_MULTIPLIER * hash + action.flags;
+            hash = HASH_MULTIPLIER * hash + (action.flags & ~TriggerFlags.ACTION_STARTED);
             hash = HASH_MULTIPLIER * hash + action.extension;
+            hash = HASH_MULTIPLIER * hash + action.marker;
         }
 
         for (byte ownerSelector : this.ownerSelectors) {

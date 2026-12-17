@@ -179,7 +179,7 @@ public class ScrControl extends Widget {
     }
 
     /**
-     * Sets the replacement horizontal text format of a text control (a custom draw procedure that sets the format byte before).
+     * Sets the replacement horizontal text format of a text control.
      *
      * @param format the format
      */
@@ -213,7 +213,7 @@ public class ScrControl extends Widget {
     /**
      * Sets the horizontal shift of the control relative to its loaded rectangle.
      *
-     * @param shift the horizontal shift in interface pixels
+     * @param shift the horizontal shift in interface units
      */
     public void setShift(int shift) {
         this.shift = shift;
@@ -229,7 +229,7 @@ public class ScrControl extends Widget {
     /**
      * Sets the vertical shift of the control relative to its loaded rectangle.
      *
-     * @param verticalShift the vertical shift in interface pixels
+     * @param verticalShift the vertical shift in interface units
      */
     public void setVerticalShift(int verticalShift) {
         this.verticalShift = verticalShift;
@@ -298,9 +298,8 @@ public class ScrControl extends Widget {
     }
 
     /**
-     * Returns the drawn string: the control string without the hotkey character of a {@code WS_HOTKEY} string, a set text too (the first
-     * character of every {@code WS_HOTKEY} control string is skipped), and of the hotkey string of a page control or a mod text
-     * ({@link #hasHotkey}).
+     * Returns the drawn string: the control string without its hotkey character when it starts with one ({@link #hasHotkey}). A
+     * {@code WS_HOTKEY} control drops the hotkey character of every string, a replacement string too.
      *
      * @param controlTexts resolves a content key through the control strings
      * @return the drawn string
@@ -350,7 +349,7 @@ public class ScrControl extends Widget {
     }
 
     /**
-     * @return {@code true} if the control takes presses (buttons, lists, combo boxes, scroll bars and edit controls, or a control set hit-testable), {@code false} otherwise
+     * @return {@code true} if the widget takes presses, {@code false} otherwise
      */
     @Override
     public boolean isPressable() {
@@ -358,7 +357,7 @@ public class ScrControl extends Widget {
     }
 
     /**
-     * @return {@code true}: the dialog procedures may give the native focus to any control
+     * @return {@code true}
      */
     @Override
     public boolean isFocusable() {
@@ -367,11 +366,12 @@ public class ScrControl extends Widget {
 
 
     /**
-     * Checks whether a point is on the control: inside its {@code HOTBOX} child when it has one, else inside its rectangle, both
-     * moved by the shifts.
+     * Checks whether a point is on the widget.
+     * <p>
+     * The control's hit area is its {@code HOTBOX} child when it has one, else its rectangle, both moved by the shifts.
      *
-     * @param x the x relative to the control's loaded left edge
-     * @param y the y relative to the control's top edge
+     * @param x the x relative to the widget
+     * @param y the y relative to the widget
      * @return {@code true} if the point is inside the control's hit area, {@code false} otherwise
      */
     @Override
@@ -393,13 +393,12 @@ public class ScrControl extends Widget {
     }
 
     /**
-     * Called when the press of the control is released: a release on the control activates it (a check box toggles and a radio button becomes
-     * checked); a release elsewhere does nothing.
+     * Called when the press of the widget is released, on the widget or elsewhere. The widget no longer holds the press ({@link #isPressed}).
      *
-     * @param x      the x relative to the control
-     * @param y      the y relative to the control
-     * @param inside {@code true} if the release lies on the control, {@code false} otherwise
-     * @return {@code true} if the release lies on the control and activates it, {@code false} otherwise
+     * @param x      the x relative to the widget
+     * @param y      the y relative to the widget
+     * @param inside {@code true} if the release lies on the widget (a press there would go to it), {@code false} if it lies elsewhere
+     * @return {@code true} if a release on the widget activates it (the layer reports it), {@code false} otherwise
      */
     @Override
     protected boolean onReleased(float x, float y, boolean inside) {
@@ -416,7 +415,7 @@ public class ScrControl extends Widget {
 
     /**
      * Called when this widget has taken the place of another widget of its layer ({@link UiLayer#replaceWidget}), after the shared state moved
-     * over; a subclass takes over its own state from the replaced widget here.
+     * over. The default does nothing.
      * <p>
      * An SC:R control takes over the native state of a replaced SC:R control: the highlight, the checked state, the replacement
      * string, text format and font slot, the shifts, the button style and the hit-test flag.
@@ -446,11 +445,11 @@ public class ScrControl extends Widget {
      * <p>
      * An SC:R control draws natively ({@link #drawAt}) at the control's edge moved by its shifts, on the SC:R dialog painter the canvas is.
      *
-     * @param canvas the canvas that draws: an SC:R {@link DialogPainter}
-     * @param theme  the look of the widgets
+     * @param canvas the canvas that draws
+     * @param theme  the theme
      * @param x      the widget's left edge on the canvas
      * @param y      the widget's top edge on the canvas
-     * @throws WidgetDrawException      if a sheet frame or image the control draws cannot be read
+     * @throws WidgetDrawException      if a resource the widget draws (an image, a sheet frame) cannot be read
      * @throws IllegalArgumentException if the canvas is not an SC:R dialog painter
      */
     @Override
@@ -471,8 +470,8 @@ public class ScrControl extends Widget {
      * nothing while it is not in an SC:R dialog with one; a widget subclass draws its own look.
      *
      * @param painter the SC:R dialog painter
-     * @param x       the control's left edge in interface pixels, the shift included
-     * @param y       the control's top edge in interface pixels, the vertical shift included
+     * @param x       the control's left edge in interface units, the shift included
+     * @param y       the control's top edge in interface units, the vertical shift included
      * @throws IOException if a sheet frame or image the control draws cannot be read
      */
     public void drawAt(@NotNull DialogPainter painter, float x, float y) throws IOException {

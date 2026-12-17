@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
@@ -45,6 +46,7 @@ final class FoliageTest {
      */
     private static final int MUTATED_DEFINITION_COUNT = 2;
     private static final int STATE_HASH_SEED = 123;
+
     /**
      * The map width and the blocked foliage flag of the installed foliage cases.
      */
@@ -141,7 +143,7 @@ final class FoliageTest {
     @RequiresInstallation
     @Test
     void create_foliage_should_return_cleared_context_for_every_installed_tileset() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int tileset = 0; tileset < TerrainTileset.TILESET_COUNT; tileset++) {
                 Foliage foliage = gameData.createFoliage(FOLIAGE_MAP_WIDTH, tileset);
 
@@ -160,7 +162,7 @@ final class FoliageTest {
     @RequiresInstallation
     @Test
     void matches_native_foliage_population_cases() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] fixture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_FOLIAGE_POPULATION);
             ByteBuffer cases = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
             int caseCount = cases.getInt();

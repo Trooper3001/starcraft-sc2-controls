@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.glue.campaign;
 import org.fogofwarlabs.sc4j.scr.client.glue.CharacterFile;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.CampaignMissions;
@@ -23,7 +24,7 @@ final class CampaignEpisodesTest {
     private static final int EXPANSION_ZERG_BRANCH = 53;
     private static final int EXPANSION_ZERG_FIFTH = 58;
     /**
-     * The missions whose file names start with {@code zerg04}: the original campaign's first, the Brood War one later.
+     * The missions whose file names start with {@code zerg04}: the StarCraft campaign's first, the Brood War one later.
      */
     private static final int ORIGINAL_ZERG_FOURTH = 15;
     private static final int EXPANSION_ZERG_FOURTH = 52;
@@ -41,6 +42,23 @@ final class CampaignEpisodesTest {
     private static final int FIRST_EXPANSION_PROTOSS_MISSION = 32;
     private static final int EXPANSION_TERRAN_VARIANT = 45;
     private static final int LAST_EXPANSION_ZERG_VARIANT = 57;
+
+    /**
+     * Checks the mission a typed line chooses.
+     *
+     * @param line      the typed line
+     * @param expansion whether the mission is a Brood War mission
+     * @param episode   the episode of the mission
+     * @param mission   the mission index
+     */
+    private static void assertTypedMission(@NotNull String line, boolean expansion, CharacterFile.@NotNull Race episode, int mission) {
+        CampaignEpisodes.Entry entry = CampaignEpisodes.findTypedMission(line);
+
+        Assertions.assertNotNull(entry, line);
+        Assertions.assertEquals(expansion, entry.isExpansion(), line);
+        Assertions.assertEquals(episode, entry.getProgressRace(), line);
+        Assertions.assertEquals(mission, entry.getMission(), line);
+    }
 
     @Test
     void last_episodes_end_with_terminator_and_only_original_campaign_shows_ending() {
@@ -120,7 +138,7 @@ final class CampaignEpisodesTest {
     @RequiresInstallation
     @Test
     void find_scenario_should_find_named_mission_case_insensitively() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
             CampaignMissions missions = CampaignMissions.load(resources);
             CampaignEpisodes.Entry branch = CampaignEpisodes.findScenario("zerg04b.scx", missions);
@@ -139,22 +157,5 @@ final class CampaignEpisodesTest {
             Assertions.assertEquals(EXPANSION_ZERG_FOURTH, missions.findFileName("zerg04", AFTER_ORIGINAL_ZERG_FOURTH),
                                     "the stem is a prefix of the file name");
         }
-    }
-
-    /**
-     * Checks the mission a typed line chooses.
-     *
-     * @param line      the typed line
-     * @param expansion whether the mission is a Brood War mission
-     * @param episode   the episode of the mission
-     * @param mission   the mission index
-     */
-    private static void assertTypedMission(@NotNull String line, boolean expansion, CharacterFile.@NotNull Race episode, int mission) {
-        CampaignEpisodes.Entry entry = CampaignEpisodes.findTypedMission(line);
-
-        Assertions.assertNotNull(entry, line);
-        Assertions.assertEquals(expansion, entry.isExpansion(), line);
-        Assertions.assertEquals(episode, entry.getProgressRace(), line);
-        Assertions.assertEquals(mission, entry.getMission(), line);
     }
 }

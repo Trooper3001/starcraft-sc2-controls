@@ -6,6 +6,10 @@ import org.fogofwarlabs.sc4j.engine.content.type.VisualType;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
@@ -24,8 +28,8 @@ import java.nio.ByteBuffer;
 /**
  * Represents an image of a sprite with its iscript execution state.
  * <p>
- * Flags and interpreter/frame words use their stored widths. Position offsets are signed bytes; direction/frame offset, animation and wait are
- * unsigned bytes. Pool storage retains object identity after recycling.
+ * The flags and the frame words keep their stored widths. The offsets are signed bytes; the direction offset, animation and wait are unsigned
+ * bytes. A recycled image stays the same object.
  * <p>
  * The visual type and the iscript state of the image live in the engine {@link VisualState} of its pool ({@link SpriteImagePool#getVisualState()}),
  * the iscript state raw as the native image holds it: the script ID (the iscript header) is the raw program, the animation the raw animation
@@ -40,8 +44,8 @@ import java.nio.ByteBuffer;
  * visual state ({@code null} for a free slot or an ID outside {@code images.dat}) and keeps the iscript state.
  * <p>
  * The state hash of the image is its frame index and offset, and its snapshot holds every stored scalar field; the pool hashes and snapshots the
- * visual state with its columns. The sprite and the graphics are references the SC:R state hash carries and the image pool's snapshot side writes
- * ({@link SpriteImagePool#writeSnapshot}).
+ * visual state with its columns. The sprite and the graphics are references that the SC:R state hash mixes and the image pool writes into
+ * the snapshot ({@link SpriteImagePool#writeSnapshot}).
  */
 public final class SpriteImage extends Entity {
     /**
@@ -242,7 +246,7 @@ public final class SpriteImage extends Entity {
      * Creates a {@link SpriteImage} instance for one zeroed pool slot without a sprite.
      *
      * @param pool      the owning pool, whose visual state holds the visual type and the script state of the image
-     * @param poolIndex the persistent storage index the owning pool assigns
+     * @param poolIndex the pool index the owning pool assigns
      */
     SpriteImage(@NotNull SpriteImagePool pool, int poolIndex) {
         super(poolIndex);
@@ -439,7 +443,6 @@ public final class SpriteImage extends Entity {
         return this.frozenMapY;
     }
 
-
     /**
      * Sets the owning sprite; only the sprite attaches and detaches its images, and the image pool's snapshot read restores the reference
      * ({@link SpriteImagePool#readSnapshot}).
@@ -539,7 +542,7 @@ public final class SpriteImage extends Entity {
      * Sets the color remapping table index of an image drawn with the remapping function.
      *
      * @param index the remapping table index from {@code 0} through {@code 7}
-     * @throws UnsupportedOperationException if the index names no established remapping table
+     * @throws UnsupportedOperationException if the index is outside {@code 0} through {@code 7}
      */
     public void setColorRemappingIndex(int index) {
         if (index < 0 || index > MAXIMUM_REMAPPING_INDEX) {
@@ -610,7 +613,7 @@ public final class SpriteImage extends Entity {
     }
 
     /**
-     * Initializes the image fields of a freshly allocated slot: the type, offsets, flags and drawing function, with a zero frame, no modifier data,
+     * Initializes the image fields of an allocated slot: the type, offsets, flags and drawing function, with a zero frame, no modifier data,
      * no remapping table and a cleared script state. The sprite, graphics and frozen coordinate keep their values.
      *
      * @param imageTypeId the {@code images.dat} index, truncated to WORD
@@ -734,17 +737,36 @@ public final class SpriteImage extends Entity {
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes the frame index and the offset.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         hash.mix(this.frameIndex);
         hash.mix(this.offsetX);
         hash.mix(this.offsetY);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**
@@ -777,14 +799,21 @@ public final class SpriteImage extends Entity {
     /**
      * Reads this part of the simulation state back, replacing the current values.
      * <p>
-     * The visual type of the visual state stays as it is; the pool reads it with its columns.
+     * The visual type of the visual state stays as it is; the pool reads it with its columns. Graphics loaded for another {@code images.dat} ID
+     * are dropped; the image pool reads whether the image has graphics and keeps the loaded ones ({@link SpriteImagePool#readSnapshot}).
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
-        this.imageTypeId = reader.readInt();
+        int restoredImageTypeId = reader.readInt();
+
+        if (restoredImageTypeId != this.imageTypeId) {
+            this.graphics = null;
+        }
+
+        this.imageTypeId = restoredImageTypeId;
 
         this.frameIndex       = reader.readInt();
         this.frameIndexOffset = reader.readInt();

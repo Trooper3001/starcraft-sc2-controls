@@ -11,7 +11,10 @@ import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.engine.order.OrderSystem;
 import org.fogofwarlabs.sc4j.engine.order.OrderTarget;
+import org.fogofwarlabs.sc4j.engine.order.OrderValidator;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
@@ -20,7 +23,6 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
-import org.fogofwarlabs.sc4j.scr.game.ability.UnitBuildingFlight;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.extension.simulation.OrderDecision;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
@@ -31,7 +33,6 @@ import org.fogofwarlabs.sc4j.scr.game.state.GameRulesVersion;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitOrderState;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
-import org.fogofwarlabs.sc4j.scr.game.visibility.UnitBurrowing;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -136,8 +137,8 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Checks the computer-unit prelude of the queue activation: whether a burrowed unit with a computer record must unburrow before the queued order.
-     * Die, Burrowed, Unburrowing and ComputerAI orders, Spider Mines and a Lurker's Guard or AttackFixedRange keep the unit burrowed.
+     * Checks the computer-unit prelude of the queue activation: whether a burrowed unit with a computer record must unburrow before the queued
+     * order. Die, Burrowed, Unburrowing and ComputerAI orders, Spider Mines and a Lurker's Guard or AttackFixedRange keep the unit burrowed.
      *
      * @param baseType the base type of the burrowed unit with a computer record ({@link Game#getBaseType(Unit)})
      * @param orderId  the order of the queue head
@@ -183,8 +184,6 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game and creates the order validator of its native order rules ({@link ScrOrderValidator}).
      *
      * @param game the game
      */
@@ -194,6 +193,23 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
 
         this.game      = attached;
         this.validator = new ScrOrderValidator(attached);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**
@@ -215,12 +231,12 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Reads this part of the simulation state back, replacing the current values: the units of the orders, after the engine game read the orders
-     * and the units. The snapshot fits the game when it agrees on whether the game has its order pool and on the order limit, and names units the
-     * game has.
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * Reads the units of the orders, after the engine game read the orders and the units.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException           if the snapshot ends early or does not fit the game
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
      * @throws IllegalStateException if the system is not attached
      */
     @Override
@@ -286,7 +302,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * Returns the target unit of a unit's current order.
      *
      * @param unit the unit
-     * @return the target unit, or {@code null} for a point target or a target that no longer exists
+     * @return the target unit, or {@code null} for a point target or a removed target unit
      * @throws IllegalArgumentException if the unit is not an SC:R unit
      */
     @Override
@@ -295,15 +311,15 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Finds the content operand of a unit's current order, such as the building type of a build order ({@link OrderTarget#getOperand()}), so a
-     * behavior reads the operand of the order it runs.
+     * Finds the content operand of a unit's current order ({@link OrderTarget#getOperand()}).
      * <p>
-     * The SC:R operand is the target unit type of the order ({@link Unit#getOrderTargetUnitType()}): the type a build, morph or train order
-     * makes, and the type a fog right click looks for. A value without a unit type of the content (the none entry, a value an EUD map wrote) gives
-     * no operand.
+     * The default returns {@code null}.
+     * <p>
+     * The operand is the target unit type of the order ({@link Unit#getOrderTargetUnitType()}); a value that names no unit type of the
+     * content gives no operand.
      *
      * @param unit the unit
-     * @return the operand, the unit type of the order, or {@code null} if the current order has none
+     * @return the operand, or {@code null} if the current order has none or the system keeps no operand
      * @throws IllegalArgumentException if the unit is not an SC:R unit
      * @throws IllegalStateException    if the system is not attached
      */
@@ -315,7 +331,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Moves the target point of a unit's current order, for a behavior that retargets its order.
+     * Moves the target point of a unit's current order.
      *
      * @param unit    the unit
      * @param targetX the x coordinate of the new target point
@@ -331,7 +347,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Sets the target unit of a unit's current order, for a behavior that retargets its order.
+     * Sets the target unit of a unit's current order.
      *
      * @param unit       the unit
      * @param targetUnit the new target unit, or {@code null} for the target point
@@ -362,13 +378,11 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Checks whether a unit may take an order now, by the system's {@link org.fogofwarlabs.sc4j.engine.order.OrderValidator}, without giving it.
+     * Checks whether a unit may take an order by the system's {@link OrderValidator}, without giving it.
      * <p>
-     * The SC:R check is the validator of the native order rules ({@link ScrOrderValidator}): the refusals of the native command that carries the
-     * request, and for a request without native command the refusals of the native explicit order command for one unit and, for a queued order,
-     * whether the order can be queued ({@code orders.dat}).
+     * The validator applies the native order rules ({@link ScrOrderValidator}).
      *
-     * @param request   the request of the order, handed to the validator as it is
+     * @param request   the request of the order
      * @param unit      the unit
      * @param orderType the order type
      * @param target    what the order is aimed at, with its operand
@@ -403,15 +417,11 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Gives a unit an order after checking it ({@link #checkOrder}): the order replaces the unit's orders and becomes current, or with
+     * Gives a unit an order after checking it ({@link #checkOrder}). The order replaces the unit's orders and becomes current, or with
      * {@code queued} is appended after them. A preview request ({@link ActionRequest#isPreview()}) is only checked and changes nothing.
      * <p>
-     * After the check, the order is given as the game's rules give theirs
-     * ({@link #assignOrder(org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}): the SC:R form
-     * {@link #issue(Unit, int, Unit, int, int, int, boolean, int)} with the {@code orders.dat} entry of the type and the unit type operand of the
-     * target as the target unit type, with the instruction limit of the current frame. A queued order that would be appended to a full queue or
-     * order pool ({@link #isQueueFull}) shows its native status text and gives no order; a preview answers as {@link #checkAssignment}, for that
-     * order {@link ActionVerdict#QUEUE_FULL}, and shows nothing.
+     * A queued order for a full queue or order pool ({@link #isQueueFull}) shows its native status text and gives no order; a preview shows
+     * nothing.
      *
      * @param request   the request of the order
      * @param unit      the unit
@@ -441,38 +451,18 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Gives a unit of a group order the order chosen for it ({@link PlayerActions#issueGroupOrder}) in the group's form: the group order holds
-     * the request, the order type the group was asked for, the group's target, whether the orders are queued, the units of the group and the
-     * state the game keeps for the group ({@link GroupOrder}), so a system can give the unit its order as the group needs it, for example at a
-     * destination in the group's formation, with an order of the unit's attached unit or with a producer's rally point. The player actions
-     * checked before that the request's player owns the unit. A preview request is only checked and changes nothing.
+     * Gives a unit of a group order the order chosen for it ({@link PlayerActions#issueGroupOrder}) in the group's form. The group order
+     * ({@link GroupOrder}) holds the request, the requested order type, the target, the queueing, the units and the group state. The caller has
+     * checked that the request's player owns the unit. A preview request is only checked and changes nothing.
      * <p>
-     * The group order of a native selection command, which carries the command's state ({@link UnitCommands.CommandState}), gives the order in
-     * the command's form ({@link UnitCommands#giveCommandOrder}) without a second check: the command tested the unit when it resolved the order,
-     * and its request is never a preview. For each unit, it writes in call order:
-     * <ul>
-     *     <li>for Stop, Hold Position, Nothing, Return Cargo, Siege Mode, Tank Mode, Burrow, Unload All and the Carrier and Reaver stops, the
-     *     unit's untargeted order, then in the command's state that a unit accepted the command;</li>
-     *     <li>for Unburrow, the uninterruptible status flag of a Lurker, then Unburrowing in place of the unit's orders and the completion of its
-     *     order ({@link UnitBurrowing#unburrowUnit}), then in the command's state that a unit accepted the command;</li>
-     *     <li>for the lift-off, BuildingLiftoff at the group's target position in place of the unit's orders, then the unit type's return-to-idle
-     *     order above the position, which replaces the queued orders of the same order ({@link UnitBuildingFlight#liftOff}), then in the
-     *     command's state that a unit accepted the command;</li>
-     *     <li>for an order of the explicit order command other than a rally point order: for a point order without target unit type, the group's
-     *     formation in the command's state when the first such unit is ordered, measured over the group's units ({@link GroupOrder#getUnits()});
-     *     then the unit's order at the group's target, a point order without target unit type at the unit's destination in the formation; for
-     *     {@code AttackDefault}, the attack order of the unit's subunit at the same target and destination; the commanded user action flag; and
-     *     in the command's state that a unit accepted the command;</li>
-     *     <li>for a rally point order of the explicit order command, instead of an order: for a rally producer, in the command's state that a
-     *     unit accepted the command and, for a rally on no unit, the first producer, then the producer's rally point at the group's target unit,
-     *     the first producer or the command position; then the commanded user action flag, also of a unit that is no rally producer.</li>
-     * </ul>
-     * A queueable order is appended after the unit's orders for a queued command, and each order of the explicit order command requests the
-     * command position. Any other group order gives the order on its own
-     * ({@link #issue(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}) with the group's request, target
-     * and queueing.
+     * The default calls {@link #issue(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)} with the group's
+     * request, target and queueing.
+     * <p>
+     * The group order of a native selection command ({@link UnitCommands.CommandState}) gives the order in the command's form
+     * ({@link UnitCommands#giveCommandOrder}) without a second check; the command's state records the formation and the units that accepted
+     * the command.
      *
-     * @param group     the group order that runs
+     * @param group     the group order
      * @param unit      the unit of the group
      * @param orderType the order type chosen for the unit
      * @return {@link ActionVerdict#ALLOWED} if the unit took the order (or would take it, for a preview), {@link ActionVerdict#QUEUE_FULL} if no queued order is left, else why not
@@ -494,20 +484,20 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Checks whether a unit would take an order the game's rules chose now
+     * Checks whether a unit would take an order chosen by the game's rules
      * ({@link #assignOrder(org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}), without giving it and without the
-     * validator: what a preview on the trusted path of the player actions answers
-     * ({@link PlayerActions#assignOrder(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}).
+     * validator. It answers a preview of
+     * {@link PlayerActions#assignOrder(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}.
      * <p>
-     * The SC:R rule is the one of a preview of
-     * {@link #issue(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)} after its check: a queued order
-     * that would be appended to a full queue or order pool ({@link #isQueueFull}) gives no order; every other order is taken.
+     * The default allows every order.
+     * <p>
+     * A queued order that would be appended to a full queue or order pool ({@link #isQueueFull}) is refused; every other order is allowed.
      *
      * @param unit      the unit
      * @param orderType the order type
      * @param target    what the order is aimed at, with its operand
      * @param queued    whether the order would be appended after the unit's orders instead of replacing them
-     * @return {@link ActionVerdict#ALLOWED} if the unit would take the order, {@link ActionVerdict#QUEUE_FULL} if no queued order is left
+     * @return {@link ActionVerdict#ALLOWED} if the unit would take the order, {@link ActionVerdict#QUEUE_FULL} if no queued order is left, else why not
      * @throws IllegalArgumentException      if the unit is not an SC:R unit, the order type is not registered in the game content or the primary order of the unit is not a valid order
      * @throws IllegalStateException         if the system is not attached
      * @throws NullPointerException          if the world was built without game data
@@ -520,18 +510,14 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Gives a unit an order the game's rules chose, without checking it: the order replaces the unit's orders and becomes current, or with
-     * {@code queued} is appended after them by the system's queue rules. A behavior or a system moves a unit to its next order through it, and a
-     * computer player gives or queues an order its rules chose through the trusted path of the player actions
-     * ({@link PlayerActions#assignOrder(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, OrderType, OrderTarget, boolean)}).
-     * <p>
-     * The SC:R form is {@link #assignOrder(Unit, OrderType, OrderTarget, boolean, int)} with the instruction limit of the current frame.
+     * Gives a unit an order chosen by the game's rules, without checking it. The order replaces the unit's orders and becomes current, or with
+     * {@code queued} is appended after them by the system's queue rules.
      *
      * @param unit      the unit
      * @param orderType the order type
      * @param target    what the order is aimed at, with its operand
      * @param queued    whether the order is appended after the unit's orders instead of replacing them
-     * @return {@link ActionVerdict#ALLOWED} if the unit took the order, {@link ActionVerdict#QUEUE_FULL} if no queued order is left
+     * @return {@link ActionVerdict#ALLOWED} if the unit took the order, {@link ActionVerdict#QUEUE_FULL} if no queued order is left, else why not
      * @throws IllegalArgumentException      if a unit is not an SC:R unit, the operand is not registered in the game content or, for a queued order, the primary order of the unit is not a valid order
      * @throws IllegalStateException         if the system is not attached or the target unit has no sprite
      * @throws NullPointerException          if the world was built without game data
@@ -558,7 +544,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * @param orderType        the order type
      * @param target           what the order is aimed at, with its operand
      * @param queued           whether the order is appended after the unit's orders instead of replacing them
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @return {@link ActionVerdict#ALLOWED} if the unit took the order, {@link ActionVerdict#QUEUE_FULL} if no queued order is left
      * @throws IllegalArgumentException      if the operand is not registered in the game content or, for a queued order, the primary order of the unit is not a valid order
      * @throws IllegalStateException         if the system is not attached or the target unit has no sprite
@@ -586,7 +572,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * @param positionY        the target Y coordinate
      * @param targetUnitType   the target type, or {@link ScrUnitIds#NONE} for none
      * @param queue            whether to append a queueable order
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the target unit has no sprite
      * @throws UnsupportedOperationException if the order is unrepresented or the order pool is not initialized
@@ -618,7 +604,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * @param requestedPositionY the Y coordinate the order was asked for
      * @param targetUnitType     the target type, or {@link ScrUnitIds#NONE} for none
      * @param queue              whether to append a queueable order
-     * @param instructionLimit   the script limit for cleanup animations
+     * @param instructionLimit   the instruction limit of each iscript run
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the target unit has no sprite
      * @throws UnsupportedOperationException if the order is unrepresented or the order pool is not initialized
@@ -727,8 +713,6 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
 
     /**
      * Ends a unit's current order; the next queued order, or the idle order of the unit's type, becomes current.
-     * <p>
-     * The SC:R form is {@link #finishOrder(Unit, int)} with the instruction limit of the current frame; the idle order is {@link #getIdleOrder}.
      *
      * @param unit the unit
      * @throws IllegalArgumentException      if the unit is not an SC:R unit
@@ -746,7 +730,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * A nonempty queue records user action before activation. An empty queue selects the idle order before issuing it.
      *
      * @param unit             the receiving unit
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      */
     public void finishOrder(@NotNull Unit unit, int instructionLimit) {
         if (unit.getFirstOrder() != null) {
@@ -759,9 +743,6 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
 
     /**
      * Runs the current order of one unit for one tick.
-     * <p>
-     * The SC:R form is the main-order dispatch of the unit phase ({@link UnitOrders#updatePrimary}) with the player type of the owner and the
-     * instruction limit of the current frame.
      *
      * @param unit the unit
      * @throws IllegalArgumentException      if the unit is not an SC:R unit
@@ -779,10 +760,9 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Removes the queued orders of a unit that leaves the game and returns them to the order pool.
+     * Removes the current and the queued orders of a unit; the queued orders return to the order pool.
      * <p>
-     * The SC:R removal unlinks every queued order in queue order through {@link OrderPool#remove}, as the removal of a single queued order does;
-     * the current order byte stays. The SC:R unit lifecycle itself ends a unit through its Die order and does not call this.
+     * The current order stays; only the queued orders are removed.
      *
      * @param unit the unit
      * @throws IllegalArgumentException      if the unit is not an SC:R unit
@@ -811,7 +791,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      *
      * @param unit             the receiving unit
      * @param orderId          the requested order BYTE
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the order is unrepresented or the order pool is not initialized
      */
@@ -823,16 +803,16 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * Returns a unit to its idle order ({@link #getIdleOrder}) as an untargeted runtime order.
      *
      * @param unit             the unit
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      */
     public void returnToIdle(@NotNull Unit unit, int instructionLimit) {
         this.issueUntargeted(unit, this.getIdleOrder(unit), instructionLimit);
     }
 
     /**
-     * Adds an internal order before the pending queue head, or appends it when the queue is empty. A unit with a computer record and more than eight
-     * highlighted orders keeps a nonempty queue; an exhausted pool only shows the allocation failure text. The simulation plugins decide the order
-     * first ({@link ScrSimulationPlugins#decideInsertedOrder}): a rejected order is not inserted.
+     * Adds an internal order before the pending queue head, or appends it when the queue is empty. A unit with a computer record, more than eight
+     * highlighted orders and a nonempty queue gets no order; an exhausted pool only shows the allocation failure text. The simulation plugins
+     * decide the order first ({@link ScrSimulationPlugins#decideInsertedOrder}): a rejected order is not inserted.
      *
      * @param unit           the receiving unit
      * @param orderId        the order BYTE
@@ -1126,7 +1106,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * Completes the current order: clears {@link UnitStatusFlags#ORDER_NOT_INTERRUPTIBLE}, then finishes the order ({@link #finishOrder}).
      *
      * @param unit             the receiving unit
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      */
     public void completeOrder(@NotNull Unit unit, int instructionLimit) {
         unit.setStatus(unit.getStatus() & ~UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
@@ -1138,7 +1118,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * ({@link #queueReplacingSameOrders}), then the order completes ({@link #completeOrder}).
      *
      * @param unit             the receiving unit
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws NullPointerException if the world was built without game data
      */
     public void completeOrderToIdle(@NotNull Unit unit, int instructionLimit) {
@@ -1156,7 +1136,7 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
      * target, the sprite returns to idle, and a subunit inherits the order. A burrowed computer unit first queues Unburrowing in front of the head.
      *
      * @param unit             the receiving unit
-     * @param instructionLimit the script limit for cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws UnsupportedOperationException if a burrowed computer unit cannot insert Unburrowing
      * @throws IllegalStateException         if the retained main image, the pool or a live target is missing, or the unit has no sprite
      * @throws NullPointerException          if the world was built without game data
@@ -1265,8 +1245,9 @@ public final class ScrOrderSystem implements OrderSystem, SnapshotContributor {
     }
 
     /**
-     * Applies the queued-order capacity test through {@link GameRulesVersion#appendsOrder}. A ConstructingBuilding unit requesting ResetCollision
-     * with a full queue first appends it and then still runs the capacity test, which appends a second copy only when the test passes.
+     * Applies the queued-order capacity test through {@link GameRulesVersion#appendsOrder}; a legacy replay
+     * ({@link GameRulesVersion#isLegacyReplay()}) skips the test and appends. A ConstructingBuilding unit requesting ResetCollision with a full
+     * queue first appends it and then still runs the capacity test, which appends a second copy only when the test passes.
      *
      * @param unit           the receiving unit
      * @param orderId        the order BYTE

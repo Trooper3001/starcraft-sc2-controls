@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.catalog.ReleaseStatus;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
@@ -51,7 +52,8 @@ import java.util.function.Supplier;
 
 /**
  * Owns the renderer, fonts, cursor and shared resource caches for the client run over an opened installation, which it reads and leaves open:
- * whoever opened the installation closes it. Creation and use require the window's OpenGL context.
+ * whoever opened the installation closes it. Creation and use require the window's OpenGL context. The work of the client's screens and loads runs
+ * in the client's work scope ({@link #getWork()}), which the engine client owns.
  */
 public final class ClientContext implements AutoCloseable {
     /**
@@ -79,12 +81,13 @@ public final class ClientContext implements AutoCloseable {
      * status. The installation and the audio's mixer stay their owners': the context closes neither, also when the creation fails.
      *
      * @param platform      the client platform the client runs on
+     * @param work          the client's work scope, which the engine client owns
      * @param device        the graphics device of the client window, which the interface renderer draws with
      * @param installLayout the selected client directories
      * @param installation  the opened StarCraft: Remastered installation, which stays open until its opener closes it
      * @param locale        the text locale, for example {@code koKR}
      * @param layers        the client's layer stack, which holds the open dialogs
-     * @param surface       supplies the client's surface of the last frame, or {@code null} before the first frame, whose logical units the layer stack routes the pointer in
+     * @param surface       supplies the client's surface of the last frame, or {@code null} before the first frame
      * @param audio         the client audio, or {@code null} to play no sound
      * @param beaconLink    the Beacon.Link sessions of the multiplayer screens
      * @param textPresenter how the client shows map texts and the texts of other players
@@ -92,7 +95,7 @@ public final class ClientContext implements AutoCloseable {
      * @return the created {@link ClientContext} instance
      * @throws IOException if the renderer or the fonts cannot be loaded
      */
-    public static @NotNull ClientContext open(@NotNull ClientPlatform platform, @NotNull GraphicsDevice device,
+    public static @NotNull ClientContext open(@NotNull ClientPlatform platform, @NotNull WorkScope work, @NotNull GraphicsDevice device,
                                               @NotNull InstallLayout installLayout, @NotNull ScrInstallation installation, @NotNull String locale,
                                               @NotNull UiLayerStack layers, @NotNull Supplier<@Nullable UiSurface> surface,
                                               @Nullable ClientAudio audio,
@@ -110,8 +113,8 @@ public final class ClientContext implements AutoCloseable {
 
             renderer.setTextFonts(gameFonts);
 
-            return new ClientContext(platform, installLayout, installation, renderer, gameFonts, glueFonts, new GameCursor(resources, renderer),
-                                     layers, surface, audio, beaconLink, textPresenter, releaseStatus);
+            return new ClientContext(platform, work, installLayout, installation, renderer, gameFonts, glueFonts,
+                                     new GameCursor(resources, renderer), layers, surface, audio, beaconLink, textPresenter, releaseStatus);
         } catch (IOException | RuntimeException exception) {
             if (glueFonts != null) {
                 glueFonts.close();
@@ -130,6 +133,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     private final @NotNull ClientPlatform platform;
+    private final @NotNull WorkScope work;
     private final @NotNull InstallLayout installLayout;
 
     private final @NotNull Map<Integer, InterfaceAssets> tilesetAssets;
@@ -174,7 +178,7 @@ public final class ClientContext implements AutoCloseable {
     private final @NotNull MusicRotation musicRotation;
 
     /**
-     * The player color mode of this client process, which Shift+Tab cycles in every game.
+     * The player colour mode of this client process, which Shift+Tab cycles in every game.
      */
     private final @NotNull PlayerColorMode playerColorMode;
 
@@ -183,12 +187,13 @@ public final class ClientContext implements AutoCloseable {
     private final @NotNull ReleaseStatus releaseStatus;
 
     /**
-     * The player of the run: the run's account, else the local ID chosen on the ID screen or a guest before one is chosen.
+     * The player of the run: the run's account, else the local ID chosen on the ID screen or a guest account before one is chosen.
      */
     private @NotNull ClientPlayer player;
 
     /**
-     * Retains the final game state; lobby race resolution temporarily opens its gate.
+     * The global generator, which holds the random state of the last finished game. Its gate starts closed; the lobby's race resolution opens it
+     * while it draws.
      */
     private final @NotNull LcgRandom globalRandom;
     /**
@@ -236,6 +241,7 @@ public final class ClientContext implements AutoCloseable {
      * Creates a {@link ClientContext} instance for the acquired client resources.
      *
      * @param platform          the client platform the client runs on
+     * @param work              the client's work scope, which the engine client owns
      * @param installLayout     the selected client directories
      * @param installation      the opened installation
      * @param interfaceRenderer the shared interface renderer
@@ -249,7 +255,7 @@ public final class ClientContext implements AutoCloseable {
      * @param textPresenter     how the client shows map texts and the texts of other players
      * @param releaseStatus     the running SC4J version and how it stands against the latest SC4J release
      */
-    private ClientContext(@NotNull ClientPlatform platform,
+    private ClientContext(@NotNull ClientPlatform platform, @NotNull WorkScope work,
                           @NotNull InstallLayout installLayout,
                           @NotNull ScrInstallation installation,
                           @NotNull InterfaceRenderer interfaceRenderer,
@@ -260,6 +266,7 @@ public final class ClientContext implements AutoCloseable {
                           @NotNull BeaconLinkAccess beaconLink, @NotNull ScrTextPresenter textPresenter,
                           @NotNull ReleaseStatus releaseStatus) {
         this.platform      = platform;
+        this.work          = work;
         this.installLayout = installLayout;
 
         this.tilesetAssets = new HashMap<>();
@@ -331,7 +338,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * @return the player of the run: the run's account, else the chosen local ID or a guest
+     * @return the player of the run: the run's account, else the chosen local ID or a guest account
      */
     public @NotNull ClientPlayer getPlayer() {
         return this.player;
@@ -402,14 +409,14 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * @return the client's layer stack: the open menu and in-game dialogs ({@link ScrDialog}) and the engine client's own layers, in the order and modality that route the pointer to them
+     * @return the client's layer stack of the open menu and in-game dialogs ({@link ScrDialog}) and the engine client's own layers
      */
     public @NotNull UiLayerStack getLayers() {
         return this.layers;
     }
 
     /**
-     * @return the space of the dialogs the glue's screens open, in the glue's interface pixels where the glue's canvas shows them ({@link #placeGlueDialogs})
+     * @return the space of the dialogs the glue's screens open, in the glue's interface pixels ({@link #placeGlueDialogs})
      */
     public @NotNull ScaledUiSpace getGlueSpace() {
         return this.glueSpace;
@@ -423,7 +430,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * @return the shared cache of classic dialog sheet frame offsets and metric sizes
+     * @return the shared cache of the dialog sheets' GRP frame offsets and sizes
      */
     public @NotNull SheetFrameRecords getSheetFrameRecords() {
         return this.sheetFrameRecords;
@@ -434,6 +441,13 @@ public final class ClientContext implements AutoCloseable {
      */
     public @NotNull ClientPlatform getPlatform() {
         return this.platform;
+    }
+
+    /**
+     * @return the client's work scope, in which the client's screens and loads run their work
+     */
+    public @NotNull WorkScope getWork() {
+        return this.work;
     }
 
     /**
@@ -481,14 +495,14 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * @return the player color mode of this client process, which Shift+Tab cycles in every game
+     * @return the player colour mode of this client process, which Shift+Tab cycles in every game
      */
     public @NotNull PlayerColorMode getPlayerColorMode() {
         return this.playerColorMode;
     }
 
     /**
-     * @return the generator that retains the last game state between games
+     * @return the global generator, which holds the random state of the last finished game
      */
     public @NotNull LcgRandom getGlobalRandom() {
         return this.globalRandom;
@@ -511,7 +525,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * @return the HD image set of the selected graphics, or {@code null} with the classic graphics
+     * @return the HD image set of the selected graphics, or {@code null} with the SD graphics
      */
     public @Nullable HdImageSet getHdImages() {
         return this.hdImages;
@@ -520,7 +534,7 @@ public final class ClientContext implements AutoCloseable {
     /**
      * Sets the HD image set (a graphics change): the previous set and the tileset assets built on it are released.
      *
-     * @param images the new image set, or {@code null} for the classic graphics
+     * @param images the new image set, or {@code null} for the SD graphics
      */
     public void setHdImages(@Nullable HdImageSet images) {
         if (this.hdImages == images) {
@@ -610,8 +624,7 @@ public final class ClientContext implements AutoCloseable {
 
 
     /**
-     * Returns the localized text tables of the client locale. A session started before the startup task ran loads them here once, so no game
-     * starts without them.
+     * Returns the localized text tables of a locale, loading them on the first call and when the locale changes.
      *
      * @param locale the locale such as {@code koKR}
      * @return the tables
@@ -638,8 +651,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Returns the sound names of {@code rez/sfx.json}, loaded at the client start (here as a fallback when a game starts before the
-     * startup task ran).
+     * Returns the sound names of {@code rez/sfx.json}, loading them on the first call.
      *
      * @return the table
      * @throws IOException if {@code rez/sfx.json} cannot be read
@@ -656,7 +668,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Returns the portrait tables shared by every portrait player, loaded at the client start (here as a fallback).
+     * Returns the portrait tables shared by every portrait player, loading them on the first call.
      *
      * @return the tables
      * @throws IOException if a portrait table is missing or malformed
@@ -673,7 +685,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Returns the icon tables of the replay production panel, loaded at the client start (here as a fallback).
+     * Returns the icon tables of the replay production panel, loading them on the first call.
      *
      * @return the tables
      * @throws IOException if the panel script cannot be read
@@ -719,7 +731,7 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Returns the interface data of a tileset for lookups that do not depend on the asset set (the tile groups and minimap colors of a map preview),
+     * Returns the interface data of a tileset for lookups that do not depend on the asset set (the tile groups and minimap colours of a map preview),
      * loaded once per run. Painters keep their own {@link InterfaceAssets}, whose asset set they select.
      *
      * @param tileset the tileset index
@@ -748,9 +760,8 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Loads one step of the client's locale-independent game data ({@link org.fogofwarlabs.sc4j.scr.client.loading.ClientDataLoadTask} at the
-     * client start); a loaded step is kept. The steps are {@code 0} the sound table, {@code 1} the portrait tables, {@code 2} the production
-     * panel, then the SD frames of the added images in id order ({@link #getClientDataStepCount()}).
+     * Loads one step of the client's locale-independent game data; a loaded step is kept. The steps are {@code 0} the sound table, {@code 1}
+     * the portrait tables, {@code 2} the production panel, then the SD frames of the added images in id order ({@link #getClientDataStepCount()}).
      *
      * @param step the step
      * @throws IOException              if the table or the frames are missing or malformed
@@ -766,9 +777,12 @@ public final class ClientContext implements AutoCloseable {
     }
 
     /**
-     * Loads the SD frames of an added image, so that no game reads or decodes them when it creates or first draws the image: the frames the games
-     * read when they create it ({@link GameData#getGrpFile}) and the sprite sheet the renderers draw ({@link ScrModGraphics#loadSheet()}). Its HD
-     * frames load with the HD image set.
+     * Loads the SD frames of an added image: the frames the games read when they create it ({@link GameData#getGrpFile}) and the sprite sheet
+     * the renderers draw ({@link ScrModGraphics#loadSheet()}). The HD frames load with the HD image set.
+     *
+     * @param step the step, {@link #TABLE_STEP_COUNT} for the first added image
+     * @throws IOException              if the frames are missing or malformed
+     * @throws IllegalArgumentException if the step names no added image
      */
     private void loadAddedImage(int step) throws IOException {
         GameData data = this.getGameData();
@@ -834,8 +848,8 @@ public final class ClientContext implements AutoCloseable {
      *         <p>
      *         However, implementers of this interface are strongly encouraged
      *         to make their {@code close} methods idempotent.
-     * @implSpec Closes the music, image set, cursor, fonts and renderer in their existing order; the installation and the audio's mixer stay
-     *         their owners'. Earlier close failures propagate and prevent subsequent cleanup.
+     * @implSpec Closes the music, image set, cursor, fonts and renderer in this order; the installation and the audio's mixer stay their
+     *         owners'. A close failure propagates and skips the remaining steps.
      */
     @Override
     public void close() {

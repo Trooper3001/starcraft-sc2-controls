@@ -6,20 +6,18 @@ import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Stores display pacing, gamma and window settings used by the client. Settings-file values initialize these options, and explicit launch options
- * override them without changing simulation speed.
+ * Holds the display pacing, gamma, window and graphics options of the client. The run's options set them and the launch options given for the
+ * run override them; none of them changes the game speed.
  */
 public final class GraphicsSettings {
     /**
      * The lowest display gamma value.
      */
     public static final int MINIMUM_GAMMA = 60;
-
     /**
      * The highest display gamma value.
      */
     public static final int MAXIMUM_GAMMA = 140;
-
     /**
      * The neutral {@code Gamma} value (factor {@code 1.0}, the identity ramp).
      */
@@ -29,12 +27,10 @@ public final class GraphicsSettings {
      * The windowed display mode.
      */
     public static final int WINDOWED = 0;
-
     /**
      * The default desktop-resolution fullscreen mode.
      */
     public static final int WINDOWED_FULLSCREEN = 1;
-
     /**
      * The fullscreen video mode.
      */
@@ -275,16 +271,16 @@ public final class GraphicsSettings {
     }
 
     /**
-     * @return {@code true} if the game keeps its original {@code 4:3} layout and {@code 640}-pixel game width, {@code false} otherwise
+     * @return {@code true} if the game keeps the native {@code 4:3} layout and {@code 640}-pixel game width, {@code false} otherwise
      */
     public boolean isOriginalAspectRatio() {
         return this.originalAspectRatio;
     }
 
     /**
-     * Sets whether the original game aspect ratio is retained.
+     * Sets whether the game keeps the native {@code 4:3} aspect ratio.
      *
-     * @param originalAspectRatio whether the game keeps the original {@code 4:3} screen ({@code OriginalAspectRatio})
+     * @param originalAspectRatio whether the game keeps the native {@code 4:3} screen ({@code OriginalAspectRatio})
      */
     public void setOriginalAspectRatio(boolean originalAspectRatio) {
         this.originalAspectRatio = originalAspectRatio;

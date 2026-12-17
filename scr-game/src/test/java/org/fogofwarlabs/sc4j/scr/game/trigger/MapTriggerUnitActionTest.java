@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.TriggerUnitGroups;
@@ -73,17 +74,18 @@ final class MapTriggerUnitActionTest {
     private static final int MINIMUM_TRAVEL = 128;
 
     /**
-     * The 1-based {@code stat_txt} ID of the Terran Command Center name.
+     * The 1-based {@code stat_txt} id of the Terran Command Center name.
      */
     private static final int COMMAND_CENTER_TEXT_ID = 107;
-    /**
-     * The half extent of the Create Unit location around the anchor unit of the hangar test.
-     */
-    private static final int ANCHOR_HALF_EXTENT = 48;
     /**
      * The fixture host clock in milliseconds.
      */
     private static final int HOST_CLOCK_MILLISECONDS = 1000;
+
+    /**
+     * The half extent of the Create Unit location around the anchor unit of the hangar test.
+     */
+    private static final int ANCHOR_HALF_EXTENT = 48;
     /**
      * The Interceptors of a Carrier without the capacity upgrade.
      */
@@ -175,7 +177,8 @@ final class MapTriggerUnitActionTest {
             Unit unit = pool.getUnit(index);
 
             if ((unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0 &&
-                (unit.getStatus() & UnitStatusFlags.GROUNDED_BUILDING) == 0 && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
+                (unit.getStatus() & UnitStatusFlags.GROUNDED_BUILDING) == 0 &&
+                (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
                 unit.getSpriteOrNull() != null) {
                 Sprite visibleSprite = unit.getSpriteOrNull();
 
@@ -193,7 +196,7 @@ final class MapTriggerUnitActionTest {
 
     @Test
     void move_unit_relocates_one_unit_near_destination_center() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = createRuntime(gameData);
 
             runFrames(runtime, SETUP_FRAMES);
@@ -249,7 +252,7 @@ final class MapTriggerUnitActionTest {
 
     @Test
     void modify_hangar_count_fills_created_carrier_up_to_capacity() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = createRuntime(gameData);
 
             runFrames(runtime, SETUP_FRAMES);
@@ -282,7 +285,7 @@ final class MapTriggerUnitActionTest {
             byte[] records = new byte[TriggerRecordCodec.RECORD_SIZE];
             ByteBuffer record = createRecord(records, owner);
 
-            // Create Unit: one Carrier (72) at location 0; Modify Hanger Count: all Carriers there (count 0 = 0xFFFF), 10 fighters.
+            // Create Unit: one Carrier (72) at location 0; Modify Hangar Count: all Carriers there (count 0 = 0xFFFF), 10 fighters.
             writeAction(record, 0, TriggerActionIds.CREATE_UNIT, 0, ScrUnitIds.PROTOSS_CARRIER, 1);
             writeAction(record, 1, TriggerActionIds.MODIFY_UNIT_HANGAR_COUNT, 10, ScrUnitIds.PROTOSS_CARRIER, 0);
             context.loadRecords(records);
@@ -331,7 +334,7 @@ final class MapTriggerUnitActionTest {
 
     @Test
     void create_unit_on_blocked_site_shows_unplaceable_warning() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = createRuntime(gameData);
 
             runFrames(runtime, SETUP_FRAMES);
@@ -375,7 +378,7 @@ final class MapTriggerUnitActionTest {
                  *
                  * @param textId the 1-based {@code stat_txt} id
                  * @return the localized text bytes, or {@code null} when the id is unknown
-                 * @implSpec Returns fixture unit-name bytes for the recognized ID.
+                 * @implSpec Returns fixture unit-name bytes for the recognized id.
                  */
                 @Override
                 public byte @Nullable [] resolveNumberedText(int textId) {

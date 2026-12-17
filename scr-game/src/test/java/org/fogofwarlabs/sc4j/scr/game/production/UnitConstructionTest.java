@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPickupScenario;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -32,9 +33,7 @@ import java.io.IOException;
 import java.util.function.Consumer;
 
 /**
- * Checks the Probe placement and the Drone landing: the Probe walks to its site without charging resources, also with an emptied queue slot, and
- * after a move that starts a computer transport pickup the pickup wait keeps its start state, while only an uninterruptible Drone lands; a Drone
- * whose Extractor landing move over its geyser starts a pickup waits for the pickup.
+ * Checks the Probe approach to its building site and the Drone landing, also when the move starts a computer transport pickup.
  */
 @RequiresInstallation
 final class UnitConstructionTest {
@@ -47,7 +46,7 @@ final class UnitConstructionTest {
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
 
     /**
-     * The pool index of the builder.
+     * The pool slot of the builder.
      */
     private static final int BUILDER_POOL_INDEX = 1;
 
@@ -56,7 +55,7 @@ final class UnitConstructionTest {
      */
     private static final int PLAYER = 0;
     /**
-     * The player ID of the test player.
+     * The network player ID of the test player.
      */
     private static final int PLAYER_ID = 0;
     /**
@@ -104,7 +103,7 @@ final class UnitConstructionTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -260,8 +259,8 @@ final class UnitConstructionTest {
     }
 
     /**
-     * Runs the approach state of a computer Drone that stands at its destination within landing reach of its site, on an unsafe route with an own
-     * Overlord nearby, so that its landing move starts a pickup, and checks the Drone. An Extractor site gets a neutral Vespene Geyser.
+     * Runs the approach state of a computer Drone at its destination within landing reach of its site, on an unsafe route with an own Overlord
+     * nearby, and checks the Drone. An Extractor site gets a neutral Vespene Geyser.
      *
      * @param buildType the building type of the site
      * @param siteX     the horizontal position of the site
@@ -272,8 +271,9 @@ final class UnitConstructionTest {
      * @param check     the check of the Drone
      * @throws IOException if the replay cannot be read
      */
-    private void runLandingThatStartsPickup(int buildType, int siteX, int siteY, int droneX, int droneY, int status,
-                                            @NotNull Consumer<@NotNull Unit> check) throws IOException {
+    private void runLandingThatStartsPickup(int buildType, int siteX, int siteY,
+                                            int droneX, int droneY,
+                                            int status, @NotNull Consumer<@NotNull Unit> check) throws IOException {
         Assertions.assertNotNull(gameData);
 
         ReplayRuntime runtime = RunningGameScenario.start(gameData);

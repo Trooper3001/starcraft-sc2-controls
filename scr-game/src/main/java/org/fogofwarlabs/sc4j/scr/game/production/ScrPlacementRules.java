@@ -23,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Gives the engine the placement rules of an SC:R game ({@link PlacementRules}): the native placement test of the game ({@link UnitPlacement})
- * on the 32-pixel tile grid, with the {@code units.dat} placement box as the footprint. The construction system returns them
+ * on the tile grid of 32 map pixels, with the {@code units.dat} placement box as the footprint. The construction system returns them
  * ({@link ScrConstructionSystem#getPlacementRules()}); a client creates them with the remembered images of its view, so its placement footprint
  * gets the verdicts of the native placement preview, and its placement preview shows the native result of the same test with its tile codes
  * ({@link #evaluateSite}).
@@ -202,8 +202,7 @@ public final class ScrPlacementRules implements PlacementRules {
     }
 
     /**
-     * Returns the distance between two neighbouring sites of a building type that a search for a site tries, for example the computer players'
-     * search around their base.
+     * Returns the distance between two neighbouring sites of a building type that a site search tries.
      *
      * @param type the building type
      * @return the distance in world units, at least {@code 1}
@@ -245,10 +244,10 @@ public final class ScrPlacementRules implements PlacementRules {
     }
 
     /**
-     * Returns the grid whose cells a building's footprint covers and on which sites line up, for example the tile grid of the terrain of the
-     * game's map; a client snaps its placement footprint to the grid and shows the verdict of each covered cell ({@link #checkCell}).
+     * Returns the grid whose cells a building's footprint covers and on which sites line up, such as the terrain's tile grid. A client snaps
+     * its placement footprint to the grid and checks each covered cell ({@link #checkCell}).
      *
-     * @return the grid; sites of an SC:R game always line up on its tiles
+     * @return the grid
      * @implSpec The tile grid of the engine game's terrain, else, for a game without an engine map model, the tile grid of its SC:R terrain
      *         ({@link ScrTerrainGrid#getTileGrid()}).
      */
@@ -260,7 +259,9 @@ public final class ScrPlacementRules implements PlacementRules {
     }
 
     /**
-     * Finds the footprint that comes with a building's site, such as the add-on a building takes beside it.
+     * Finds the second footprint that comes with a building's site ({@link AttachedFootprint}), which may depend on the builder.
+     * <p>
+     * The default returns {@code null}: no site has an attached footprint.
      *
      * @param builder the unit that places the building, or {@code null} for a site without builder
      * @param type    the building type
@@ -281,8 +282,7 @@ public final class ScrPlacementRules implements PlacementRules {
         }
 
         int parentType = Unit.of(builder).getUnitId();
-        UnitType parent = UnitTypeIdUtils.findUnitType(this.game.getEngineGame().getContent().getDefinition().getTypes(UnitType.KIND),
-                                                       parentType);
+        UnitType parent = UnitTypeIdUtils.findUnitType(this.game.getEngineGame().getContent().getDefinition().getTypes(UnitType.KIND), parentType);
 
         if (parent == null) {
             return null;
@@ -329,7 +329,7 @@ public final class ScrPlacementRules implements PlacementRules {
      * @param column  the column of the cell on the site grid ({@link #findSiteGrid})
      * @param row     the row of the cell on the site grid
      * @param viewer  the player whose view counts, or {@code null} for the build command's view of the builder's owner (every unit without builder)
-     * @return the verdict of the cell, {@link PlacementVerdict#NOT_BUILDABLE} for a cell outside the footprint
+     * @return the verdict of the cell
      * @throws IllegalArgumentException if the type is not a unit type of the game or the builder is not an SC:R unit
      * @throws NullPointerException     if the world was built without game data
      * @implSpec The tile's code of the native placement test of the footprint with the builder, as the placement preview colours the tile; the

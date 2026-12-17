@@ -46,8 +46,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tests the map interaction against real replay states: picking, selection and control-group commands, right clicks,
- * markers, cursors, building placement and its end when the game changes, Select Larva and hatched units joining the selection.
+ * Verifies the map interaction in replay states: picking, selection and control group commands, right clicks, markers, cursors, building
+ * placement and its end when the game changes, Select Larva and hatched units joining the selection.
  */
 @RequiresInstallation
 final class WorldInterfaceTest {
@@ -62,33 +62,42 @@ final class WorldInterfaceTest {
     private static final long LARVA_FRAME = 1500;
     private static final long HATCH_SEARCH_START = 600;
     private static final long HATCH_SEARCH_END = 12_000;
+
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
+
     private static final int CURSOR_SCREEN_X = 10;
     private static final int SELECTION_VIEW_EXTENT = 4096;
     private static final int PLACEMENT_VIEW_EXTENT = 8192;
+
     private static final int COMMAND_CONTROL_GROUP = 3;
     private static final int VIEWER_CONTROL_GROUP = 4;
     private static final int EMPTY_VIEWER_CONTROL_GROUP = 5;
     private static final int CONTROL_GROUP_RECALL = 1;
+
     private static final int RIGHT_CLICK_PAYLOAD_BYTES = 11;
     private static final int TARGET_HANDLE_OFFSET = 4;
     private static final int TARGET_TYPE_OFFSET = 8;
+
     /**
      * The offset of the first unit handle in a selection payload, after the unit count byte.
      */
     private static final int FIRST_HANDLE_OFFSET = 1;
     private static final int SELECTED_PAIR = 2;
+
     private static final int MARKER_DISPLAY_FRAMES = 24;
+
     /**
      * The marker relations of a ground position and of an enemy unit.
      */
     private static final int GROUND_MARKER = 0;
     private static final int ENEMY_MARKER = 3;
+
     private static final int ATTACK_BUTTON_SLOT = 2;
     private static final int GROUND_SEARCH_POSITION = 100;
     private static final int GROUND_SEARCH_STRIDE = 64;
     private static final int TARGET_BUTTON_SET = 229;
+
     private static final @NotNull Hotkey ATTACK_HOTKEY = Hotkey.of(Key.A);
     private static final @NotNull Hotkey ESCAPE_HOTKEY = Hotkey.of(Key.ESCAPE);
 
@@ -104,9 +113,11 @@ final class WorldInterfaceTest {
     private static final long CLOCK_TIME = 60_000L;
 
     private static final int WORKER_BUTTON_SET = 7;
+
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
     private static final int ALL_PLAYER_VISION_MASK = 0xFF;
+
     private static final int PLACEMENT_HALF_DIVISOR = 2;
     private static final int SUPPLY_DEPOT_TYPE = 109;
     private static final byte PLACE_BUILDING_ORDER = 0x1e;
@@ -407,7 +418,8 @@ final class WorldInterfaceTest {
 
             Assertions.assertEquals(RIGHT_CLICK_OPCODE, rightClick.getOpcode());
             Assertions.assertEquals(RIGHT_CLICK_PAYLOAD_BYTES, rightClick.getPayload().length);
-            Assertions.assertSame(enemy, game.getUnitSystem().requireUnitPool().resolveHandle(readHandle(rightClick.getPayload(), TARGET_HANDLE_OFFSET)));
+            Assertions.assertSame(enemy,
+                                  game.getUnitSystem().requireUnitPool().resolveHandle(readHandle(rightClick.getPayload(), TARGET_HANDLE_OFFSET)));
             Assertions.assertEquals(1, world.getMarkerCount());
             Assertions.assertEquals(ENEMY_MARKER, world.getMarkerRelation(0));
             Assertions.assertEquals(-1, world.getMarkerOrder(0));
@@ -442,14 +454,14 @@ final class WorldInterfaceTest {
             CommandCardButtons buttons = world.getCommandButtons();
             CommandInput input = world.getCommandInput();
 
-            buttons.update(text, null);
+            buttons.update(text, slot -> true, null);
 
             Assertions.assertEquals(CommandInput.Result.INTERFACE, input.pressSlot(buttons.findSlot(ATTACK_HOTKEY), false, true),
                                     "A starts attack targeting");
             Assertions.assertTrue(console.getMode().getUnitTargetOrder() >= 0);
 
             console.update(1, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
-            buttons.update(text, null);
+            buttons.update(text, slot -> true, null);
 
             Assertions.assertEquals(TARGET_BUTTON_SET, console.getCommandCard().getDisplayedSet());
             Assertions.assertEquals(CommandInput.Result.INTERFACE, input.pressSlot(buttons.findSlot(ESCAPE_HOTKEY), false, true),
@@ -871,7 +883,10 @@ final class WorldInterfaceTest {
 
             game.getInterfaceLink().setLocalSelection(new LocalSelection() {
                 /**
-                 * Records the two offspring of a hatched egg.
+                 * Adds the second offspring of a hatched egg to the first free local selection slot when the egg was selected; leaves a full
+                 * selection unchanged and sends no sound.
+                 * <p>
+                 * The recording selection records the two offspring instead.
                  *
                  * @param egg    the unit that hatched (the first offspring keeps the egg's unit)
                  * @param second the second offspring
@@ -891,7 +906,9 @@ final class WorldInterfaceTest {
                 }
 
                 /**
-                 * Accepts a raw slot write without storing it.
+                 * Sets one local selection slot directly without a command or sound; the console shows it on the next refresh.
+                 * <p>
+                 * The recording selection does not store it.
                  *
                  * @param position  the slot from {@code 0} through {@code 11}
                  * @param poolIndex the pool index of the unit to store, or {@code 0} for an empty slot

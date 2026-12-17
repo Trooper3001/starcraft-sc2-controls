@@ -12,7 +12,8 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Resolves original strategy IDs using the 16-byte and 8-byte program directories.
+ * Holds the main and the expansion AI script buffers and finds a script by its ID in their directories (16-byte entries in the main
+ * program, 8-byte entries in the expansion program).
  * <p>
  * The state snapshot holds the two script buffers ({@link #writeSnapshot}), with a mark in place of a buffer that no write changed.
  */
@@ -161,9 +162,9 @@ final class ComputerScriptProgram implements SnapshotContributor {
 
 
     /**
-     * Finds a strategy ID in the main directory, then in the expansion directory.
+     * Finds an AI script ID in the main directory, then in the expansion directory.
      *
-     * @param id the strategy ID
+     * @param id the AI script ID
      * @return the program index in the upper 32 bits and the script address in the lower 32 bits, or {@code -1} if no directory entry with a nonzero address has the ID
      * @throws IllegalArgumentException if the entry's address is outside its resource
      */
@@ -263,10 +264,10 @@ final class ComputerScriptProgram implements SnapshotContributor {
     /**
      * Reads this part of the simulation state back, replacing the current values.
      * <p>
-     * The buffers are read in place, since the EUD regions of the two programs hold them.
+     * Reads the buffers in place.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early, holds a buffer of another size or marks a resource with other bytes than this program's
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

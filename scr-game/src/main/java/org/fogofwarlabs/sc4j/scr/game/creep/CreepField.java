@@ -238,11 +238,11 @@ public final class CreepField {
      * The edge masks the neighbor masks reduce to: every combination of the edge bits up to {@link #EDGE_OPPOSITE_CORNERS}.
      */
     private static final int EDGE_MASKS = EDGE_OPPOSITE_CORNERS << 1;
-
     /**
      * The edge IDs of the neighbor masks of the eight neighbors.
      */
     private static final byte @NotNull [] EDGE_IDS = new byte[1 << NEIGHBOR_STEPS];
+
     /**
      * The masks that read a stored BYTE and a graphics-cache WORD unsigned.
      */
@@ -379,11 +379,11 @@ public final class CreepField {
     private int removalRetryCountdown;
 
     /**
-     * Creates a {@link CreepField} instance with zeroed edge bytes, retaining the supplied overlay and cache state.
+     * Creates a {@link CreepField} instance with zeroed edge bytes and a copy of the graphics cache masked to WORDs.
      *
-     * @param map           the native base, overlay and expanded terrain arrays
+     * @param map           the map with its base, overlay and expanded terrain arrays
      * @param terrain       the installed terrain resources
-     * @param graphicsCache the explicitly initialized graphics-cache WORD array
+     * @param graphicsCache the initialized graphics-cache WORD array, copied
      * @throws IllegalArgumentException if overlays are absent or the cache extent differs from the map
      */
     public CreepField(@NotNull GameMap map, @NotNull TerrainTileset terrain, int @NotNull [] graphicsCache) {
@@ -425,7 +425,7 @@ public final class CreepField {
     }
 
     /**
-     * @param tileIndex the native tile index
+     * @param tileIndex the row-major tile index
      * @return the stored topology BYTE
      */
     public int getEdgeId(int tileIndex) {
@@ -433,10 +433,12 @@ public final class CreepField {
     }
 
     /**
-     * Reads the live graphics-cache prefix before consulting retained saved tail storage.
+     * Reads a graphics-cache WORD: inside the map from the live cache, past it from the cache a saved game retained
+     * ({@link GameMap#getSavedGraphicsCache}).
      *
-     * @param tileIndex the native tile index
+     * @param tileIndex the row-major tile index
      * @return the live or retained unsigned graphics-cache WORD
+     * @throws IllegalStateException if the index lies past the map and no saved game's cache is retained
      */
     public int getGraphicsCache(int tileIndex) {
         if (tileIndex < this.graphicsCache.length) {
@@ -1077,19 +1079,20 @@ public final class CreepField {
                 }
             }
 
-            this.edges[neighborIndex]                                             = EDGE_IDS[neighborMask & BYTE_MASK];
+            this.edges[neighborIndex] = EDGE_IDS[neighborMask & BYTE_MASK];
             this.graphicsCache[neighborIndex] |= GRAPHICS_REFRESH_FLAG;
-                                                 this.graphicsInvalidationPending = true;
+
+            this.graphicsInvalidationPending = true;
         }
     }
 
     /**
-     * Folds the synchronized creep state into a state hash: the removal retry countdown and the initialization state. The graphics edges, the
-     * graphics cache and its invalidation follow the local player's vision and the runtime random generator, so they differ between peers and
-     * stay out.
+     * Folds the shared creep state into a state hash: the removal retry countdown and the initialization state. The graphics edges, the
+     * graphics cache and its invalidation follow the local player's vision and the runtime random generator, so they differ between machines
+     * and stay out.
      *
      * @param hash the preceding state hash
-     * @return the hash including the synchronized creep state
+     * @return the hash including the shared creep state
      */
     public int computeStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + this.removalRetryCountdown;
@@ -1099,7 +1102,7 @@ public final class CreepField {
     }
 
     /**
-     * Writes the synchronized creep state into a state snapshot: the removal retry countdown and the initialization state, the values
+     * Writes the shared creep state into a state snapshot: the removal retry countdown and the initialization state, the values
      * {@link #computeStateHash} folds.
      *
      * @param writer the writer of the snapshot
@@ -1110,7 +1113,7 @@ public final class CreepField {
     }
 
     /**
-     * Reads the synchronized creep state that {@link #writeSnapshot} wrote back, replacing the current values.
+     * Reads the shared creep state that {@link #writeSnapshot} wrote back, replacing the current values.
      *
      * @param reader the reader of the snapshot
      * @throws IOException if the snapshot ends early
@@ -1121,7 +1124,43 @@ public final class CreepField {
     }
 
     /**
+     * Writes the creep state that follows the local view into the local section of a state snapshot: the graphics cache, the graphics edges and
+     * whether a graphics invalidation is pending, the values {@link #computeStateHash} leaves out.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInts(this.graphicsCache);
+        writer.writeBytes(this.edges);
+        writer.writeBoolean(this.graphicsInvalidationPending);
+    }
+
+    /**
+     * Reads the creep state that {@link #writeLocalSnapshot} wrote back, replacing the current values; the listener hears every graphics-cache
+     * WORD whose megatile changes.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds another number of tiles
+     */
+    public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        int[] cache = new int[this.graphicsCache.length];
+
+        reader.readInts(cache);
+
+        for (int tileIndex = 0; tileIndex < cache.length; tileIndex++) {
+            this.writeGraphicsCache(tileIndex, cache[tileIndex]);
+        }
+
+        reader.readBytes(this.edges);
+
+        this.graphicsInvalidationPending = reader.readBoolean();
+    }
+
+    /**
      * Writes a graphics-cache WORD and lets the listener hear a change of its megatile.
+     *
+     * @param tileIndex the row-major cache position
+     * @param value     the graphics-cache WORD
      */
     private void writeGraphicsCache(int tileIndex, int value) {
         int previousValue = this.graphicsCache[tileIndex];
@@ -1171,8 +1210,7 @@ public final class CreepField {
         ScrUnitTypeView units = game.requireGameData().getUnitTypes();
         int centerX = horizontal * TerrainTileset.TILE_SIZE + HALF_TILE;
         int centerY = vertical * TerrainTileset.TILE_SIZE + HALF_TILE;
-        // The box around the tile; a negative left or top is clamped to zero and only otherwise the right or bottom to the
-        // map. The finder query tests the buildings found.
+        // The query box around the tile: a negative left or top is clamped to zero, otherwise the right or bottom to the map.
         int left = horizontal * TerrainTileset.TILE_SIZE - SUSTAIN_QUERY_LEFT;
         int top = vertical * TerrainTileset.TILE_SIZE - SUSTAIN_QUERY_TOP;
         int right = horizontal * TerrainTileset.TILE_SIZE + SUSTAIN_QUERY_RIGHT;

@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.state;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -33,9 +34,11 @@ final class GameCheatsEffectsTest {
 
     private static final int HUMAN_PLAYER = 0;
     private static final int COMPUTER_PLAYER = 1;
+
     private static final int ZERG_SUPPLY_COUNTERS = 0;
     private static final int HALF_SUPPLY_REQUEST = 2;
     private static final int HALF_SUPPLY_CAP = 400;
+
     private static final int ENERGY_SHIFT = 8;
     /**
      * The energy points of the unit, the points it spends, the points it keeps after spending and the points of a request it cannot afford.
@@ -49,7 +52,7 @@ final class GameCheatsEffectsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -73,7 +76,6 @@ final class GameCheatsEffectsTest {
         game.getPlayerTable().setPlayer(COMPUTER_PLAYER, new Player(COMPUTER_PLAYER, COMPUTER_PLAYER, PlayerTypes.COMPUTER, 0, 0));
 
         PlayerUpgrades upgrades = PlayerProgressTestUtils.createPlayerUpgrades(true);
-
         GameData activeGameData = gameData;
 
         Assertions.assertNotNull(activeGameData);

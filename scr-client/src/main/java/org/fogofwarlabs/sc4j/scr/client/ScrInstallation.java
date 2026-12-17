@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -11,10 +12,11 @@ import java.nio.file.Path;
 
 /**
  * Holds an opened StarCraft: Remastered installation: its CASC storage, its game data ({@link GameData}: the DAT tables, the iscript and the
- * image names, extended by the content extensions of the running mod) and the resource provider over the storage, which reads the frames of
- * the images the mods add ({@link ScrResourceProvider#borrow(CascStorage, org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics)}). The game data
- * owns the storage; closing the installation closes both. Whoever opens an installation closes it: the mod closes the installation of its run,
- * the client one it opened itself; the client's resources only read it ({@link ClientContext}).
+ * image names, extended by the content extensions of the running mod) and the resource provider over the storage, which also reads the frames
+ * of the images the mods add ({@link ScrResourceProvider#borrow}).
+ * <p>
+ * The game data owns the storage; closing the installation closes both. Whoever opens an installation closes it: the mod closes the
+ * installation of its run, the client one it opened itself; the client's resources only read it ({@link ClientContext}).
  */
 public final class ScrInstallation implements AutoCloseable {
     /**
@@ -22,11 +24,12 @@ public final class ScrInstallation implements AutoCloseable {
      * the data cannot be loaded.
      *
      * @param directory the installation folder accepted by {@link CascStorage#open}
+     * @param compute   the compute lane that inflates the chunks of large storage files in parallel
      * @return the created {@link ScrInstallation} instance
      * @throws IOException if the storage cannot be opened or a table cannot be loaded
      */
-    public static @NotNull ScrInstallation open(@NotNull Path directory) throws IOException {
-        CascStorage storage = CascStorage.open(directory);
+    public static @NotNull ScrInstallation open(@NotNull Path directory, @NotNull ComputeLane compute) throws IOException {
+        CascStorage storage = CascStorage.open(directory, compute);
 
         try {
             return new ScrInstallation(directory, storage, GameData.load(storage));

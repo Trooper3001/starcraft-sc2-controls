@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -36,6 +37,7 @@ final class IscriptImageCreationTest {
      * An image type outside {@code images.dat}.
      */
     private static final int MISSING_IMAGE_TYPE = 65535;
+
     /**
      * The capacity of an image pool with room for a single image.
      */
@@ -60,6 +62,7 @@ final class IscriptImageCreationTest {
      * The instruction limit of a single instruction.
      */
     private static final int SINGLE_INSTRUCTION_LIMIT = 1;
+
     /**
      * The initial horizontal offset byte {@code 255}, a signed {@code -1}.
      */
@@ -84,6 +87,7 @@ final class IscriptImageCreationTest {
      * The frame offset of {@link #DIRECTION}.
      */
     private static final int DIRECTION_FRAME_OFFSET = 15;
+
     /**
      * The shadow draw function.
      */
@@ -117,6 +121,19 @@ final class IscriptImageCreationTest {
      */
     private static final int IMAGES_WITH_SHADOW = 2;
     /**
+     * The image list position of the marine's shadow, after the marine image.
+     */
+    private static final int SHADOW_POSITION = 1;
+    /**
+     * The frame offset of the marine's shadow: the post-Init direction applies to the marine image only.
+     */
+    private static final int SHADOW_FRAME_OFFSET = 0;
+    /**
+     * The random calls of a marine creation: the {@code waitrand} of the marine's Init script.
+     */
+    private static final int MARINE_INIT_RANDOM_CALLS = 1;
+
+    /**
      * The iscript whose Death animation reaches {@code end}.
      */
     private static final int END_SCRIPT = 33;
@@ -144,18 +161,7 @@ final class IscriptImageCreationTest {
      * The Death animation.
      */
     private static final int DEATH_ANIMATION = 1;
-    /**
-     * The image list position of the marine's shadow, after the marine image.
-     */
-    private static final int SHADOW_POSITION = 1;
-    /**
-     * The frame offset of the marine's shadow: the post-Init direction applies to the marine image only.
-     */
-    private static final int SHADOW_FRAME_OFFSET = 0;
-    /**
-     * The random calls of a marine creation: the {@code waitrand} of the marine's Init script.
-     */
-    private static final int MARINE_INIT_RANDOM_CALLS = 1;
+
     /**
      * The width and height of the test map in tiles.
      */
@@ -176,6 +182,7 @@ final class IscriptImageCreationTest {
      * The sprite type of the owning sprites, which the image creation does not depend on.
      */
     private static final int SPRITE_TYPE = 0;
+
     /**
      * The {@code images.dat} column block of the Draw Function bytes, after the GRP, turns, clickable, full iscript and draw if cloaked blocks.
      */
@@ -185,7 +192,7 @@ final class IscriptImageCreationTest {
      */
     private static final int MODIFIER_IMAGE_TYPE = 969;
     /**
-     * The sprite owner, which the player color draw function keeps as its modifier data.
+     * The sprite owner, which the player colour draw function keeps as its modifier data.
      */
     private static final int OWNER = 3;
     /**
@@ -209,7 +216,7 @@ final class IscriptImageCreationTest {
      */
     private static final int CLEARED_MODIFIER_DATA = 0;
     /**
-     * The draw function that copies the color remapping of the image type.
+     * The draw function that copies the colour remapping of the image type.
      */
     private static final int REMAPPING_DRAW_FUNCTION = 9;
     /**
@@ -225,7 +232,7 @@ final class IscriptImageCreationTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

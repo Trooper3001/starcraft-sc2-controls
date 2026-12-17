@@ -15,8 +15,10 @@ import org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex;
 import org.fogofwarlabs.sc4j.engine.timeline.Timeline;
 import org.fogofwarlabs.sc4j.engine.visibility.VisibilitySystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
+import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -27,11 +29,14 @@ import org.fogofwarlabs.sc4j.scr.game.combat.ScrCombatSystem;
 import org.fogofwarlabs.sc4j.scr.game.combat.ScrProjectileSystem;
 import org.fogofwarlabs.sc4j.scr.game.creep.ScrCreepSystem;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
+import org.fogofwarlabs.sc4j.scr.game.map.MapStringSection;
 import org.fogofwarlabs.sc4j.scr.game.movement.ScrCollisionSystem;
 import org.fogofwarlabs.sc4j.scr.game.movement.ScrMovementSystem;
 import org.fogofwarlabs.sc4j.scr.game.path.PathSystem;
 import org.fogofwarlabs.sc4j.scr.game.path.ScrPathfindingSystem;
+import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
+import org.fogofwarlabs.sc4j.scr.game.player.ProductionStatistics;
 import org.fogofwarlabs.sc4j.scr.game.player.ScrEconomySystem;
 import org.fogofwarlabs.sc4j.scr.game.presentation.LocalSelection;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
@@ -42,15 +47,9 @@ import org.fogofwarlabs.sc4j.scr.game.resource.ScrHarvestSystem;
 import org.fogofwarlabs.sc4j.scr.game.resource.ScrResourceAreaSystem;
 import org.fogofwarlabs.sc4j.scr.game.sprite.*;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
-import org.fogofwarlabs.sc4j.scr.game.test.RecordingSimulationPluginSource;
-import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.test.SnapshotRoundTripScenario;
+import org.fogofwarlabs.sc4j.scr.game.test.*;
 import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContextSystem;
-import org.fogofwarlabs.sc4j.scr.game.unit.ScrUnitRegistrySystem;
-import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitSystem;
+import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.ScrSpatialIndex;
 import org.fogofwarlabs.sc4j.scr.game.visibility.LocalVision;
 import org.fogofwarlabs.sc4j.scr.game.visibility.ScrSightSystem;
@@ -61,13 +60,10 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
- * Tests the SC:R game as the game system of an engine game: the random generator of the setup seed, the frame counter, the tick rate, the frame
- * sequence, the pool sizes, the scenario, map archive and replay sections of the setup, the replay sections and save gate of the game, the views
- * of the SC:R systems under the engine system keys, the data-owning systems, the state hash, the state snapshot of the game system's own part, a
- * capture of the snapshot that changes nothing, the rebuild of the local state and the round trip of the whole game through the engine state
- * snapshot.
+ * Checks the SC:R game as the game system of an engine game: its setup, systems, state hash, state snapshot and local state rebuild.
  */
 final class GameTest {
     private static final int FRAME = 5;
@@ -98,6 +94,20 @@ final class GameTest {
     private static final int LOCAL_EVENT_BYTES = 0x1234;
 
     /**
+     * The value the machine state tests write into a part that starts at zero.
+     */
+    private static final int MACHINE_VALUE = 1;
+    /**
+     * The size of the string section payload of the registered map string test, which holds no strings.
+     */
+    private static final int STRING_SECTION_SIZE = 0x40;
+
+    /**
+     * The unit slot the cloaked-unit list test puts at the head of the list.
+     */
+    private static final int CLOAKED_UNIT = 1;
+
+    /**
      * The status and horizontal position the stand-in unit test writes.
      */
     private static final int STAND_IN_STATUS = 0x40000;
@@ -111,8 +121,8 @@ final class GameTest {
     private static final int GROUP_TWO_TILE = 0x22;
 
     /**
-     * The ticks the whole-game round trip runs before the newest snapshot it restores, past a snapshot of the replay player's timeline, and the
-     * ticks it runs after them.
+     * The frames the whole-game round trip runs before the newest snapshot it restores, past a snapshot of the replay player's timeline, and the
+     * frames it runs after them.
      */
     private static final int ROUND_TRIP_START_TICKS = 1500;
     private static final int ROUND_TRIP_TICKS = 240;
@@ -131,6 +141,40 @@ final class GameTest {
     }
 
     /**
+     * Asserts that a change of machine state keeps the shared state hash of a game and changes its full state hash. The game is a small game
+     * with a player in slot {@code 0}, a unit accounting and production statistics.
+     *
+     * @param part   the changed part, for the messages
+     * @param change the change
+     */
+    private static void assertMachineState(@NotNull String part, @NotNull Consumer<Game> change) {
+        Game game = createSmallGame();
+        org.fogofwarlabs.sc4j.engine.game.Game engineGame = game.getEngineGame();
+        PlayerTable players = game.getPlayerTable();
+
+        players.setPlayer(0, new Player(0, 0, 0, 0, 0));
+        players.setUnitAccounting(PlayerProgressTestUtils.createUnitAccounting());
+        players.setProductionStatistics(new ProductionStatistics(true, new int[ProductionStatistics.VALUE_COUNT],
+                                                                 new float[ProductionStatistics.VALUE_COUNT]));
+
+        long sharedHash = engineGame.computeSharedStateHash();
+        long hash = engineGame.computeStateHash();
+
+        change.accept(game);
+
+        Assertions.assertEquals(sharedHash, engineGame.computeSharedStateHash(), "The " + part + " stays out of the shared state hash.");
+        Assertions.assertNotEquals(hash, engineGame.computeStateHash(), "The " + part + " is in the full state hash.");
+    }
+
+    /**
+     * @param game the game
+     * @return the unit of slot {@code 1} of the game's unit pool
+     */
+    private static @NotNull Unit getFirstUnit(@NotNull Game game) {
+        return game.getUnitSystem().requireUnitPool().getUnit(1);
+    }
+
+    /**
      * Allocates a sprite of the game's sprite pool.
      *
      * @param sprites the sprite pool
@@ -145,8 +189,7 @@ final class GameTest {
     }
 
     /**
-     * Rebuilds the local state of a game as a restore does once it read the game from a snapshot: with the state hash of the read game, which
-     * every rebuild must keep.
+     * Rebuilds the local state of a game as a restore does, with the current state hash of the game.
      *
      * @param game the game
      */
@@ -234,7 +277,7 @@ final class GameTest {
     /**
      * Describes the local state of a game that a restore brings back: the psi providers and the selection images
      * ({@link #describeProvidersAndSelectionImages}), the sprite and life of every active secondary sprite effect ordered by sprite, the masks
-     * and the reveal of the local vision, and the next line and the bytes, style, color, trigger flag and deadline of every message line.
+     * and the reveal of the local vision, and the next line and the bytes, style, colour, trigger flag and deadline of every message line.
      *
      * @param game the game
      * @return the description, compared with {@link Object#equals}
@@ -275,9 +318,9 @@ final class GameTest {
     }
 
     /**
-     * Plays a replay as the replay viewer does with a player that seeks back, whose timeline captures the whole game through the engine state
-     * snapshot, restores the newest snapshot before the ticks it ran on and checks that the restored game is at the captured tick with the hash
-     * and the local state ({@link #describeLocalState}) the game had there and runs the same ticks again up to where it was.
+     * Plays a replay with a player that seeks back, restores the newest timeline snapshot before the played frames and checks that the restored
+     * game has the captured frame, state hash and local state ({@link #describeLocalState}) and reruns the played frames with the same state
+     * hashes.
      *
      * @param gameData the installed game data, which must stay open while the runtime is used
      * @param replay   the replay resource
@@ -300,7 +343,7 @@ final class GameTest {
         hashes[0] = engineGame.computeStateHash();
 
         for (int index = 1; index < hashes.length; index++) {
-            // The timeline captures the game between ticks at every snapshot interval.
+            // The timeline captures the game between frames at every snapshot interval.
             if (engineGame.getTick() % timeline.getSnapshotInterval() == 0) {
                 localStates.put(engineGame.getTick(), describeLocalState(runtime.getGame()));
             }
@@ -320,7 +363,7 @@ final class GameTest {
         List<Object> capturedLocalState = localStates.get(capturedTick);
 
         Assertions.assertNotNull(capturedLocalState, "The timeline captured the game at a snapshot interval.");
-        Assertions.assertEquals(1, timeline.getRestoreCount());
+        Assertions.assertEquals(1, timeline.getCosts().getRestoreCount());
         Assertions.assertEquals(capturedTick, engineGame.getTick());
         Assertions.assertEquals(hashes[capturedTick - firstTick], engineGame.computeStateHash());
         Assertions.assertEquals(capturedLocalState, describeLocalState(runtime.getGame()));
@@ -438,30 +481,98 @@ final class GameTest {
     }
 
     @Test
-    void engine_state_hash_should_leave_out_the_local_columns_of_the_units_and_sprites() {
+    void state_hashes_leave_out_the_local_event_bytes_and_the_shared_one_the_view_marks() {
         Game game = createSmallGame();
         org.fogofwarlabs.sc4j.engine.game.Game engineGame = game.getEngineGame();
         Sprite sprite = allocateSprite(game.getSpriteSystem().requireSpritePool());
-        Unit unit = game.getUnitSystem().requireUnitPool().getUnit(1);
+        Unit unit = getFirstUnit(game);
         long hash = engineGame.computeStateHash();
+        long sharedHash = engineGame.computeSharedStateHash();
+
+        unit.setLocalEventBytes(LOCAL_EVENT_BYTES);
+
+        Assertions.assertEquals(LOCAL_EVENT_BYTES, unit.getLocalEventBytes());
+        Assertions.assertEquals(hash, engineGame.computeStateHash(), "The local event bytes stay out of the engine state hash.");
 
         sprite.setFlags(Sprite.FLAG_SELECTED | Sprite.FLAG_SELECTION_CIRCLE | Sprite.FLAG_TEAM_SELECTION_CIRCLE_1);
         sprite.setFlashTimer(FLASH_TIMER);
         sprite.setSelectionIndex(SELECTION_INDEX);
         unit.setAlertMark(ALERT_MARK);
-        unit.setLocalEventBytes(LOCAL_EVENT_BYTES);
 
         Assertions.assertEquals(FLASH_TIMER, sprite.getFlashTimer());
         Assertions.assertEquals(SELECTION_INDEX, sprite.getSelectionIndex());
         Assertions.assertEquals(ALERT_MARK, unit.getAlertMark());
-        Assertions.assertEquals(LOCAL_EVENT_BYTES, unit.getLocalEventBytes());
         Assertions.assertEquals(0, sprite.getSharedFlags());
-        Assertions.assertEquals(hash, engineGame.computeStateHash(), "The local columns stay out of the engine state hash.");
+        Assertions.assertEquals(sharedHash, engineGame.computeSharedStateHash(), "The view marks stay out of the shared state hash.");
+        Assertions.assertNotEquals(hash, engineGame.computeStateHash(), "The view marks are in the engine state hash.");
+
+        hash = engineGame.computeStateHash();
 
         sprite.setFlags(sprite.getFlags() | Sprite.FLAG_HIDDEN);
 
         Assertions.assertEquals(Sprite.FLAG_HIDDEN, sprite.getSharedFlags());
         Assertions.assertNotEquals(hash, engineGame.computeStateHash(), "The other sprite flags are in the engine state hash.");
+    }
+
+    @Test
+    void shared_state_hash_leaves_out_the_unit_fields_only_the_display_eud_and_the_saved_games_read() {
+        assertMachineState("button set", game -> getFirstUnit(game).setCurrentButtonSet(MACHINE_VALUE));
+        assertMachineState("wireframe randomizer", game -> getFirstUnit(game).setWireframeRandomizer(MACHINE_VALUE));
+        assertMachineState("classic event bytes", game -> getFirstUnit(game).setClassicEventBytes(MACHINE_VALUE));
+        assertMachineState("secondary-order position", game -> getFirstUnit(game).setSecondaryOrderPosition(MACHINE_VALUE));
+        assertMachineState("kill count", game -> getFirstUnit(game).setKillCount(MACHINE_VALUE));
+        assertMachineState("spare word", game -> getFirstUnit(game).setSpareWord(MACHINE_VALUE));
+        assertMachineState("unused classic byte", game -> getFirstUnit(game).setClassicUnusedByte(MACHINE_VALUE));
+        assertMachineState("hangar spare byte", game -> getFirstUnit(game).setHangarSpareByte(MACHINE_VALUE));
+        assertMachineState("skin", game -> getFirstUnit(game).setSkin(MACHINE_VALUE));
+    }
+
+    @Test
+    void shared_state_hash_leaves_out_the_statistics_scores_and_diagnostic_counters() {
+        assertMachineState("production statistics", game -> game.getPlayerTable().requireProductionStatistics().record(0, 0, MACHINE_VALUE));
+        assertMachineState("gathered minerals", game -> game.getPlayerTable().requirePlayer(0).setGatheredMinerals(MACHINE_VALUE));
+        assertMachineState("gathered gas", game -> game.getPlayerTable().requirePlayer(0).setGatheredGas(MACHINE_VALUE));
+        assertMachineState("unit production score", game -> game.getPlayerTable().requireUnitAccounting().setUnitProductionScore(0, MACHINE_VALUE));
+        assertMachineState("custom score", game -> game.getPlayerTable().requireUnitAccounting().getScores().setCustomScore(0, MACHINE_VALUE));
+        assertMachineState("command dispatch marker count", game -> game.setCommandDispatchMarkerCount(MACHINE_VALUE));
+        assertMachineState("random call counts", game -> {
+            LcgRandom random = game.getRandom();
+            int state = random.getState();
+
+            random.next(0);
+            random.writeState(state);
+        });
+        assertMachineState("last error string", game -> game.getGameContext().setLastErrorBytes(new byte[]{MACHINE_VALUE}));
+        assertMachineState("unit registry", game -> {
+            UnitRegistry registry = new UnitRegistry(game.getUnitSystem().requireUnitPool());
+
+            game.getUnitRegistrySystem().setRegistry(registry);
+        });
+    }
+
+    @Test
+    void shared_state_hash_leaves_out_the_registered_map_strings() {
+        assertMachineState("registered map string", game -> {
+            MapStringSection strings = new MapStringSection(new byte[STRING_SECTION_SIZE], false);
+
+            game.getInterfaceLink().getMessageLines().setMapStringSection(strings);
+            strings.registerString(new byte[]{MACHINE_VALUE});
+        });
+    }
+
+    @Test
+    void read_snapshot_should_restore_the_head_of_the_cloaked_unit_list() throws IOException {
+        Game source = createSmallGame();
+        Game target = createSmallGame();
+        long hash = source.getEngineGame().computeStateHash();
+
+        source.getUnitCloaking().setFirstCloakedUnit(source.getUnitSystem().requireUnitPool().getUnit(CLOAKED_UNIT));
+
+        Assertions.assertNotEquals(hash, source.getEngineGame().computeStateHash(), "The head of the cloaked-unit list is in the engine state hash.");
+
+        SystemSnapshotScenario.copySnapshot(source, target);
+
+        Assertions.assertSame(target.getUnitSystem().requireUnitPool().getUnit(CLOAKED_UNIT), target.getUnitCloaking().getFirstCloakedUnit());
     }
 
     @Test
@@ -553,7 +664,8 @@ final class GameTest {
         healthBar.initializeNativeStorage(ImageIds.HEALTH_BAR, 0, 0, 0, SpriteImage.MODIFIER_HEALTH_BAR);
         sprite.setFlags(Sprite.FLAG_SELECTED | Sprite.FLAG_SELECTION_CIRCLE | Sprite.FLAG_HIDDEN);
 
-        rebuildLocalState(game);
+        // Rebuilds without a state hash check, as clearing the selection flags changes the state hash.
+        game.getEngineGame().rebuildLocalState();
 
         Assertions.assertEquals(0, circles.getAllocatedCount());
         Assertions.assertEquals(0, healthBars.getAllocatedCount());
@@ -620,9 +732,39 @@ final class GameTest {
     }
 
     @Test
+    void can_snapshot_should_require_every_simulation_plugin_to_write_its_state() throws Throwable {
+        RecordingSimulationPluginSource.Recording silent = new RecordingSimulationPluginSource.Recording();
+        RecordingSimulationPluginSource.Recording writing = new RecordingSimulationPluginSource.Recording();
+        Game[] games = new Game[2];
+
+        writing.setSnapshotForm(true);
+
+        RecordingSimulationPluginSource.record(silent, () -> games[0] = Game.create(null, createMap(), 1));
+        RecordingSimulationPluginSource.record(writing, () -> games[1] = Game.create(null, createMap(), 1));
+
+        Assertions.assertFalse(games[0].canSnapshot());
+        Assertions.assertFalse(games[0].getEngineGame().canSnapshot(), "a plugin without a snapshot form keeps its game from snapshots");
+        Assertions.assertTrue(games[1].getEngineGame().canSnapshot());
+        Assertions.assertTrue(Game.create(null, createMap(), 1).getEngineGame().canSnapshot(), "a game without plugins can snapshot");
+    }
+
+    @Test
+    void can_snapshot_should_require_every_game_plugin_that_writes_its_state_to_have_a_snapshot_form() throws Throwable {
+        Game[] games = new Game[2];
+
+        MemoryReadingPluginSource.count(new MemoryReadingPluginSource.Counting(false), () -> games[0] = Game.create(null, createMap(), 1));
+        MemoryReadingPluginSource.count(new MemoryReadingPluginSource.Counting(true), () -> games[1] = Game.create(null, createMap(), 1));
+
+        Assertions.assertEquals(1, games[0].getPlugins().length);
+        Assertions.assertFalse(games[0].getEngineGame().canSnapshot(), "a game plugin without a snapshot form keeps its game from snapshots");
+        Assertions.assertTrue(games[1].getEngineGame().canSnapshot());
+        Assertions.assertTrue(games[0].canSnapshot(), "the game plugins are a part of their own");
+    }
+
+    @Test
     @RequiresInstallation
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(gameData, game -> game, SnapshotRoundTripScenario.copyFromLaterGame(gameData, game -> game));
         }
     }
@@ -630,7 +772,7 @@ final class GameTest {
     @Test
     @RequiresInstallation
     void a_restored_game_with_computer_players_matches_the_captured_game_and_its_ticks() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             checkWholeGameRoundTrip(gameData, GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
         }
     }
@@ -638,7 +780,7 @@ final class GameTest {
     @Test
     @RequiresInstallation
     void a_restored_game_on_an_eud_map_matches_the_captured_game_and_its_ticks() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             checkWholeGameRoundTrip(gameData, GameTestResources.REPLAY_EUD_WORM_GROWING);
         }
     }
@@ -646,7 +788,7 @@ final class GameTest {
     @Test
     @RequiresInstallation
     void write_snapshot_should_change_no_psi_provider_selection_image_or_later_tick() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkCapture(() -> startWithProvidersAndSelection(gameData), GameTest::describeProvidersAndSelectionImages);
         }
     }

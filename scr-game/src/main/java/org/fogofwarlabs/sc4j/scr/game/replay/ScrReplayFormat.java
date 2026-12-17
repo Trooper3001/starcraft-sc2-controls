@@ -7,7 +7,9 @@ import org.fogofwarlabs.sc4j.engine.file.GamePlayback;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayHeader;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayWriter;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,8 +18,8 @@ import java.io.IOException;
 
 /**
  * Describes the {@code .rep} replay files of StarCraft: Remastered, the SC:R mod's replay {@link GameFileFormat}: {@link ReplayFile} reads them,
- * {@link org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayWriter} writes them (the live game's replay,
- * {@link org.fogofwarlabs.sc4j.scr.game.session.LiveGame#writeReplay}) with the native bytes, and the replay runtime plays them back with the
+ * {@link ReplayWriter} writes them (the live game's replay,
+ * {@link LiveGame#writeReplay}) with the native bytes, and the replay runtime plays them back with the
  * native command dispatcher, also for the engine's playback ({@link #readPlayback}, {@link ScrReplayPlayback}) over the installed data of the
  * run. The SC:R mod records no engine replay: its replays stay the native files.
  */
@@ -43,7 +45,7 @@ public final class ScrReplayFormat implements GameFileFormat<GameFileSummary> {
     }
 
     /**
-     * @return the name of the format for people: {@value #NAME}
+     * @return the name of the format for people, {@value #NAME}
      */
     @Override
     public @NotNull String getName() {
@@ -51,7 +53,7 @@ public final class ScrReplayFormat implements GameFileFormat<GameFileSummary> {
     }
 
     /**
-     * @return the file name extension of the format's replay files, without the dot: {@value #FILE_EXTENSION}
+     * @return the file name extension of the format's files, without the dot, {@value #FILE_EXTENSION}
      */
     @Override
     public @NotNull String getFileExtension() {
@@ -60,11 +62,10 @@ public final class ScrReplayFormat implements GameFileFormat<GameFileSummary> {
 
 
     /**
-     * Tests whether file contents start like a replay of this format: with the replay ID section of a {@code .rep} file
-     * ({@link ReplayFile#isReplay}); the contents may still be damaged.
+     * Tests whether file contents start like a file of this format; the contents may still be damaged.
      *
      * @param contents the file contents
-     * @return {@code true} if the contents start like a replay of this format, {@code false} otherwise
+     * @return {@code true} if the contents start like a file of this format, {@code false} otherwise
      */
     @Override
     public boolean matches(byte @NotNull [] contents) {
@@ -72,12 +73,11 @@ public final class ScrReplayFormat implements GameFileFormat<GameFileSummary> {
     }
 
     /**
-     * Reads what a replay list shows of a replay: the map title, the length in game frames as its end tick and the players with a name of
-     * its header.
+     * Reads the summary of a file: its map, its tick and its players.
      *
      * @param contents the file contents
-     * @return the created {@link GameFileSummary} instance
-     * @throws IOException if the contents are no readable {@code .rep} file
+     * @return the created summary
+     * @throws IOException if the contents are no readable file of this format for the running mod
      */
     @Override
     public @NotNull GameFileSummary readSummary(byte @NotNull [] contents) throws IOException {
@@ -94,12 +94,12 @@ public final class ScrReplayFormat implements GameFileFormat<GameFileSummary> {
     }
 
     /**
-     * Reads a replay file for playback; a format that records no games, such as a saved game format, plays none back.
+     * Reads a replay for playback.
      *
      * @param contents the file contents
      * @return the created playback, or {@code null} if the format plays no games back
      * @throws IOException if the contents are no readable replay of this format for the running mod
-     * @implSpec A fresh replay session of the file over the installed data of the run ({@link ScrReplayPlayback}); none without installed data.
+     * @implSpec A replay session of the file over the installed data of the run ({@link ScrReplayPlayback}); none without installed data.
      */
     @Override
     public @Nullable GamePlayback readPlayback(byte @NotNull [] contents) throws IOException {

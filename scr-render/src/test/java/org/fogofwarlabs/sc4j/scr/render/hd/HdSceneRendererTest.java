@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.render.hd;
 import org.fogofwarlabs.sc4j.engine.client.render.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
@@ -26,7 +27,7 @@ import java.util.List;
 
 /**
  * Tests that {@link HdSceneRenderer} places SD-scaled frames by their GRP offset, rejects selection circle draws of sprite images and missing
- * frames, makes every image resident by a preload, refuses every draw once closed, and keeps the team color mask of lit frames without
+ * frames, makes every image resident by a preload, refuses every draw once closed, and keeps the team colour mask of lit frames without
  * lighting data.
  */
 @RequiresInstallation
@@ -42,11 +43,11 @@ final class HdSceneRendererTest {
     private static final int SIZE = 128;
     private static final int MAP_TILES = 4;
     /**
-     * Two screen pixels per world pixel.
+     * Two screen pixels per map pixel.
      */
     private static final int SCREEN_SCALE = 2;
     /**
-     * The frame units per game pixel of an HD anim.
+     * The frame units per map pixel of an HD anim.
      */
     private static final int HD_FRAME_SCALE = 4;
     /**
@@ -72,17 +73,17 @@ final class HdSceneRendererTest {
     private static final int MISSING_FRAME = 100000;
 
     /**
-     * The images whose HD frames have a team color mask but no lighting data: the Archon Swirl, the Dark Archon Being and the Dark Archon Swirl.
+     * The images whose HD frames have a team colour mask but no lighting data: the Archon Swirl, the Dark Archon Being and the Dark Archon Swirl.
      */
     private static final int @NotNull [] UNLIT_TEAM_COLOR_IMAGES = {136, 926, 927};
     /**
-     * The HD2 anim path of an image and the anim layer names of the sprite and team color textures.
+     * The HD2 anim path of an image and the anim layer names of the sprite and team colour textures.
      */
     private static final @NotNull String HD2_ANIMATION_PATH = "HD2/anim/main_%03d.anim";
     private static final @NotNull String DIFFUSE_LAYER = "diffuse";
     private static final @NotNull String TEAM_COLOR_LAYER = "teamcolor";
     /**
-     * The texture units of the sprite and team color textures of an image draw.
+     * The texture units of the sprite and team colour textures of an image draw.
      */
     private static final int SPRITE_UNIT = 0;
     private static final int TEAM_COLOR_UNIT = 1;
@@ -100,7 +101,7 @@ final class HdSceneRendererTest {
     }
 
     /**
-     * Records the sizes of the sprite and team color textures bound at each draw; everything else is the wrapped device's.
+     * Records the sizes of the sprite and team colour textures bound at each draw; everything else is the wrapped device's.
      */
     private static final class TextureBindingDevice implements GraphicsDevice {
         private final @NotNull GraphicsDevice device;
@@ -189,7 +190,7 @@ final class HdSceneRendererTest {
         }
 
         /**
-         * Creates a {@link RenderTarget} instance without color targets.
+         * Creates a {@link RenderTarget} instance without colour targets.
          *
          * @return the created {@link RenderTarget} instance, closed by the caller
          * @throws IllegalStateException if the device fails
@@ -272,12 +273,12 @@ final class HdSceneRendererTest {
 
 
         /**
-         * Tells whether a recorded draw bound a sprite texture and a team color texture of the given sizes.
+         * Tells whether a recorded draw bound a sprite texture and a team colour texture of the given sizes.
          *
          * @param spriteWidth     the sprite texture width
          * @param spriteHeight    the sprite texture height
-         * @param teamColorWidth  the team color texture width
-         * @param teamColorHeight the team color texture height
+         * @param teamColorWidth  the team colour texture width
+         * @param teamColorHeight the team colour texture height
          * @return {@code true} if a draw bound both textures, {@code false} otherwise
          */
         private boolean hasDraw(int spriteWidth, int spriteHeight, int teamColorWidth, int teamColorHeight) {
@@ -301,7 +302,7 @@ final class HdSceneRendererTest {
     }
 
     /**
-     * Records the sizes of the sprite and team color textures bound at each draw of a wrapped pass.
+     * Records the sizes of the sprite and team colour textures bound at each draw of a wrapped pass.
      */
     private static final class TextureBindingPass implements RenderPass {
         private final @NotNull RenderPass pass;
@@ -359,7 +360,7 @@ final class HdSceneRendererTest {
         }
 
         /**
-         * Sets how the following draws combine with the present colors.
+         * Sets how the following draws combine with the present colours.
          *
          * @param mode the blend mode
          */
@@ -369,11 +370,11 @@ final class HdSceneRendererTest {
         }
 
         /**
-         * Sets which channels of a color target the following draws and clears write.
+         * Sets which channels of a colour target the following draws and clears write.
          *
-         * @param colorTarget the color target, {@code 0} for the window
+         * @param colorTarget the colour target, {@code 0} for the window
          * @param mask        the written channels ({@link ColorMask})
-         * @throws IndexOutOfBoundsException if the color target is outside {@link GraphicsDevice#MAXIMUM_COLOR_TARGETS}
+         * @throws IndexOutOfBoundsException if the colour target is outside {@link GraphicsDevice#MAXIMUM_COLOR_TARGETS}
          */
         @Override
         public void setColorMask(int colorTarget, int mask) {
@@ -407,14 +408,14 @@ final class HdSceneRendererTest {
 
 
         /**
-         * Fills a color target with a color within the scissor and the color mask.
+         * Fills a colour target with a colour within the scissor and the colour mask.
          *
-         * @param colorTarget the color target, {@code 0} for the window
+         * @param colorTarget the colour target, {@code 0} for the window
          * @param red         the red component, {@code 0} to {@code 1}
          * @param green       the green component
          * @param blue        the blue component
          * @param alpha       the alpha component
-         * @throws IndexOutOfBoundsException if the color target is outside {@link GraphicsDevice#MAXIMUM_COLOR_TARGETS}
+         * @throws IndexOutOfBoundsException if the colour target is outside {@link GraphicsDevice#MAXIMUM_COLOR_TARGETS}
          */
         @Override
         public void clear(int colorTarget, float red, float green, float blue, float alpha) {
@@ -441,10 +442,9 @@ final class HdSceneRendererTest {
         }
 
         /**
-         * Copies a rectangle of a color target into a texture, for example to sample what was drawn so far in a later draw of the same pass. The
-         * copy keeps the target's row order.
+         * Copies a rectangle of a colour target into a texture, keeping the target's row order.
          *
-         * @param colorTarget  the color target read, {@code 0} for the window
+         * @param colorTarget  the colour target read, {@code 0} for the window
          * @param sourceX      the left pixel of the target
          * @param sourceY      the top pixel of the target
          * @param destination  the uncompressed texture of this device written
@@ -486,7 +486,7 @@ final class HdSceneRendererTest {
 
     @Test
     void sd_frames_are_stored_with_their_grp_offset() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable images = ImagesDat.createSchema().parse(storage.readFile("arr/images.dat"));
             TblFile names = TblFile.parse(storage.readFile("arr/images.tbl"));
             int checked = 0;
@@ -513,8 +513,8 @@ final class HdSceneRendererTest {
                         continue;
                     }
 
-                    // A frame without the flag is the SD frame scaled by 4, stored with the GRP offset: The renderer draws it from the
-                    // image's classic map position.
+                    // A frame without the flag is the SD frame scaled by 4 and stored with the GRP offset; the renderer draws it from the
+                    // image's SD map position.
                     String label = "image " + imageId + " frame " + frame;
 
                     Assertions.assertEquals(spriteFile.getFrameXOffset(frame), entry.getFrameXOffset(frame), label);
@@ -538,12 +538,13 @@ final class HdSceneRendererTest {
 
             Arrays.fill(tiles, TILE);
 
-            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); WorldRenderer world = new WorldRenderer(device)) {
+            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+                 WorldRenderer world = new WorldRenderer(device)) {
                 RenderInstallationTestUtils.loadMap(world, storage, JUNGLE_TILESET, MAP_TILES, MAP_TILES, tiles);
                 world.setRenderScaleLimit(HdRenderAssets.Quality.HD2.getScale());
 
-                HdSceneRenderer scene = new HdSceneRenderer(world, RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET,
-                                                                                                            HdRenderAssets.Quality.HD2));
+                HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD2);
+                HdSceneRenderer scene = new HdSceneRenderer(TestWorkUtils.getScope(), world, assets);
 
                 try {
                     Assertions.assertThrows(IOException.class,
@@ -576,12 +577,13 @@ final class HdSceneRendererTest {
 
             Arrays.fill(tiles, TILE);
 
-            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); WorldRenderer world = new WorldRenderer(device)) {
+            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+                 WorldRenderer world = new WorldRenderer(device)) {
                 RenderInstallationTestUtils.loadMap(world, storage, JUNGLE_TILESET, MAP_TILES, MAP_TILES, tiles);
                 world.setRenderScaleLimit(HdRenderAssets.Quality.HD2.getScale());
 
-                HdSceneRenderer scene = new HdSceneRenderer(world, RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET,
-                                                                                                            HdRenderAssets.Quality.HD2));
+                HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD2);
+                HdSceneRenderer scene = new HdSceneRenderer(TestWorkUtils.getScope(), world, assets);
 
                 try {
                     scene.setStreaming(true);
@@ -620,12 +622,13 @@ final class HdSceneRendererTest {
 
             Arrays.fill(tiles, TILE);
 
-            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); WorldRenderer world = new WorldRenderer(recorder)) {
+            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+                 WorldRenderer world = new WorldRenderer(recorder)) {
                 RenderInstallationTestUtils.loadMap(world, storage, JUNGLE_TILESET, MAP_TILES, MAP_TILES, tiles);
                 world.setRenderScaleLimit(HdRenderAssets.Quality.HD2.getScale());
 
-                HdSceneRenderer scene = new HdSceneRenderer(world, RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET,
-                                                                                                            HdRenderAssets.Quality.HD2));
+                HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD2);
+                HdSceneRenderer scene = new HdSceneRenderer(TestWorkUtils.getScope(), world, assets);
 
                 try {
                     scene.setLightingEnabled(true);
@@ -664,12 +667,13 @@ final class HdSceneRendererTest {
 
             Arrays.fill(tiles, TILE);
 
-            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); WorldRenderer world = new WorldRenderer(device)) {
+            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+                 WorldRenderer world = new WorldRenderer(device)) {
                 RenderInstallationTestUtils.loadMap(world, storage, JUNGLE_TILESET, MAP_TILES, MAP_TILES, tiles);
                 world.setRenderScaleLimit(HdRenderAssets.Quality.HD2.getScale());
 
-                HdSceneRenderer scene = new HdSceneRenderer(world, RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET,
-                                                                                                            HdRenderAssets.Quality.HD2));
+                HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD2);
+                HdSceneRenderer scene = new HdSceneRenderer(TestWorkUtils.getScope(), world, assets);
 
                 scene.close();
 

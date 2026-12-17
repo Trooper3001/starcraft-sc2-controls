@@ -17,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonCondition;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
@@ -45,12 +46,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Checks the commands that the command input encodes in live and replay games: Unload All of every transport, the unload
- * of one cargo unit, training, canceling, targeting, selection and Select Larva.
+ * Verifies the commands that the command input encodes in live and replay games: Unload All of every transport, the unload of one cargo unit,
+ * training, cancelling, targeting, selection, plugin buttons and Select Larva, and the sound of an accepted placement.
  */
 @RequiresInstallation
 final class CommandInputTest {
@@ -85,16 +87,20 @@ final class CommandInputTest {
     private static final int TARGET_COMMAND_LENGTH = 12;
     private static final int NO_TARGET_HANDLE = 0;
     /**
-     * The unit-type word of a target command without a remembered building under the click.
+     * The unit type WORD of a target command without a remembered building under the click.
      */
     private static final int NO_TARGET_UNIT_TYPE = 0xe4;
     /**
-     * The tile of the placement clicks, and the orders of a Nydus exit and of a flag beacon.
+     * The tile of the placement clicks, the orders of a Nydus exit and of a flag beacon, the sound of an accepted placement and the number of
+     * placements one race each.
      */
     private static final int PLACEMENT_TILE_X = 100;
     private static final int PLACEMENT_TILE_Y = 80;
     private static final int BUILD_NYDUS_EXIT_ORDER = 46;
     private static final int CTFCOP2_ORDER = 155;
+    private static final @NotNull String PLACEMENT_SOUND = "SND_Z_THUNK";
+    private static final int RACE_PLACEMENT_COUNT = 3;
+
     private static final int SELECTED_COUNT_OFFSET = 0;
     private static final int SELECTED_HANDLE_OFFSET = 1;
     /**
@@ -124,7 +130,7 @@ final class CommandInputTest {
     private static final int GROUND_TARGET_Y = 2000;
 
     /**
-     * Zerg mission {@code 2} has two local Hatcheries {@code 96} pixels apart.
+     * Zerg mission {@code 2} has two local Hatcheries {@code 96} map pixels apart.
      */
     private static final @NotNull String MISSION = "zerg-2";
     private static final @NotNull String HUMAN_NAME = "Tester";
@@ -149,7 +155,7 @@ final class CommandInputTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -267,6 +273,30 @@ final class CommandInputTest {
     }
 
     /**
+     * Starts the placement of a building by a new builder of the human player and clicks it, recording the feedback of the click.
+     *
+     * @param game         the running game
+     * @param sink         the sink of the build command
+     * @param feedback     the recorded feedback: the text id, the sound name and the race of each feedback
+     * @param builderType  the type of the builder
+     * @param action       the placement action of the builder
+     * @param buildingType the placed type
+     */
+    private static void clickPlacement(@NotNull Game game, @NotNull RecordingCommandSink sink,
+                                       @NotNull List<String> feedback,
+                                       int builderType, @NotNull ButtonAction action, int buildingType) {
+        Unit builder = RunningGameScenario.createUnit(game, builderType, TRANSPORT_X, TRANSPORT_Y, HUMAN);
+        ConsoleModel console = createConsole(game, builder);
+        ScrCommandIssuer issuer = sink.createIssuer(console);
+        CommandInput input = new CommandInput(console, issuer);
+
+        input.setFeedbackOutput((statTextId, soundName, race) -> feedback.add(statTextId + " " + soundName + " " + race));
+        console.getMode().startPlacement(action, buildingType, builder);
+
+        Assertions.assertEquals(CommandInput.Result.COMMAND, input.clickPlacement(issuer, PLACEMENT_TILE_X, PLACEMENT_TILE_Y));
+    }
+
+    /**
      * Checks that every selected Larva belongs to the required Hatchery.
      *
      * @param hatchery  the required parent
@@ -357,6 +387,34 @@ final class CommandInputTest {
         return count;
     }
 
+    /**
+     * Copies the installed table into the game's table on the first call and puts a plugin button with the action first in a set.
+     *
+     * @param host   the game's button sets
+     * @param set    the set that takes the plugin button
+     * @param action the action of the plugin button
+     */
+    private static void installPluginButton(@NotNull HostButtonSets host, int set, @NotNull ButtonAction action) {
+        if (!host.isReplaced()) {
+            HostButtonSets.Button[][] installed = HostButtonSets.createDefaultButtons();
+
+            for (int index = 0; index < HostButtonSets.SET_COUNT; index++) {
+                host.replace(index, installed[index].length, installed[index], ButtonSetTable.getConnectedSet(index));
+            }
+        }
+
+        HostButtonSets.Button[] buttons = host.getButtons(set);
+
+        Assertions.assertNotNull(buttons);
+
+        boolean replacing = buttons[0].getCondition() == ButtonCondition.PLUGIN.getNativeAddress();
+        HostButtonSets.Button[] changed = new HostButtonSets.Button[replacing ? buttons.length : buttons.length + 1];
+
+        changed[0] = new HostButtonSets.Button(1, PLUGIN_ICON, ButtonCondition.PLUGIN.getNativeAddress(), PLUGIN_VALUE, action.getNativeAddress(),
+                                               PLUGIN_VALUE, 0, 0, PLUGIN_HOTKEY + "\0" + PLUGIN_TEXT, PLUGIN_DISABLED_TEXT);
+        System.arraycopy(buttons, replacing ? 1 : 0, changed, 1, changed.length - 1);
+        host.replace(set, changed.length, changed, host.getConnectedSet(set));
+    }
 
     @Test
     void press_slot_should_send_unload_all_at_once_when_a_bunker_is_active() {
@@ -445,8 +503,32 @@ final class CommandInputTest {
     }
 
     @Test
+    void click_placement_should_play_the_placement_sound_of_the_placed_type_race() {
+        RecordingCommandSink sink = new RecordingCommandSink();
+        List<RecordingCommandSink.Command> submitted = sink.getCommands();
+        List<String> feedback = new ArrayList<>();
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Assertions.assertNotNull(runtime);
+
+            Game game = runtime.getGame();
+
+            clickPlacement(game, sink, feedback, ScrUnitIds.ZERG_DRONE, ButtonAction.ZERG_BUILD, ScrUnitIds.ZERG_SPAWNING_POOL);
+            clickPlacement(game, sink, feedback, ScrUnitIds.TERRAN_SCV, ButtonAction.TERRAN_BUILD, ScrUnitIds.TERRAN_SUPPLY_DEPOT);
+            clickPlacement(game, sink, feedback, ScrUnitIds.PROTOSS_PROBE, ButtonAction.PROTOSS_BUILD, ScrUnitIds.PROTOSS_PYLON);
+        });
+
+        Assertions.assertEquals(List.of(CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.ZERG,
+                                        CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.TERRAN,
+                                        CommandInput.NO_TEXT + " " + PLACEMENT_SOUND + " " + ScrRaceIds.PROTOSS),
+                                feedback,
+                                "each accepted placement plays the placement sound of its type's race without text");
+        Assertions.assertEquals(RACE_PLACEMENT_COUNT, submitted.size());
+    }
+
+    @Test
     void unload_should_send_unload_command_for_that_cargo_unit() throws IOException {
-        // bwrep_04cij unloads one unit (command 0x29) at frame 9248, so the unloading player holds a loaded transport.
+        // The replay unloads one cargo unit at frame 9248; at the setup frame its player holds the loaded transport.
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_TVT_PYTHON, UNLOAD_SETUP_FRAME)) {
             Game game = session.getGame();
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -558,9 +640,8 @@ final class CommandInputTest {
     }
 
     /**
-     * Puts a plugin button first in the shown set's table, so that it takes position 1 unless its state hides it: its state starts hidden, a
-     * disabled one shows its texts in place of the strings; a press sends nothing, and a target button enters a targeting mode whose click
-     * sends nothing either.
+     * A plugin button first in the shown set takes position 1 unless its state hides it, shows its own texts while disabled, and sends no
+     * command when pressed or, as a target button, when its target is clicked.
      */
     @Test
     void plugin_buttons_read_the_local_state_and_send_no_command() throws IOException {
@@ -582,6 +663,7 @@ final class CommandInputTest {
             ButtonDefinition first = card.getButton(PLUGIN_SLOT);
 
             Assertions.assertNotNull(first);
+
             installPluginButton(host, set, ButtonAction.PLUGIN);
             model.update(FIRST_PLAYER, CommandCard.Perspective.PLAYER, REPLAY_PAUSED, GAME_SPEED_SETTING, REPLAY_SPEED);
 
@@ -614,7 +696,7 @@ final class CommandInputTest {
 
             CommandCardButtons buttons = new CommandCardButtons(model, issuer, input);
 
-            buttons.update(profile, null);
+            buttons.update(profile, slot -> true, null);
 
             Assertions.assertEquals(PLUGIN_SLOT, buttons.findSlot(Hotkey.of(Key.ofLetter(PLUGIN_HOTKEY))));
             Assertions.assertEquals(PLUGIN_TEXT,
@@ -655,38 +737,11 @@ final class CommandInputTest {
         }
     }
 
-    /**
-     * Copies the installed table into the game's table on the first call, then puts a plugin button with the action first in a set.
-     */
-    private static void installPluginButton(@NotNull HostButtonSets host, int set, @NotNull ButtonAction action) {
-        if (!host.isReplaced()) {
-            HostButtonSets.Button[][] installed = HostButtonSets.createDefaultButtons();
-
-            for (int index = 0; index < HostButtonSets.SET_COUNT; index++) {
-                host.replace(index, installed[index].length, installed[index], ButtonSetTable.getConnectedSet(index));
-            }
-        }
-
-        HostButtonSets.Button[] buttons = host.getButtons(set);
-
-        Assertions.assertNotNull(buttons);
-
-        boolean replacing = buttons[0].getCondition() == ButtonCondition.PLUGIN.getNativeAddress();
-        HostButtonSets.Button[] changed = new HostButtonSets.Button[replacing ? buttons.length : buttons.length + 1];
-
-        changed[0] = new HostButtonSets.Button(1, PLUGIN_ICON, ButtonCondition.PLUGIN.getNativeAddress(), PLUGIN_VALUE, action.getNativeAddress(),
-                                               PLUGIN_VALUE, 0, 0, PLUGIN_HOTKEY + "\0" + PLUGIN_TEXT, PLUGIN_DISABLED_TEXT);
-        System.arraycopy(buttons, replacing ? 1 : 0, changed, 1, changed.length - 1);
-        host.replace(set, changed.length, changed, host.getConnectedSet(set));
-    }
-
     @Test
     void select_larva_selects_only_larvae_of_active_hatchery() throws IOException {
         Path installationDirectory = ExternalInput.INSTALLATION.getPath();
 
-        Assertions.assertNotNull(installationDirectory);
-
-        try (ClientSession session = ClientSession.startCampaign(installationDirectory,
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), installationDirectory,
                                                                  MISSION, HUMAN_NAME, GameSpeed.FASTEST, ClientSessionScenario.GAME_SEED,
                                                                  GAME_LOCALE)) {
             LiveGame liveGame = session.getLiveGame();

@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoClipDecoder;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
+import org.fogofwarlabs.sc4j.scr.client.glue.lobby.RoomEndTextUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.DialogPainter;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.portrait.PortraitPlayer;
@@ -21,9 +22,8 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.CampaignMissions;
 import org.fogofwarlabs.sc4j.scr.game.trigger.BriefingSession;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanLobby;
-import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClient;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceFont;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
 import org.jetbrains.annotations.NotNull;
@@ -61,13 +61,15 @@ public final class ReadyRoomScreen extends GlueScreen {
      * The waiting text shown after Start in a network game.
      */
     private static final int WAITING = -12;
+
     /**
      * The opening panel IDs paired with their slide directions.
      */
     private static final int @NotNull [] SWISH = {5, 3, 6, 0, 7, 3, 9, 0, 10, 0, 11, 2, 12, 2};
     private static final int SWISH_DELAY_MILLISECONDS = 80;
+
     /**
-     * The transmission text scrolls until its last half box of lines is in the box: the box height is divided by this to get that part.
+     * The divisor of the box height that gives the scroll end: the transmission text scrolls until its last half box of lines is in the box.
      */
     private static final int SCROLL_END_BOX_DIVISOR = 2;
 
@@ -89,6 +91,7 @@ public final class ReadyRoomScreen extends GlueScreen {
     private static final @NotNull String ZERG_FRAME_PREFIX = "glue/readyz/z";
     private static final @NotNull String TERRAN_FRAME_PREFIX = "glue/readyt/t";
     private static final @NotNull String PROTOSS_FRAME_PREFIX = "glue/readyp/p";
+
     /**
      * The portrait frame images: {@code <prefix>frame<slot>.pcx}, {@code <prefix>frameh<slot>.pcx} while the slot speaks.
      */
@@ -106,13 +109,16 @@ public final class ReadyRoomScreen extends GlueScreen {
      */
     private static final int PORTRAIT_INSET_WIDTH = 0x77;
     private static final int PORTRAIT_INSET_HEIGHT = 0x6f;
+
     /**
      * The talking animation lasts while the slot speaks; the briefing ends it.
      */
     private static final int TALKING_TIME_DIVISOR = 4;
     private static final long TALKING_UNTIL_STOPPED = Long.MAX_VALUE / TALKING_TIME_DIVISOR;
+
     private static final int CENTER_DIVISOR = 2;
     private static final int OPAQUE_WHITE = 0xFFFFFFFF;
+
     /**
      * The portrait folder inside the asset set's prefix.
      */
@@ -121,16 +127,17 @@ public final class ReadyRoomScreen extends GlueScreen {
     private static final @NotNull String KEY_SEPARATOR = "#";
 
     /**
-     * The OWNR slot types ({@code chk}): {@code 5} computer, {@code 6} human.
+     * The slot types of the CHK section {@code OWNR}: {@code 5} computer, {@code 6} human.
      */
     private static final int OWNER_COMPUTER = 5;
     private static final int OWNER_HUMAN = 6;
     /**
-     * The SIDE race of a slot whose player chooses the race.
+     * The race of the CHK section {@code SIDE} for a slot whose player chooses the race.
      */
     private static final int SELECTABLE_RACE = 5;
     private static final @NotNull String SCENARIO_EXTENSION = ".chk";
     private static final int PLAYER_SLOTS = PlayerTable.PLAYABLE_PLAYER_SLOTS;
+
     /**
      * A custom map briefs as campaign mission {@code 0}, whose sound paths are the map strings themselves.
      */
@@ -138,10 +145,11 @@ public final class ReadyRoomScreen extends GlueScreen {
     private static final @NotNull String CUSTOM_MAP_DIRECTORY = "";
 
     /**
-     * Creates a {@link ReadyRoomScreen} instance from the custom map and the local human or network lobby race.
+     * Creates a {@link ReadyRoomScreen} instance from the custom map and the local player's race: the race of the local player's room slot
+     * in a network game, else the race of the map's local slot, or the request's race where that slot's player chooses the race.
      *
      * @param request          the custom game the room's Start button starts
-     * @param mapCompatibility whether the map opens with the relaxed {@code 1.16}-era rules
+     * @param mapCompatibility whether a map whose {@code (attributes)} file fails validation still opens ({@link MpqArchive#open(Path, boolean)})
      * @return the created {@link ReadyRoomScreen} instance
      * @throws IOException if the request has no map or the map cannot be read
      */
@@ -171,13 +179,12 @@ public final class ReadyRoomScreen extends GlueScreen {
             race = request.getRace();
         }
 
-        LanClient lanClient = request.getLanClient();
-        LanLobby lobby = lanClient == null ? null : lanClient.getLobby();
-        ProviderSession session = lanClient == null ? null : lanClient.getSession();
+        ScrRoomClient roomClient = request.getRoomClient();
+        ScrGameRoom lobby = roomClient == null ? null : roomClient.getRoom();
 
-        if (lobby != null && session != null) {
-            // A network game: the local player's lobby record.
-            int localSlot = lobby.getPlayerSlot(session.getLocalId());
+        if (lobby != null) {
+            // A network game takes the race of the local player's room slot.
+            int localSlot = lobby.getLocalPlayerSlot();
 
             if (localSlot >= 0 && localSlot < PLAYER_SLOTS) {
                 race = lobby.getRecord(localSlot).getRace();
@@ -190,10 +197,10 @@ public final class ReadyRoomScreen extends GlueScreen {
     }
 
     /**
-     * Builds the eight players of the map's slots (OWNR types, SIDE races, FORC forces) for the briefing's force owners.
+     * Builds the eight players of the map's slots ({@code OWNR} types, {@code SIDE} races, {@code FORC} forces) for the briefing's force owners.
      *
      * @param map     the parsed scenario
-     * @param players the initially nullable player slots, all populated on normal completion
+     * @param players the array that takes the player of each slot
      * @return the local player: the first human slot, or slot {@code 0} when none is human
      */
     static int readPlayers(@NotNull ChkFile map, @Nullable Player @NotNull [] players) {
@@ -212,7 +219,7 @@ public final class ReadyRoomScreen extends GlueScreen {
                 localPlayer = slot;
             }
 
-            // The briefing compares the team with Force 1..4 (owners 18..21): the team is the FORC index plus one.
+            // The team is the FORC index plus one (Force 1..4).
             players[slot] = new Player(slot, slot, type, race, force + 1);
         }
 
@@ -299,7 +306,7 @@ public final class ReadyRoomScreen extends GlueScreen {
      * @param entry      the mission entry of the campaign walk, or {@code null} for a custom game
      * @param customGame the custom game the Start button starts, or {@code null} for a campaign entry
      * @param customMap  the parsed custom map, or {@code null} for a campaign entry
-     * @param mapArchive the open custom map archive, or {@code null} for a campaign entry or a bare scenario
+     * @param mapArchive the custom map's open MPQ archive, or {@code null} for a campaign entry or a bare scenario
      */
     private ReadyRoomScreen(int race, CampaignEpisodes.@Nullable Entry entry,
                             @Nullable GlueGameRequest customGame, @Nullable ChkFile customMap, @Nullable MpqArchive mapArchive) {
@@ -347,12 +354,12 @@ public final class ReadyRoomScreen extends GlueScreen {
     }
 
     /**
-     * @return the LAN client of a network game's room, {@code null} otherwise
+     * @return the room client of a network game, {@code null} otherwise
      */
-    private @Nullable LanClient getNetworkClient() {
+    private @Nullable ScrRoomClient getNetworkClient() {
         GlueGameRequest request = this.customGame;
 
-        return request == null || request.getKind() != GlueGameRequest.Kind.NETWORK ? null : request.getLanClient();
+        return request == null || request.getKind() != GlueGameRequest.Kind.NETWORK ? null : request.getRoomClient();
     }
 
     /**
@@ -442,7 +449,7 @@ public final class ReadyRoomScreen extends GlueScreen {
         int localPlayer = readPlayers(map, players);
         BriefingSession.TextLayout layout = this.createTextLayout(canvas);
 
-        // The briefing's timers live in the client's one timer list, which the glue pumps once per frame.
+        // The briefing arms its timers on the client's timer list.
         BriefingSession session = BriefingSession.create(map,
                                                          units,
                                                          players, localPlayer,
@@ -500,6 +507,9 @@ public final class ReadyRoomScreen extends GlueScreen {
 
     /**
      * Called by {@link #update} for screen-specific timers.
+     * <p>
+     * A network game's ready room starts the game once every player is ready; a room that ended for the local player shows its notice
+     * ({@link RoomEndTextUtils#findText}) and returns to the multiplayer home.
      *
      * @param time the time in milliseconds
      * @throws NullPointerException if a network game starts without a custom game request
@@ -510,9 +520,9 @@ public final class ReadyRoomScreen extends GlueScreen {
             this.startBriefing(time);
         }
 
-        LanClient lanClient = this.getNetworkClient();
+        ScrRoomClient roomClient = this.getNetworkClient();
 
-        if (lanClient != null && lanClient.updateBriefing()) {
+        if (roomClient != null && roomClient.updateBriefing()) {
             // Start the game once every player is ready.
             this.stopBriefing();
 
@@ -527,6 +537,15 @@ public final class ReadyRoomScreen extends GlueScreen {
                 glueContext.getAudio().stopMusic();
                 glueContext.getNavigator().start(request);
             });
+
+            return;
+        }
+
+        ScrGameRoom room = roomClient == null ? null : roomClient.getRoom();
+        String endText = room == null ? null : RoomEndTextUtils.findText(this.getContext(), room);
+
+        if (roomClient != null && endText != null) {
+            this.fail(roomClient, endText);
 
             return;
         }
@@ -569,7 +588,7 @@ public final class ReadyRoomScreen extends GlueScreen {
     }
 
     /**
-     * Reads a briefing sound using its raw path bytes, with the open custom map archive as fallback.
+     * Reads a briefing sound using its raw path bytes, with the custom map's open MPQ archive as fallback.
      *
      * @param path  the raw sound path bytes
      * @param shown the sound path shown in warnings
@@ -629,7 +648,8 @@ public final class ReadyRoomScreen extends GlueScreen {
      * @param control the control
      * @param left    its left edge in interface pixels
      * @param top     its top edge in interface pixels
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
     protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
@@ -709,7 +729,7 @@ public final class ReadyRoomScreen extends GlueScreen {
     private void tickPortrait(int slot, int portrait, boolean talking, int hostTimeMilliseconds) {
         PortraitPlayer player = this.getPortraitPlayer(slot);
 
-        // A portrait index beyond the 110 portrait directories (units.dat 65535 for a unit type without one) opens no clip.
+        // A portrait index outside the portrait directories opens no clip.
         if (player == null || portrait < 0 || portrait >= PortdataDat.PORTRAIT_COUNT) {
             return;
         }
@@ -799,7 +819,8 @@ public final class ReadyRoomScreen extends GlueScreen {
     private @Nullable PortraitPlayer getPortraitPlayer(int slot) {
         if (this.portraits[slot] == null) {
             try {
-                this.portraits[slot] = new PortraitPlayer(this.getContext().getCanvas().getResources(),
+                this.portraits[slot] = new PortraitPlayer(this.getContext().getWork(),
+                                                          this.getContext().getCanvas().getResources(),
                                                           this.getContext().getPortraitTables(),
                                                           VideoClipDecoder.of(this.getContext().getCanvas().getVideoDecoder()));
             } catch (IOException | RuntimeException | LinkageError exception) {
@@ -810,6 +831,17 @@ public final class ReadyRoomScreen extends GlueScreen {
         }
 
         return this.portraits[slot];
+    }
+
+    private void fail(@NotNull ScrRoomClient roomClient, @NotNull String message) {
+        GlueContext glueContext = this.getContext();
+
+        this.stopBriefing();
+        roomClient.leave();
+        this.showError(message, () -> this.leave(() -> {
+            glueContext.getAudio().stopMusic();
+            glueContext.getNavigator().show(glueContext.getMultiplayerHome());
+        }));
     }
 
     private void stopBriefing() {
@@ -836,13 +868,13 @@ public final class ReadyRoomScreen extends GlueScreen {
 
         switch (control) {
             case START -> {
-                LanClient lanClient = this.getNetworkClient();
+                ScrRoomClient roomClient = this.getNetworkClient();
 
-                if (lanClient != null) {
+                if (roomClient != null) {
                     // Disable Start and show the waiting text before sending the ready command.
                     requireBound(this.startButton).setEnabled(false);
                     requireBound(this.waitingLabel).setVisible(true);
-                    lanClient.readyBriefing();
+                    roomClient.readyBriefing();
 
                     return;
                 }
@@ -872,11 +904,11 @@ public final class ReadyRoomScreen extends GlueScreen {
             case CANCEL -> {
                 this.stopBriefing();
 
-                LanClient lanClient = this.getNetworkClient();
+                ScrRoomClient roomClient = this.getNetworkClient();
 
-                if (lanClient != null) {
+                if (roomClient != null) {
                     // Leave the network game before returning to its game list.
-                    lanClient.leave();
+                    roomClient.leave();
                     this.leave(() -> glueContext.getNavigator().show(GlueNavigator.Destination.GAME_LIST));
 
                     return;
@@ -891,7 +923,7 @@ public final class ReadyRoomScreen extends GlueScreen {
                 CampaignEpisodes.Entry mission = this.entry;
 
                 if (mission == null) {
-                    // A custom game has no next scenario before starting, so return to campaign selection.
+                    // A custom game returns to campaign selection.
                     this.leave(() -> glueContext.getNavigator().show(GlueNavigator.Destination.CAMPAIGN));
 
                     return;
@@ -925,7 +957,7 @@ public final class ReadyRoomScreen extends GlueScreen {
     }
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Also releases the briefing and the portrait textures before the inherited screen resources.
      */

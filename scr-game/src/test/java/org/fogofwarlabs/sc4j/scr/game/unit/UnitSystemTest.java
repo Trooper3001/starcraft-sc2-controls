@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordPools;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
@@ -18,8 +19,7 @@ import java.io.IOException;
 import java.util.function.Function;
 
 /**
- * Checks the state snapshot of the unit system: a running game restored to equal ticks, the unit lists and the creation inputs of systems
- * outside a game, and the snapshots that do not fit a unit system or name a computer record its record pools lack.
+ * Checks that the state snapshot of {@link UnitSystem} restores its unit lists and creation inputs and rejects snapshots that do not fit it.
  */
 final class UnitSystemTest {
     /**
@@ -28,7 +28,7 @@ final class UnitSystemTest {
     private static final int POOL_CAPACITY = 4;
 
     /**
-     * The slots, the owner and the local player the lists and the creation inputs of the source system name.
+     * The slots, owner and local player written to the unit lists and creation inputs of the source system.
      */
     private static final int FIRST_SLOT = 1;
     private static final int SECOND_SLOT = 2;
@@ -49,12 +49,13 @@ final class UnitSystemTest {
         return system;
     }
 
+
     @RequiresInstallation
     @Test
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
         Function<Game, UnitSystem> part = Game::getUnitSystem;
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(gameData, part, SnapshotRoundTripScenario.copyFromLaterGame(gameData, part));
         }
     }

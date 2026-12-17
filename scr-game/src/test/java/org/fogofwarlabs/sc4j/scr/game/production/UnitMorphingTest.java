@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -52,6 +53,7 @@ final class UnitMorphingTest {
     private static final int SMALL_MAP_TILE_COUNT = SMALL_MAP_DIMENSION * SMALL_MAP_DIMENSION;
     private static final int MAP_DIMENSION = 32;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
+
     private static final int ORDER_POOL_CAPACITY = 16;
     private static final int IMAGE_POOL_CAPACITY = 16;
     private static final int REFUND_UNIT_CAPACITY = 2;
@@ -60,11 +62,12 @@ final class UnitMorphingTest {
     private static final int LARVA_MORPH_UNIT_CAPACITY = 4;
     private static final int RESOURCE_MORPH_UNIT_CAPACITY = 3;
     private static final int MORPH_SPRITE_CAPACITY = 3;
+
     private static final int INSTRUCTION_LIMIT = 10000;
 
     private static final int PLAYER = 0;
     /**
-     * The player ID and the team of the test player.
+     * The network player ID and the team of the test player.
      */
     private static final int PLAYER_ID = 0;
     private static final int TEAM = 0;
@@ -112,17 +115,17 @@ final class UnitMorphingTest {
     private static final int COMPUTER_REGION_COUNT = 1;
     private static final int COMPUTER_COUNTER_COUNT = 8;
     /**
-     * The pool index of the active child of the refund test; the morphing unit has pool index {@code 1}.
+     * The pool slot of the active child of the refund test; the morphing unit is in pool slot {@code 1}.
      */
     private static final int CHILD_POOL_INDEX = 2;
     /**
-     * The pool indices of the parent and the Overlord of the Larva morph test, free slots after the Larva at pool index {@code 1} that the hatch
+     * The pool slots of the parent and the Overlord of the Larva morph test, free slots after the Larva in pool slot {@code 1} that the hatch
      * of a paired egg does not take.
      */
     private static final int PARENT_POOL_INDEX = 2;
     private static final int OVERLORD_POOL_INDEX = 3;
     /**
-     * The pool index of the second unit of a paired egg: the free head after the Larva, the last slot of the pool.
+     * The pool slot of the second unit of a paired egg: the free head after the Larva, the last slot of the pool.
      */
     private static final int SECOND_OFFSPRING_POOL_INDEX = LARVA_MORPH_UNIT_CAPACITY;
     /**
@@ -147,7 +150,7 @@ final class UnitMorphingTest {
      */
     private static final int INDEX_WORD_QUEUE_INDEX = 6;
     /**
-     * The generation of the Larva's pool slot, so that the queue index WORD reads as the queue index alone.
+     * The generation of the Larva's pool slot; with it the queue index WORD equals the queue index.
      */
     private static final int CLEARED_GENERATION = 0;
     /**
@@ -200,7 +203,7 @@ final class UnitMorphingTest {
      */
     private static final int OFFSPRING_COUNT = 2;
     /**
-     * The unit pool indexes of the Marine and of the Hatchery of the button set test.
+     * The unit pool slots of the Marine and of the Hatchery of the button set test.
      */
     private static final int MARINE_POOL_INDEX = 1;
     private static final int HATCHERY_POOL_INDEX = 2;
@@ -209,7 +212,7 @@ final class UnitMorphingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -218,6 +221,7 @@ final class UnitMorphingTest {
             gameData.close();
         }
     }
+
 
     static @NotNull IntStream getLarvaMorphTypes() {
         return IntStream.of(ScrUnitIds.ZERG_ZERGLING, ScrUnitIds.ZERG_HYDRALISK, ScrUnitIds.ZERG_ULTRALISK,
@@ -339,6 +343,7 @@ final class UnitMorphingTest {
 
         Assertions.assertTrue(game.getUnitInitializer().initialize(unit, ScrUnitIds.ZERG_LARVA, LARVA_POSITION, LARVA_POSITION, PLAYER,
                                                                    INSTRUCTION_LIMIT));
+
         unit.setStatus(unit.getStatus() | UnitStatusFlags.COMPLETED);
         unit.setPrimaryOrder(ScrOrderIds.ZERG_UNIT_MORPH);
         unit.setBuildQueueIndex(Unit.FIFTH_QUEUE_SLOT);
@@ -804,7 +809,7 @@ final class UnitMorphingTest {
 
     @Test
     void write_button_set_should_skip_only_disabled_non_buildings_with_non_empty_set() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable units = data.getUnits();
             ScrUnitTypeView types = UnitsDat.createTypeTable(units);
             UnitPool unitPool = new UnitPool(HATCHERY_POOL_INDEX);

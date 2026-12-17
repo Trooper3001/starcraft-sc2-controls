@@ -580,7 +580,7 @@ final class TriggerActionsUtils {
     /**
      * Executes Set Mission Objectives for the current player ({@link ScrTriggerContext#setMissionObjectives}).
      *
-     * @throws UnsupportedOperationException if the address space does not represent the DWORD of a player past 11
+     * @throws UnsupportedOperationException if the address space does not represent the DWORD of a player past {@code 11}
      */
     private static boolean executeSetMissionObjectives(@NotNull ScrTriggerContext context,
                                                        @NotNull ScrRunningTrigger record,
@@ -666,7 +666,8 @@ final class TriggerActionsUtils {
     }
 
     /**
-     * Executes Unmute Unit Speech: the local player unmutes unit speech.
+     * Executes Unmute Unit Speech: unmutes unit speech for the current player, also for a record that ignores interface actions; the event
+     * consumer applies the local-player test.
      */
     private static boolean executeUnmuteUnitSpeech(@NotNull ScrTriggerContext context,
                                                    @NotNull ScrRunningTrigger record,
@@ -1389,8 +1390,8 @@ final class TriggerActionsUtils {
     }
 
     /**
-     * Applies the pausing half of Pause Game: the game-paused state and the trigger pause set, so that the triggers keep running while no frame
-     * runs, and the game pause event is raised; menus and screen state are presentation.
+     * Applies the pausing half of Pause Game: the game-paused state and the trigger pause set, which keeps the triggers running while no
+     * frame runs, and the game pause event is raised; menus and screen state are presentation.
      */
     private static void pauseGame(@NotNull ScrTriggerContext context) {
         context.phaseGate                 = 1;

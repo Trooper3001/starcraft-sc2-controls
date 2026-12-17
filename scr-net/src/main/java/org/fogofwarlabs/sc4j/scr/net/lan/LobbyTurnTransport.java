@@ -14,9 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Carries the turns of a LAN lobby's turn steps out of the game through its {@link ProviderSession}, as the lockstep transport of the lobby's
- * turn exchanges ({@link TurnExchange}): a receive takes the turns of the eight player slots and the four observer slots once every present
- * player's turn arrived, in slot order, each peer the slot's network id ({@link LanLobby#getSlotId}). The turn batch of the last
+ * Carries the turns of a LAN room's lobby and ready room turn steps through its {@link ProviderSession}, as the lockstep transport of the
+ * lobby's turn exchanges ({@link TurnExchange}): a receive takes the turns of the eight player slots and the four observer slots once every
+ * present player's turn arrived, in slot order, each peer the slot's network player ID ({@link LobbyTable#getSlotId}). The turn batch of the last
  * receive keeps the slots' turn statuses ({@link #getLastBatch()}), which the lobby timeout and the ready room read.
  */
 final class LobbyTurnTransport implements LockstepTransport {
@@ -78,16 +78,15 @@ final class LobbyTurnTransport implements LockstepTransport {
     }
 
     /**
-     * Takes the next turn of every participant once all of them arrived. The list and its turns may be the transport's own, reused at its next
-     * receive: the caller reads them before it receives again.
+     * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
      *
      * @return the participants' turns in execution order, or {@code null} while a participant's turn is missing
      * @implSpec Takes the next turn of every slot once every present player's turn arrived, keeping the batch ({@link #getLastBatch()}): the
-     *         slots' turns in slot order, each peer the slot's network id.
+     *         slots' turns in slot order, each peer the slot's network player ID.
      */
     @Override
     public @Nullable List<@NotNull PeerTurn> receiveTurns() {
-        ProviderSession.TurnBatch batch = this.session.receiveTurns(0, LanLobby.RECORDS, PlayerTable.OBSERVER_SLOTS);
+        ProviderSession.TurnBatch batch = this.session.receiveTurns(0, LobbyTable.RECORDS, PlayerTable.OBSERVER_SLOTS);
 
         this.lastBatch = batch;
 
@@ -97,11 +96,11 @@ final class LobbyTurnTransport implements LockstepTransport {
 
         this.turns.clear();
 
-        for (int slot = 0; slot < LanLobby.RECORDS; slot++) {
+        for (int slot = 0; slot < LobbyTable.RECORDS; slot++) {
             byte[] turn = batch.getTurn(slot);
 
             if (turn != null) {
-                this.turns.add(new PeerTurn(NetworkPeerUtils.getPeer(LanLobby.getSlotId(slot)), turn));
+                this.turns.add(new PeerTurn(NetworkPeerUtils.getPeer(LobbyTable.getSlotId(slot)), turn));
             }
         }
 

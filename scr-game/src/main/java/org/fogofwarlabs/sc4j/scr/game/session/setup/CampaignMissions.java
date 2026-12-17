@@ -19,23 +19,26 @@ import java.util.TreeSet;
  */
 public final class CampaignMissions {
     /**
-     * The number of mapdata.dat entries.
+     * The number of {@code mapdata.dat} entries.
      */
     public static final int MISSION_COUNT = 65;
 
     private static final @NotNull String MAP_DATA_PATH = "arr/mapdata.dat";
     private static final @NotNull String MAP_DATA_TABLE_PATH = "arr/mapdata.tbl";
+
     /**
      * The directory prefix of an expansion campaign and its length.
      */
     private static final @NotNull String EXPANSION_PREFIX = "exp";
     private static final int EXPANSION_PREFIX_LENGTH = 3;
     private static final @NotNull String EXPANSION_NAME_PREFIX = "bw-";
+
     private static final int MINIMUM_PATH_COMPONENTS = 2;
     /**
      * The campaign directory component distance from the end of a mission path.
      */
     private static final int CAMPAIGN_COMPONENT_DISTANCE = 2;
+
     /**
      * The folder separator of the {@code mapdata} directories.
      */
@@ -115,7 +118,7 @@ public final class CampaignMissions {
 
     /**
      * Returns a short launch name: the campaign ({@code bw-} for the expansion directories) and the in-game episode, which is
-     * the rank of the file number within the campaign directory plus its part letter. The installed original Terran files
+     * the rank of the file number within the campaign directory plus its part letter. The installed StarCraft Terran files
      * skip numbers ({@code terran08} is the seventh mission, {@code terran-7}); {@code campaign\expterran\terran05a} is
      * {@code bw-terran-5a}; directories without a number keep their file name ({@code terran-tutorial}, {@code bw-zerg-bonus}).
      *
@@ -229,13 +232,14 @@ public final class CampaignMissions {
     }
 
     /**
-     * Reads a mission scenario in the given locale.
+     * Reads a mission scenario: the locale's copy, the {@code enUS} copy or the copy outside the locales, first without and then with the
+     * {@code SD} folder prefix.
      *
      * @param resources the resource provider of the installation
      * @param mission   the mission index
-     * @param locale    the text locale such as {@code koKR}, or {@code null} for enUS
+     * @param locale    the text locale such as {@code koKR}, or {@code null} for {@code enUS}
      * @return the scenario bytes
-     * @throws IOException if no copy exists
+     * @throws IOException if the mission has no directory, no copy exists or a copy cannot be read
      */
     public byte @NotNull [] readScenario(@NotNull ScrResourceProvider resources, int mission, @Nullable String locale) throws IOException {
         String directory = this.getDirectory(mission);

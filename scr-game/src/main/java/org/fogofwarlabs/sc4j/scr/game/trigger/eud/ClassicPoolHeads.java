@@ -36,41 +36,39 @@ public final class ClassicPoolHeads {
      * The first free bullet head.
      */
     private static final int BULLET_FIRST_FREE = 0x64EED8;
-
     /**
      * The last free bullet head.
      */
     private static final int BULLET_LAST_FREE = 0x64EEDC;
-
     /**
      * The first free image head.
      */
     private static final int IMAGE_FIRST_FREE = 0x57EB68;
-
     /**
      * The last free image head.
      */
     private static final int IMAGE_LAST_FREE = 0x57EB70;
-
     /**
      * The first free sprite head.
      */
     private static final int SPRITE_FIRST_FREE = 0x63FE30;
-
     /**
      * The last free sprite head.
      */
     private static final int SPRITE_LAST_FREE = 0x63FE34;
-
     /**
      * The first free order head.
      */
     private static final int ORDER_FIRST_FREE = 0x64B2E0;
-
     /**
      * The last free order head.
      */
     private static final int ORDER_LAST_FREE = 0x64B2E4;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * One pool's pair of heads.
@@ -150,6 +148,25 @@ public final class ClassicPoolHeads {
         }
 
         /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the head; the first head of a list also adds whether a write marked the list for commit.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            hash = HASH_MULTIPLIER * hash + this.value;
+
+            if (this.list.first == this) {
+                hash = HASH_MULTIPLIER * hash + (this.list.modified ? 1 : 0);
+            }
+
+            return hash;
+        }
+
+        /**
          * Writes this part of the simulation state.
          * <p>
          * Writes the head; the first head of a list also writes whether a write marked the list for commit.
@@ -169,7 +186,7 @@ public final class ClassicPoolHeads {
          * Reads this part of the simulation state back, replacing the current values.
          *
          * @param reader the reader of the snapshot
-         * @throws IOException if the snapshot ends early
+         * @throws IOException if the snapshot ends early or its values do not fit this part
          */
         @Override
         public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -301,7 +318,6 @@ public final class ClassicPoolHeads {
 
 
     private final @NotNull List<ClassicRegion> regions;
-
     private final @NotNull List<PoolList> lists;
 
     private ClassicPoolHeads() {

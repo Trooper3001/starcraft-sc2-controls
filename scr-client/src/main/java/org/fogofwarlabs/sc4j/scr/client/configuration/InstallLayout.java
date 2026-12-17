@@ -9,33 +9,41 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Resolves the client's folders in the mod's files ({@link ModFiles}): the maps, replays and saved games of the mod's storage folder, the client's
- * own folders and files in it (single player IDs, desync dumps, the recent maps), user paths relative to the storage folder, and the data
- * directory used when none is given explicitly.
+ * Resolves the client's folders in the mod's files ({@link ModFiles}): the map folder of the mod's storage folder with the replays and the
+ * saved games in it, the client's own folders and files in the storage folder (single player IDs, desync dumps, the recent maps), user paths
+ * relative to the storage folder, and the data directory used when none is given explicitly.
+ * <p>
+ * The replay and saved game folders lie in the map folder: {@code Replays}, and {@code Save} with the saved games of network games and one
+ * folder per single player ID for the saved games of single player games.
  */
 public final class InstallLayout {
     /**
-     * Default data directory name.
+     * The default data directory name.
      */
     public static final @NotNull String DATA_FOLDER = "data";
-
     /**
-     * The folder of the desync dumps a network game writes at its first sync mismatch.
+     * The folder of the desync dumps a network game writes at its first desync.
      */
     public static final @NotNull String DESYNC_FOLDER = "desyncs";
-
     /**
-     * Single player ID folder name.
+     * The folder of the single player IDs.
      */
     public static final @NotNull String CHARACTER_FOLDER = "characters";
-
+    /**
+     * The replay folder in the map folder.
+     */
+    public static final @NotNull String REPLAY_FOLDER = "Replays";
+    /**
+     * The saved game folder in the map folder: the saved games of network games and a folder per single player ID.
+     */
+    public static final @NotNull String SAVE_FOLDER = "Save";
     /**
      * The file of the maps this client hosted last.
      */
     public static final @NotNull String RECENT_MAPS_FILE = "recent-maps.txt";
 
     /**
-     * JVM property naming the data directory for development runs and tests.
+     * The JVM property that names the data directory for development runs and tests.
      */
     public static final @NotNull String DATA_PROPERTY = "sc4j.data";
 
@@ -82,16 +90,16 @@ public final class InstallLayout {
         }
 
         /**
-         * @return {@code true} if the directory holds a data pack ({@link InstallLayout#isDataDirectory(Path)}), {@code false} otherwise
+         * @return {@code true} if the directory holds a StarCraft: Remastered installation ({@link InstallLayout#isDataDirectory(Path)}), {@code false} otherwise
          */
         public boolean isPresent() {
             return isDataDirectory(this.path);
         }
 
         /**
-         * Describes the missing data pack and how to configure its directory.
+         * Describes the missing installation and how to set its directory.
          *
-         * @return the message shown when the data pack is missing: the path tried, its source and how to set it
+         * @return the message shown when the installation is missing: the path tried, its source and how to set it
          */
         public @NotNull String describeMissing() {
             return "StarCraft: Remastered data not found at " + this.path.toAbsolutePath() + " (" + this.source + "). " +
@@ -102,10 +110,10 @@ public final class InstallLayout {
     }
 
     /**
-     * Checks whether a directory holds a StarCraft: Remastered data pack.
+     * Checks whether a directory holds a StarCraft: Remastered installation.
      *
      * @param directory a candidate data directory
-     * @return {@code true} if {@code .build.info} is in it (with its {@code Data} folder) or it is the {@code Data} folder of a data pack, {@code false} otherwise
+     * @return {@code true} if {@code .build.info} is in it (with its {@code Data} folder) or it is the {@code Data} folder of an installation, {@code false} otherwise
      */
     public static boolean isDataDirectory(@NotNull Path directory) {
         Path parent = directory.toAbsolutePath().getParent();
@@ -152,7 +160,7 @@ public final class InstallLayout {
     }
 
     /**
-     * @return the permitted machine-wide font directories in search order, or an empty list when none is configured
+     * @return the font folder of Windows ({@code %WINDIR%\Fonts}), or an empty list without {@code WINDIR}
      */
     public @NotNull List<Path> getFontDirectories() {
         return this.fontDirectories;
@@ -166,8 +174,8 @@ public final class InstallLayout {
     }
 
     /**
-     * Returns the mod's map folder ({@link ModFiles#getMapsDirectory}), the only folder the map browser lists and the only map folder a LAN
-     * joiner searches.
+     * Returns the mod's map folder ({@link ModFiles#getMapsDirectory}), the only folder the map browser lists and the only folder a network
+     * joiner searches for a map or a saved game, with all its subfolders, the replay and saved game folders among them.
      *
      * @return the mod's map folder
      */
@@ -176,10 +184,10 @@ public final class InstallLayout {
     }
 
     /**
-     * @return the mod's replay folder ({@link ModFiles#getReplaysDirectory})
+     * @return {@code <maps>/Replays}, the folder of the replays the client writes and lists
      */
     public @NotNull Path getReplayDirectory() {
-        return this.files.getReplaysDirectory();
+        return this.getMapDirectory().resolve(REPLAY_FOLDER);
     }
 
     /**
@@ -190,10 +198,10 @@ public final class InstallLayout {
     }
 
     /**
-     * @return the mod's saved game folder ({@link ModFiles#getSavesDirectory}), the folder of the single player IDs' saved game folders
+     * @return {@code <maps>/Save}, the folder of the saved games of network games and of the single player IDs' saved game folders
      */
     public @NotNull Path getSaveDirectory() {
-        return this.files.getSavesDirectory();
+        return this.getMapDirectory().resolve(SAVE_FOLDER);
     }
 
     /**

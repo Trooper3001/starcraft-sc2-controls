@@ -66,7 +66,9 @@ public final class InterfaceMode {
         }
 
         /**
-         * @return {@code true}: the mode's action waits for the player to point at a target
+         * A mode action always waits for its target.
+         *
+         * @return {@code true} if the action needs a target the player points at, {@code false} if it runs at once
          */
         @Override
         public boolean isTargeted() {
@@ -74,13 +76,13 @@ public final class InterfaceMode {
         }
 
         /**
-         * Submits the action's commands. A targeted action is still the waiting action of the issuer's {@link TargetingMode} while it is
-         * issued; it may refuse the target (for example a place a building cannot stand on), and then it keeps waiting for another.
+         * Submits the action's commands. A targeted action stays the pending action of the issuer's {@link TargetingMode} while it is issued; if it
+         * refuses the target, it keeps waiting for another.
          *
-         * @param issuer the issuer: the local player, the selection and the command sink
+         * @param issuer the issuer with the local player, the selection and the command sink
          * @param target the target the player pointed at, or {@code null} for an action without a target
-         * @param queued whether the commands queue after the units' current orders (Shift held)
-         * @return {@code true} if the action took the target (or ran without one), {@code false} if it refused the target
+         * @param queued whether the commands queue after the units' current orders
+         * @return {@code true} if the action took the target or ran without one, {@code false} if it refused the target
          */
         @Override
         public boolean issue(@NotNull CommandIssuer issuer, @Nullable CommandTarget target, boolean queued) {
@@ -130,7 +132,7 @@ public final class InterfaceMode {
     }
 
     /**
-     * @return the engine targeting mode the SC:R mode waits in, shared with the map input's translator
+     * @return the engine targeting mode the SC:R mode waits in, the instance the map input's translator also uses
      */
     public @NotNull TargetingMode getTargeting() {
         return this.targeting;
@@ -214,7 +216,7 @@ public final class InterfaceMode {
 
 
     /**
-     * Enters targeting mode with the supplied orders. A negative unit-target order leaves the normal mode.
+     * Enters targeting mode with the supplied orders. A negative unit-target order returns to normal mode.
      *
      * @param unitTargetOrder   the order for a unit target
      * @param groundTargetOrder the order for a ground target
@@ -250,7 +252,7 @@ public final class InterfaceMode {
     }
 
     /**
-     * Enters building placement and keeps the owner of the active unit for the placement checks. A negative building type leaves the normal mode.
+     * Enters building placement and keeps the owner of the active unit for the placement checks. A negative building type returns to normal mode.
      *
      * @param action     the placing action
      * @param unitType   the building type

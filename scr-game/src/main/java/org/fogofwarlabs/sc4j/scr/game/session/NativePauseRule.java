@@ -1,5 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
+import org.fogofwarlabs.sc4j.engine.game.Game;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContext;
 import org.jetbrains.annotations.NotNull;
@@ -7,9 +11,11 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * The native pause rule: outside a network game a player always pauses; in one a human player pauses while it has pauses left, each pause takes
- * one of its {@value GameContext#INITIAL_PAUSES}, and any player resumes. The game never resumes by itself. The counts are the game context's pause bytes
- * ({@link GameContext#getContextPauses()}), which the EUD emulation and the saved game serve.
+ * Applies the native pause rule: outside a network game a player always pauses; in one a human player pauses while it has pauses left,
+ * each pause takes one of its {@value GameContext#INITIAL_PAUSES}, and any player resumes. The game never resumes by itself.
+ * <p>
+ * The counts are the game context's pause bytes ({@link GameContext#getContextPauses()}), which the EUD emulation and the saved game serve. The
+ * game context's state snapshot holds them; the rule writes no state of its own ({@link #canSnapshot()}).
  */
 public final class NativePauseRule implements PauseRule {
     /**
@@ -80,14 +86,15 @@ public final class NativePauseRule implements PauseRule {
      * Called when the game resumed, before the view clears the pausing slot; the native rule keeps nothing.
      *
      * @param state the game's pause view
-     * @param slot  the command slot of the player whose Resume command resumed the game, {@code -1} for an observer
+     * @param slot  the command slot of the player whose Resume command resumed the game, {@code -1} for an observer or a resume by the rule ({@link #shouldResume})
      */
     @Override
     public void onResumed(@NotNull PauseState state, int slot) {
     }
 
     /**
-     * Tells whether the game resumes by itself.
+     * Tells whether the game resumes by itself, asked once per executed turn step while a Pause command's pause is in effect, after the step's
+     * commands.
      *
      * @param state the game's pause view, counting the step
      * @return {@code false} always: only a Resume command resumes
@@ -104,5 +111,35 @@ public final class NativePauseRule implements PauseRule {
     @Override
     public int getPausesLeft(int slot) {
         return Byte.toUnsignedInt(this.pausesLeft[slot]);
+    }
+
+    /**
+     * Tests whether this part can write and read its state in its game. If any part returns {@code false}, the game takes no snapshot
+     * ({@link Game#canSnapshot()}). A part made of other contributors answers for them too. The answer does not
+     * change once the game's systems are attached.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canSnapshot() {
+        return true;
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * The rule writes no state of its own.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 }

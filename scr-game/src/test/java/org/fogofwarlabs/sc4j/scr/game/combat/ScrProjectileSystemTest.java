@@ -8,6 +8,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -27,9 +28,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Checks the native bullet list as the engine projectile system of an SC:R game ({@link ScrProjectileSystem}): the launch through the native
- * bullet launch at the order target of the source, the refusal of another target, the active count and the weapon of a bullet in flight, and
- * that the state snapshot of the system with the bullets restores a running game to equal ticks.
+ * Checks the bullet launch, active count and bullet weapons of {@link ScrProjectileSystem} and the snapshot round trip of the system with its bullets.
  */
 final class ScrProjectileSystemTest {
     /**
@@ -111,7 +110,7 @@ final class ScrProjectileSystemTest {
     @RequiresInstallation
     @Test
     void launch_should_create_a_native_bullet_at_the_order_target_of_the_source() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = CombatGameScenario.createDuelGame(gameData, ScrUnitIds.TERRAN_WRAITH, ScrUnitIds.TERRAN_MARINE);
             GameFrame frame = game.getFrame();
             UnitPool pool = game.getUnitSystem().requireUnitPool();
@@ -149,7 +148,7 @@ final class ScrProjectileSystemTest {
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
         Function<Game, CombinedSnapshotPart> part = ScrProjectileSystemTest::createSnapshotPart;
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.GameStarter starter = startWithBulletInFlight(gameData);
 
             SnapshotRoundTripScenario.checkRoundTrip(starter, part, SnapshotRoundTripScenario.copyFromLaterGame(starter, part));

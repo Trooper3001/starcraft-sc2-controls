@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.client.video.VideoClipDecoder;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.PortdataDat;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrModFiles;
@@ -21,7 +22,7 @@ import java.util.Map;
 
 /**
  * Tests that the portrait player plays an added portrait from the mod's files: its idle and talking clips of the asset set (the SD clips where
- * the mod gives none), while an installed portrait still plays from the installation and an id past the added portraits shows none.
+ * the mod gives none), while an installed portrait plays from the installation and an id past the added portraits shows none.
  */
 @RequiresInstallation
 final class PortraitPlayerTest {
@@ -37,6 +38,26 @@ final class PortraitPlayerTest {
     private static final long TALK_MILLISECONDS = 10_000;
     private static final long LOAD_TIMEOUT_MILLISECONDS = 10_000;
     private static final int MARINE_PORTRAIT = 0;
+
+    private static @NotNull String readShownFile(@NotNull PortraitPlayer player, int portrait) throws Exception {
+        return new String(waitForFrame(player, portrait).getClip().getFrame(0), StandardCharsets.US_ASCII);
+    }
+
+    private static PortraitPlayer.@NotNull Frame waitForFrame(@NotNull PortraitPlayer player, int portrait) throws Exception {
+        long end = System.currentTimeMillis() + LOAD_TIMEOUT_MILLISECONDS;
+
+        while (System.currentTimeMillis() < end) {
+            PortraitPlayer.Frame frame = player.update(portrait, 0);
+
+            if (frame != null && !player.isLoading()) {
+                return frame;
+            }
+
+            Thread.sleep(1);
+        }
+
+        throw Exceptions.newAssertionError("The portrait clip did not load.");
+    }
 
     @Test
     void added_portrait_plays_its_clips_from_the_mod_files() throws Exception {
@@ -66,9 +87,9 @@ final class PortraitPlayerTest {
 
         Assertions.assertEquals(PortdataDat.PORTRAIT_COUNT, portrait);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
-            PortraitPlayer player = new PortraitPlayer(resources, PortraitTables.load(resources), decoder);
+            PortraitPlayer player = new PortraitPlayer(TestWorkUtils.getScope(), resources, PortraitTables.load(resources), decoder);
             Object unit = new Object();
 
             player.setAddedGraphics(added);
@@ -93,29 +114,10 @@ final class PortraitPlayerTest {
             player.show(unit, MARINE_PORTRAIT, 0);
 
             Assertions.assertNotNull(waitForFrame(player, MARINE_PORTRAIT).getPath());
-            Assertions.assertTrue(waitForFrame(player, MARINE_PORTRAIT).getPath().startsWith(SD_PREFIX), "An installed portrait plays installed clips");
+            Assertions.assertTrue(waitForFrame(player, MARINE_PORTRAIT).getPath().startsWith(SD_PREFIX),
+                                  "An installed portrait plays installed clips");
 
             Assertions.assertNull(player.update(portrait + 1, 0), "An id past the added portraits shows no portrait");
         }
-    }
-
-    private static @NotNull String readShownFile(@NotNull PortraitPlayer player, int portrait) throws Exception {
-        return new String(waitForFrame(player, portrait).getClip().getFrame(0), StandardCharsets.US_ASCII);
-    }
-
-    private static PortraitPlayer.@NotNull Frame waitForFrame(@NotNull PortraitPlayer player, int portrait) throws Exception {
-        long end = System.currentTimeMillis() + LOAD_TIMEOUT_MILLISECONDS;
-
-        while (System.currentTimeMillis() < end) {
-            PortraitPlayer.Frame frame = player.update(portrait, 0);
-
-            if (frame != null && !player.isLoading()) {
-                return frame;
-            }
-
-            Thread.sleep(1);
-        }
-
-        throw Exceptions.newAssertionError("The portrait clip did not load.");
     }
 }

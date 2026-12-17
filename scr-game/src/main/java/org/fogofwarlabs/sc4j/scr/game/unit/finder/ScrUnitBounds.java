@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Reads the bounds of an SC:R unit for the unit finder's sorted-edge index: the sprite position as signed WORDs and the {@code units.dat}
  * dimensions of the unit type, read as signed WORDs, from the type table the finder last received. A unit with a hidden sprite is not placed.
- * Every read requires the unit sprite.
+ * Every position read requires the unit sprite.
  */
 final class ScrUnitBounds {
     private @Nullable ScrUnitTypeView units;
@@ -110,8 +110,10 @@ final class ScrUnitBounds {
     }
 
     /**
+     * Checks whether a unit is placed. A search around a placed unit starts at its own edges, around a hidden one at its sprite position.
+     *
      * @param unit the unit
-     * @return {@code true} if the unit's sprite is not hidden, so a search around it starts at its own edges, {@code false} if it is hidden and a search around it starts at its sprite position
+     * @return {@code true} if the unit's sprite is not hidden, {@code false} otherwise
      * @throws IllegalStateException if the unit has no sprite
      */
     public boolean isPlaced(@NotNull Unit unit) {

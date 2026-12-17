@@ -7,12 +7,12 @@ import org.fogofwarlabs.sc4j.engine.client.host.PointerClip;
 import org.fogofwarlabs.sc4j.engine.client.input.*;
 import org.fogofwarlabs.sc4j.engine.client.ui.UiLayer;
 import org.fogofwarlabs.sc4j.engine.client.ui.Widget;
-import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditKey;
 import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditOperation;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.CommandCard;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.CommandInput;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.HotkeyPress;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.*;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.CompositionState;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.GameAccelerators;
@@ -43,9 +43,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Routes window input through the running game, replay or loading interface. The client owns the session and interface resources used by this state.
- * The steps the native order puts before the dialogs run as a client-wide input handler ({@link #handleLeadingInput}), the console dialogs act on
- * the dialog the layer stack hands an event ({@link #handleDialogInput}), and the game screen's route takes the rest ({@link #createInputRoute}).
+ * Routes window input through the running game, replay or loading interface. The client owns the session and interface resources used by
+ * this state. The steps before the dialogs run as a client-wide input handler ({@link #handleLeadingInput}), the console dialogs act on the
+ * dialog the layer stack hands an event ({@link #handleDialogInput}), and the game screen's route takes the rest ({@link #createInputRoute}).
  * The drags of the interface run on the pointer capture of the client's layers.
  */
 final class GameClientState implements ClientState {
@@ -55,24 +55,20 @@ final class GameClientState implements ClientState {
      * The menu button of the console dialog {@code stat_f10}.
      */
     private static final int CONSOLE_MENU_BUTTON = 1;
-
     /**
      * The last cargo slot of the selection panel {@code statdata} ({@code 18..32}); the group grid follows ({@code 33..44}).
      */
     private static final int LAST_CARGO_CONTROL = 32;
-
     /**
      * The minimap terrain button (minimap control {@code 2}).
      */
     private static final int MINIMAP_TERRAIN_BUTTON = 2;
-
     /**
      * The minimap Diplomacy button of a network game (minimap control {@code 4}), which opens the alliance dialog.
      */
     private static final int MINIMAP_DIPLOMACY_BUTTON = 4;
-
     /**
-     * The minimap Message button of a network game (control {@code 3}).
+     * The minimap Message button of a network game (minimap control {@code 3}).
      */
     private static final int MINIMAP_MESSAGE_BUTTON = 3;
 
@@ -231,16 +227,17 @@ final class GameClientState implements ClientState {
     /**
      * Creates a {@link GameClientState} instance.
      *
-     * @param main the client that still owns the session and the interface objects
+     * @param main          the client that still owns the session and the interface objects
+     * @param chatCaretKeys whether the open chat line takes Left, Right, Home and End ({@link ChatPrompt#ChatPrompt(boolean, CompositionState)})
      */
-    GameClientState(@NotNull Main main) {
+    GameClientState(@NotNull Main main, boolean chatCaretKeys) {
         this.gameDialogLayers = new ArrayList<>();
         this.consoleDialogs   = new IdentityHashMap<>();
 
         this.main = main;
 
         this.inspection  = new UnitInspection();
-        this.chatPrompt  = new ChatPrompt();
+        this.chatPrompt  = new ChatPrompt(chatCaretKeys, main::isComposing);
         this.pluginInput = new GamePluginInput();
 
         this.minimapDrag      = new MinimapDrag(this::followMinimapDrag);
@@ -398,14 +395,15 @@ final class GameClientState implements ClientState {
 
 
     /**
-     * Runs the steps the native order puts before the dialogs: a pointer move gives the game and the console the pointer and refreshes the
-     * dialogs ({@link #followPointer}); a button notes the double press and the console's pointer, ends a press a plugin consumed, refreshes the
-     * dialogs while a drag runs (a modal dialog cancels it), and while the console is shown seeks on the replay seek bar and presses the open list
-     * of the Messaging dialog ({@link #handleLeadingButton}); a key press goes to the game's plugins ({@link #pressPluginKey}) and a key release
-     * ends a key they hold.
+     * Runs the steps the native order puts before the dialogs, after the client's hotkeys.
+     * <p>
+     * A pointer move gives the game and the console the pointer and refreshes the dialogs ({@link #followPointer}); a button notes the double press
+     * and the console's pointer, ends a press a plugin consumed, refreshes the dialogs while a drag runs (a modal dialog cancels it), and while the
+     * console is shown seeks on the replay seek bar and presses the open list of the Messaging dialog ({@link #handleLeadingButton}); a key press
+     * goes to the game's plugins ({@link #pressPluginKey}) and a key release ends a key they hold.
      *
      * @param event the event, pointer positions in framebuffer pixels
-     * @return {@code true} if a step took the event, {@code false} otherwise
+     * @return {@code true} if a step took the event, so neither the layers nor the state's other steps see it, {@code false} otherwise
      */
     @Override
     public boolean handleLeadingInput(@NotNull InputEvent event) {
@@ -474,9 +472,7 @@ final class GameClientState implements ClientState {
     }
 
     /**
-     * Handles one input event no layer takes through the game screen while it is built, else through the input route without a screen
-     * ({@link #getInputRoute}): a key event goes to {@link #onKeyEvent}, a typed character to {@link #onCharacterTyped}, and a pointer movement,
-     * a button event and a wheel movement to the console and map steps.
+     * Handles one input event.
      *
      * @param event the event
      */
@@ -606,22 +602,27 @@ final class GameClientState implements ClientState {
     }
 
     /**
-     * Handles a window key press, repeat or release; the game's plugins saw a play key before ({@link #handleLeadingInput}).
+     * Handles a window key press, repeat or release; the game's plugins saw a play key before ({@link #handleLeadingInput}). A release only ends
+     * the chat line's hold of the key and is never used.
      *
      * @param event the key event
-     * @return {@code true} if the game interface used the key (the typed line, an accelerator, a popup, a hotkey or a key of the interface), {@code false} for a release and for a key without action
+     * @return {@code true} if the game interface used the key (the typed line, an accelerator, a popup, a hotkey or a key of the interface), {@code false} otherwise
      */
     boolean onKeyEvent(@NotNull InputEvent event) {
         Key key = event.getKey();
         InputEvent.Type type = event.getType();
         int modifiers = event.getModifiers();
 
+        // A press or a release ends the chat line's hold of the key; the line holds it again only if it takes the press.
+        if (type != InputEvent.Type.KEY_REPEATED) {
+            this.chatPrompt.releaseKey(key);
+        }
+
         if (type == InputEvent.Type.KEY_RELEASED) {
             return false;
         }
 
-        // Open chat editing takes text-input edit operations before chat accelerators, so matching keys edit the
-        // line instead of centering on a unit or exiting.
+        // Open chat editing takes text-input edit operations before the accelerators.
         TextEditOperation operation = TextEditOperation.ofKey(key, modifiers);
 
         if (this.chatPrompt.isOpen() && operation != null) {
@@ -636,11 +637,11 @@ final class GameClientState implements ClientState {
         }
 
         if (type != InputEvent.Type.KEY_PRESSED) {
-            // A held Backspace or Delete repeats in the chat line (the key-down repeats reach the edit control).
+            // A held editing key repeats in the chat line (the key-down repeats reach the edit control).
             boolean editing = this.chatPrompt.isOpen();
 
             if (editing) {
-                this.pressEditingKey(key);
+                this.chatPrompt.pressKey(key, modifiers, this.main.getSceneTime());
             }
 
             return editing;
@@ -683,7 +684,7 @@ final class GameClientState implements ClientState {
         }
 
         if (key == Key.TAB) {
-            // Tab toggles terrain; Shift+Tab cycles the player color mode.
+            // Tab toggles terrain; Shift+Tab cycles the player colour mode.
             if (this.main.consoleView != null && !KeyModifier.SHIFT.isIn(modifiers)) {
                 this.main.consoleView.toggleMinimapTerrain();
             } else if (this.main.consoleView != null && this.main.session != null) {
@@ -795,23 +796,10 @@ final class GameClientState implements ClientState {
         switch (key) {
             case ESCAPE -> this.chatPrompt.close();
             case ENTER, KEYPAD_ENTER -> this.submitTypedLine(this.chatPrompt.take());
-            default -> this.pressEditingKey(key);
+            default -> this.chatPrompt.pressKey(key, modifiers, this.main.getSceneTime());
         }
 
         return true;
-    }
-
-    /**
-     * Applies Backspace or Delete to the open typed line; other keys have no effect.
-     *
-     * @param key the key
-     */
-    private void pressEditingKey(@NotNull Key key) {
-        if (key == Key.BACKSPACE) {
-            this.chatPrompt.press(TextEditKey.BACKSPACE, this.main.getSceneTime());
-        } else if (key == Key.DELETE) {
-            this.chatPrompt.press(TextEditKey.DELETE, this.main.getSceneTime());
-        }
     }
 
     /**
@@ -1494,14 +1482,14 @@ final class GameClientState implements ClientState {
     }
 
     /**
-     * Lists the open in-game dialogs, bottom first: the shown console dialogs, the text box, the replay vision, alliance and Messaging dialogs,
-     * the game popup, the network wait dialog and the glue's popups over the game.
+     * Lists the open in-game dialogs, bottom first: the shown console dialogs, the shown text box, the replay vision, alliance and Messaging
+     * dialogs, the game popup, the network wait dialog and the glue's popups over the game.
      *
      * @param layout the console's layout
      * @throws IOException if a dialog asset cannot be loaded
      */
     private void collectGameDialogs(@NotNull ConsoleLayout layout) throws IOException {
-        // A replay's hidden panes take their console dialogs out of the list (ReplaySideBar).
+        // A dialog the console placement hides and a replay's hidden pane are not in the list (ConsoleView.isConsoleDialogShown).
         for (ConsoleDialog dialog : layout.getDialogs()) {
             if (this.main.consoleView.isConsoleDialogShown(dialog.getLayout())) {
                 this.addConsoleDialog(dialog);
@@ -1510,7 +1498,7 @@ final class GameClientState implements ClientState {
 
         ConsoleDialog textBox = this.main.consoleView.getTextBoxLayer(this.chatPrompt.isOpen());
 
-        if (textBox != null) {
+        if (textBox != null && this.main.consoleView.isConsoleDialogShown(textBox.getLayout())) {
             this.addConsoleDialog(textBox);
         }
 
@@ -1557,7 +1545,7 @@ final class GameClientState implements ClientState {
     /**
      * Runs a left button on the dialog the layer stack hands it while the console takes input. A press inside the game view, or anywhere under a
      * modal dialog, presses the dialog's control under the pointer ({@link ScrDialog#pressControl}); a command button marks its press, a status
-     * control, a cargo slot or a unit of the selection panel acts at once, and the portrait centres the view on the active unit. A release goes
+     * control, a cargo slot or a unit of the selection panel acts at once, and the portrait centers the view on the active unit. A release goes
      * to the press the dialog holds ({@link ScrDialog#releaseControl}): a command button acts while its press is kept, and the released controls
      * of the menu and minimap buttons, the alliance, Messaging and replay vision dialogs, the network wait dialog, the outcome box and the game
      * menu act. A release on a dialog without a press is taken only under a modal dialog.
@@ -1777,7 +1765,8 @@ final class GameClientState implements ClientState {
 
         long end = this.main.requireSession().getReplay().getHeader().getFrames();
         int width = right - bar.getX();
-        long frame = width > 0 ? Math.min(end, (long) (end * (interfaceX - bar.getX()) / width)) : this.main.requireSession().getLastCompletedFrame();
+        long frame = width > 0 ? Math.min(end, (long) (end * (interfaceX - bar.getX()) / width))
+                               : this.main.requireSession().getLastCompletedFrame();
         // The bar consumes the click even when the seek command is not sent.
         boolean sent = this.main.playback.canSendReplaySeek(frame, this.main.requireSession().getLastCompletedFrame(), end,
                                                             this.main.requireSession().getReplay().getHeader().getSpeed());
@@ -1799,8 +1788,8 @@ final class GameClientState implements ClientState {
      * @return {@code true} if the key was the bar's, {@code false} otherwise
      */
     private boolean pressSideBarKey(@NotNull Key key, int modifiers) {
-        if (this.main.consoleView == null || this.main.session == null || this.main.requireSession().isLive() || !this.main.consoleReplayControls ||
-            !this.main.isConsoleShown()) {
+        if (this.main.consoleView == null || this.main.session == null || this.main.requireSession().isLive() ||
+            !this.main.consoleReplayControls || !this.main.isConsoleShown()) {
             return false;
         }
 

@@ -17,8 +17,8 @@ import java.util.Objects;
 
 /**
  * Retains the game's button set overrides installed by EUD emulation or by a game plugin. An aborted commit or the end of the game restores the
- * original default sets. Button conditions and actions retain function addresses. Every replacement or restoration counts a new revision
- * ({@link #getRevision()}), so that readers that keep converted arrays know when to convert again.
+ * default sets. Button conditions and actions are held as their native function addresses. Every replacement, restoration and snapshot read
+ * increases the revision ({@link #getRevision()}).
  */
 public final class HostButtonSets {
     /**
@@ -46,7 +46,7 @@ public final class HostButtonSets {
     /**
      * Holds a host button's placement, condition, action and tooltip strings. A button may carry its own texts instead of its {@code stat_txt}
      * strings: the enabled text in the {@code stat_txt} button string format (hotkey character, button kind character, then the text) and the
-     * disabled text as plain text; both may hold line breaks and the text color control characters.
+     * disabled text as plain text; both may hold line breaks and the text colour control characters.
      */
     public static final class Button {
         private final int position;
@@ -217,6 +217,7 @@ public final class HostButtonSets {
         return converted;
     }
 
+
     private final int @NotNull [] counts;
     private final @NotNull Button @NotNull [] @Nullable [] buttons;
     private final int @NotNull [] connected;
@@ -244,7 +245,7 @@ public final class HostButtonSets {
     }
 
     /**
-     * @return the number of replacements and restorations so far, which changes with every change of the table
+     * @return the revision, which grows with every replacement, restoration and snapshot read
      */
     public int getRevision() {
         return this.revision;
@@ -299,7 +300,7 @@ public final class HostButtonSets {
     }
 
     /**
-     * Restores the default sets copied when emulation started.
+     * Restores the default sets: drops every replaced entry and counts as a new revision.
      */
     public void restoreDefaults() {
         this.replaced = false;

@@ -15,12 +15,14 @@ import org.fogofwarlabs.sc4j.engine.game.GameDefinition;
 import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.SpriteSheet;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.content.load.ScrContentImporter;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatBindingUtils;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatKind;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
@@ -48,9 +50,7 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Checks installed game data loading: image and unit tables, image file lookups, special overlay offsets, table copies and the content they
- * start from, the files one game copy is given, the registration of its content in a run's game definition, the sprite sheet every image names
- * and the state snapshot of a game copy.
+ * Checks the loading of the installed game data and its game copies, game files, content registration and state snapshot.
  */
 @RequiresInstallation
 final class GameDataTest {
@@ -58,19 +58,24 @@ final class GameDataTest {
      * The number of units whose target acquisition range the loading changes.
      */
     private static final int CHANGED_RANGE_COUNT = 45;
+
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The elements past a field's end that the overrun check reads.
      */
     private static final int OVERRUN_ELEMENTS = 8;
+
     private static final int GAME_COPY_HIT_POINT_INCREASE = 256;
     private static final int SCENARIO_COPY_HIT_POINT_INCREASE = 512;
+
     /**
      * The canvas side of the frames a game file gives an image, and the position the game file gives a special overlay.
      */
     private static final int GAME_FILE_CANVAS = 8;
     private static final byte GAME_FILE_OVERLAY_X = 9;
     private static final byte GAME_FILE_OVERLAY_Y = -7;
+
     /**
      * The byte offset of the frame count in a special overlay file.
      */
@@ -104,6 +109,7 @@ final class GameDataTest {
     private static final int WRITTEN_OVERLAY_COUNT = 45;
 
     private static final @NotNull String TARGET_ACQUISITION_RANGE = "Target Acquisition Range";
+
     private static final @NotNull String HASH_ALGORITHM = "SHA-256";
     /**
      * The digests of the damage overlay counts of every image and of the initialized target acquisition ranges of every unit.
@@ -179,7 +185,7 @@ final class GameDataTest {
     private static long hash(@NotNull GameContent content) {
         StateHash hash = new StateHash();
 
-        content.contributeStateHash(hash);
+        content.contributeStateHash(hash, StateScope.MACHINE);
 
         return hash.getValue();
     }
@@ -187,7 +193,7 @@ final class GameDataTest {
 
     @Test
     void image_damage_overlay_counts_match_native_table_hash() throws IOException, NoSuchAlgorithmException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] nativeCounts = new byte[ImagesDat.IMAGE_COUNT];
 
             for (int imageIndex = 0; imageIndex < nativeCounts.length; imageIndex++) {
@@ -203,7 +209,8 @@ final class GameDataTest {
 
     @Test
     void load_should_initialize_target_acquisition_ranges_to_native_values() throws IOException, NoSuchAlgorithmException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData gameData = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.load(storage)) {
             DatTable rawUnits = UnitsDat.createSchema().parse(storage.readFile("arr/units.dat"));
 
             Assertions.assertEquals(0, rawUnits.get(TARGET_ACQUISITION_RANGE, 0));
@@ -233,7 +240,8 @@ final class GameDataTest {
 
     @Test
     void grp_lookups_resolve_one_based_image_references_and_cache_files() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData gameData = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.load(storage)) {
             Assertions.assertEquals("unit/zerg/avenger.grp", gameData.getGrpPath(0));
             Assertions.assertEquals("unit/zerg/defiler.grp", gameData.getGrpPath(13));
             Assertions.assertTrue(gameData.getGrpFile(0).getFrameCount() > 0);
@@ -243,7 +251,8 @@ final class GameDataTest {
 
     @Test
     void get_image_special_overlay_offset_should_read_the_resource_bytes_past_the_frame_and_position_counts() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData gameData = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.load(storage)) {
             TblFile names = TblFile.parse(storage.readFile("arr/images.tbl"));
             int resourceIndex = gameData.getImages().get("Special Overlay", ImageIds.VESPENE_GEYSER);
             byte[] specialOverlay = storage.readFile("unit/" + names.getString(resourceIndex - 1).replace('\\', '/'));
@@ -286,7 +295,7 @@ final class GameDataTest {
 
     @Test
     void get_image_special_overlay_offset_of_an_image_without_a_special_overlay_should_fail() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Assertions.assertEquals(0, gameData.getImages().get("Special Overlay", IMAGE_WITHOUT_SPECIAL_OVERLAY));
             Assertions.assertThrows(IOException.class, () -> gameData.getImageSpecialOverlayOffset(IMAGE_WITHOUT_SPECIAL_OVERLAY, 0, 0));
         }
@@ -294,7 +303,7 @@ final class GameDataTest {
 
     @Test
     void game_copy_tables_hold_the_installed_values_in_the_native_layout() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameData copy = installed.createGameCopy();
 
             assertSameTable(ScrDatKind.UNITS, installed.getUnits(), copy.getUnits());
@@ -311,7 +320,7 @@ final class GameDataTest {
 
     @Test
     void game_copy_writes_reach_the_game_content_and_its_views() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameContent content = GameContent.create(installed.getGameDefinition().getContentDefinition(), ScrContentImporter.PLAYER_COUNT);
             GameData copy = installed.createGameCopy(content);
             TypeTable<UnitType> units = content.getTable(UnitType.KIND);
@@ -340,7 +349,7 @@ final class GameDataTest {
 
     @Test
     void game_definition_content_starts_with_the_installed_dat_values() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameContent content = GameContent.create(installed.getGameDefinition().getContentDefinition(), ScrContentImporter.PLAYER_COUNT);
             DatTable units = installed.getUnits();
             TypeTable<UnitType> unitTable = content.getTable(UnitType.KIND);
@@ -372,7 +381,8 @@ final class GameDataTest {
 
     @Test
     void game_and_scenario_copies_see_only_their_own_table_writes() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData installed = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData installed = GameData.load(storage)) {
             int marine = ScrUnitIds.TERRAN_MARINE;
             int hitPoints = installed.getUnitTypes().getHitPoints(marine);
             GameData first = installed.createGameCopy();
@@ -401,7 +411,7 @@ final class GameDataTest {
 
     @Test
     void create_game_copy_should_hold_the_content_that_the_installed_tables_write() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ContentDefinition definition = installed.getGameDefinition().getContentDefinition();
             GameContent copied = GameContent.create(definition, ScrContentImporter.PLAYER_COUNT);
             GameContent written = GameContent.create(definition, ScrContentImporter.PLAYER_COUNT);
@@ -415,7 +425,7 @@ final class GameDataTest {
 
     @Test
     void create_game_copy_should_start_with_the_base_values_when_the_base_is_a_game_copy() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int marine = ScrUnitIds.TERRAN_MARINE;
             int hitPoints = installed.getUnitTypes().getHitPoints(marine);
             GameData game = installed.createGameCopy();
@@ -431,7 +441,8 @@ final class GameDataTest {
 
     @Test
     void put_game_file_should_give_one_game_copy_its_own_frames_and_overlay_positions() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData installed = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData installed = GameData.load(storage)) {
             GameData first = installed.createGameCopy();
             GameData second = installed.createGameCopy();
             int sprite = installed.getFlingyTypes().getSprite(installed.getUnitTypes().getFlingyType(ScrUnitIds.TERRAN_MARINE));
@@ -471,7 +482,7 @@ final class GameDataTest {
 
     @Test
     void register_content_should_bind_the_games_to_the_definition_built_from_it() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameDefinition.Builder builder = Game.register(new GameDefinition.Builder());
 
             installed.registerContent(builder);
@@ -496,7 +507,7 @@ final class GameDataTest {
 
     @Test
     void set_game_definition_should_refuse_a_definition_without_the_registered_content() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameDefinition other = Game.register(new GameDefinition.Builder()).build();
 
             installed.registerContent(Game.register(new GameDefinition.Builder()));
@@ -507,7 +518,7 @@ final class GameDataTest {
 
     @Test
     void get_game_definition_should_name_a_loadable_sprite_sheet_for_every_installed_image() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
             ContentDefinition content = GameData.load(storage).getGameDefinition().getContentDefinition();
 
@@ -526,7 +537,7 @@ final class GameDataTest {
 
     @Test
     void read_snapshot_should_restore_the_written_damage_overlay_counts_or_read_through_to_the_installed_data() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameData written = installed.createGameCopy();
             GameData target = installed.createGameCopy();
             int installedCount = installed.getImageDamageOverlayCount(WRITTEN_OVERLAY_IMAGE);
@@ -546,7 +557,7 @@ final class GameDataTest {
 
     @Test
     void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SnapshotRoundTripScenario.checkRoundTrip(installed, Game::requireGameData, target -> {
                 target.getGame().requireGameData().setImageDamageOverlayCount(WRITTEN_OVERLAY_IMAGE, WRITTEN_OVERLAY_COUNT);
             });

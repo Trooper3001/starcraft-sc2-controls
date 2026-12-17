@@ -132,7 +132,8 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs always, menu and in-game actions in their wait and pause order.
+     * Runs a play accelerator: the actions of every mode, then the menu actions unless the network wait dialog is open, then the in-game
+     * actions unless the game is paused.
      *
      * @param id the accelerator ID
      */
@@ -167,8 +168,8 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the first switch of both handlers in every state. The frame and turn rate toggles of the tables run before any screen, in the client's key
-     * dispatch ({@link org.fogofwarlabs.sc4j.scr.client.ui.overlay.StatusOverlay#findToggle}).
+     * Runs the accelerators of every mode: the music, sound and graphics toggles, the chat history and the mouse confinement. The frame rate
+     * and turns per second displays toggle earlier, in the client's key dispatch.
      *
      * @param id the accelerator ID
      */
@@ -176,7 +177,7 @@ final class GameAcceleratorHandler {
         switch (id) {
             case GameAccelerators.TOGGLE_MUSIC -> this.main.toggleMusicSetting();
             case GameAccelerators.TOGGLE_SOUND -> this.main.toggleSoundEffectsSetting();
-            case GameAccelerators.GRAPHICS -> this.main.cycleSceneQuality();
+            case GameAccelerators.GRAPHICS -> this.main.toggleGraphics();
             case GameAccelerators.CHAT_HISTORY -> this.main.openChatHistory();
             case GameAccelerators.MOUSE_CONFINE -> this.main.toggleMouseConfine();
             default -> {
@@ -185,7 +186,7 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the second switch of the play handler: dialogs and actions that do not change the game.
+     * Runs the play accelerators of the dialogs and the actions that do not change the game.
      *
      * @param id the accelerator ID
      */
@@ -210,7 +211,7 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the third switch of the play handler unless the game is paused.
+     * Runs the play accelerators that act on the game: control groups, stored views, centering and speed changes.
      *
      * @param session     the running session
      * @param id          the accelerator ID
@@ -253,7 +254,7 @@ final class GameAcceleratorHandler {
                     this.main.worldInterface.centerOnActiveUnit();
                 }
             }
-            // Live speed changes are restricted to single player; replay keys press the viewer's Speed Up and Slow Down.
+            // Live speed changes work only outside network games; replay keys press the viewer's Speed Up and Slow Down.
             case GameAccelerators.INCREASE_SPEED -> {
                 if (!session.isLive()) {
                     session.increaseReplaySpeed();

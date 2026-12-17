@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.order.WorkerCommandScenario;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -24,8 +25,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 /**
- * Verifies the unit pool: the native list bookkeeping without inferring unit creation order, the free list links that EUD reads and writes,
- * the move of a unit to the front of another owner list, the generation, death state and sprite checks of a resolved unit handle.
+ * Verifies the unit pool: owner, created, dead and free list bookkeeping, slot generations, the free list links that EUD reads and writes
+ * and unit handle resolution.
  */
 final class UnitPoolTest {
     private static final int UNITS = 0x59CCA8;
@@ -38,6 +39,7 @@ final class UnitPoolTest {
     private static final int LAST_UNIT_SLOT = 1700;
     private static final int LINKED_UNIT_SLOT = 9;
     private static final int TWO_SLOT_CAPACITY = 2;
+
     /**
      * The lowest generation bit of a unit handle.
      */
@@ -107,27 +109,32 @@ final class UnitPoolTest {
     private static final int TRANSFER_SNAPSHOT_COUNT = 1326;
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     private static final @NotNull String TRANSFER_DIGEST = "614b412062644c5ccf924ff33fb99f6767b6a7ac8db89efb674ef58448f9ce75";
+
     /**
      * The largest five-bit generation, the generation mask and the number of generations.
      */
     private static final int MAXIMUM_GENERATION = 31;
     private static final int GENERATION_MASK = 0x1F;
     private static final int GENERATION_COUNT = 32;
+
     /**
      * The image offset and the value of a DWORD that the slot storage keeps across recycling.
      */
     private static final int RETAINED_DWORD_OFFSET = 0x150;
     private static final int RETAINED_DWORD = 0x12345678;
+
     /**
      * The image offsets of the minimum horizontal and the maximum vertical edge index.
      */
     private static final int MINIMUM_HORIZONTAL_EDGE_OFFSET = 0x1D4;
     private static final int MAXIMUM_VERTICAL_EDGE_OFFSET = 0x1E0;
+
     /**
      * A creation tag and the WORD of it that the pool stores.
      */
     private static final int CREATION_TAG = 0x12345678;
     private static final int STORED_CREATION_TAG = 0x5678;
+
     /**
      * The first capacity past the largest pool.
      */
@@ -542,7 +549,7 @@ final class UnitPoolTest {
     @RequiresInstallation
     @Test
     void resolve_handle_should_check_full_generation_death_state_and_retained_sprite() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = WorkerCommandScenario.createGame(gameData, ScrUnitIds.ZERG_DRONE);
             UnitPool pool = game.getUnitSystem().getUnitPool();
 

@@ -6,7 +6,9 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -20,13 +22,13 @@ import java.util.List;
 
 /**
  * Owns the per-player tables of one game: the player slots, the start locations, relations, upgrades, technology, unit availability, production
- * statistics, unit accounting and the player color rows.
+ * statistics, unit accounting and the player colour rows.
  * <p>
  * The tables other than the slots and start locations are installed by world initialization and stay {@code null} until then. The class also owns the
  * player slot numbers every game package uses.
  * <p>
- * The SC:R game creates its player table with itself, and the engine game registers that instance under {@link #KEY}, so the engine state hash
- * and the state snapshot hold the per-player state through this system.
+ * The engine game registers the table under {@link #KEY}; the engine state hash and the state snapshot hold the per-player state through
+ * this system.
  */
 public final class PlayerTable implements GameSystem, StateHashContributor, SnapshotContributor {
     /**
@@ -146,27 +148,27 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     private @Nullable UnitAccounting unitAccounting;
 
     /**
-     * The player color rows of the game context, filled on first use ({@link #getPlayerColorRows()}).
+     * The player colour rows of the game context, filled on first use ({@link #getPlayerColorRows()}).
      */
     private @Nullable PlayerColorRows playerColorRows;
     /**
-     * Whether the first use filled {@link #playerColorRows}, which stays {@code null} if a player's color lies outside the {@code tunit.pcx} rows.
+     * Whether the first use filled {@link #playerColorRows}, which stays {@code null} if a player's colour lies outside the {@code tunit.pcx} rows.
      */
     private boolean playerColorRowsCreated;
 
     /**
-     * The map's {@code COLR} sections that remap the player color rows when they are filled.
+     * The map's {@code COLR} sections that remap the player colour rows when they are filled.
      */
     private @NotNull List<byte[]> mapColorSections;
     /**
-     * The custom color table the player color rows take when they are filled, or {@code null} for none.
+     * The custom colour table the player colour rows take when they are filled, or {@code null} for none.
      */
     private byte @Nullable [] customColorTable;
 
     /**
      * Creates a {@link PlayerTable} instance with empty slots.
      *
-     * @param gameData the player color tables, or {@code null} for a world built without game data
+     * @param gameData the player colour tables, or {@code null} for a world built without game data
      */
     public PlayerTable(@Nullable GameData gameData) {
         this.gameData = gameData;
@@ -290,8 +292,8 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the player relations produced by world initialization; with an engine game ({@link #attach}) the engine relations mirror them from now
-     * on, and no longer the relations they replace.
+     * Sets the player relations produced by world initialization; with an engine game ({@link #attach}) the engine relations mirror them
+     * instead of the relations they replace.
      *
      * @param relations the player relations produced by world initialization
      */
@@ -331,7 +333,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the upgrade storage whose fresh context and game mode have been established.
+     * Sets the upgrade storage, initialized for the game mode.
      *
      * @param upgrades the initialized storage
      * @throws IllegalStateException if upgrade storage is already installed
@@ -368,7 +370,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the player technology storage for the established game mode; with the accounting installed, the death table is linked to the technology
+     * Sets the player technology storage, initialized for the game mode; with the accounting installed, the death table is linked to the technology
      * bytes that follow it in the game context.
      *
      * @param technology the initialized storage
@@ -429,7 +431,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the production statistics established by world initialization.
+     * Sets the production statistics that world initialization created.
      *
      * @param statistics the sample and accumulator storage
      * @throws IllegalStateException if statistics storage is already installed
@@ -466,7 +468,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the accounting storage after its game-context initialization is established; with the technology storage installed, the death table is
+     * Sets the accounting storage with its initialized counters; with the technology storage installed, the death table is
      * linked to the technology bytes that follow it in the game context.
      *
      * @param accounting the initialized counters
@@ -483,11 +485,11 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Sets the game start inputs of the player color rows: the map's {@code COLR} sections, which remap the rows in order once the players' colors
-     * filled them ({@link PlayerColorRows#applyMapColors}), and the game's custom colors ({@link PlayerColorRows#setCustomColors}).
+     * Sets the game start inputs of the player colour rows: the map's {@code COLR} sections, which remap the rows in order once the players' colours
+     * filled them ({@link PlayerColorRows#applyMapColors}), and the game's custom colours ({@link PlayerColorRows#setCustomColors}).
      *
      * @param mapColorSections the {@code COLR} sections in map order
-     * @param customColors     the custom color table, or {@code null} for none
+     * @param customColors     the custom colour table, or {@code null} for none
      * @throws IllegalStateException if the rows are already filled
      */
     public synchronized void setStartColors(@NotNull List<byte[]> mapColorSections, byte @Nullable [] customColors) {
@@ -500,10 +502,10 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Returns the player color rows of the game context, filled on first use from the players' colors and the start inputs
+     * Returns the player colour rows of the game context, filled on first use from the players' colours and the start inputs
      * ({@link #setStartColors}); EUD writes change them and every draw reads them.
      *
-     * @return the rows, or {@code null} if a player's color lies outside the {@code tunit.pcx} rows
+     * @return the rows, or {@code null} if a player's colour lies outside the {@code tunit.pcx} rows
      * @throws NullPointerException if the rows are not created yet and the table was built without game data
      */
     public synchronized @Nullable PlayerColorRows getPlayerColorRows() {
@@ -532,16 +534,21 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the player relations are installed, their state ({@link PlayerRelations#computeStateHash}), then for the upgrades, the unit
-     * accounting and the production statistics whether each is installed and its state, then the hashed values of every player slot ({@code -1}
-     * for an empty one) and the owner and position of every start location.
+     * accounting ({@link UnitAccounting#contributeStateHash}) and the production statistics whether each is installed and its state, then the
+     * hashed values of every player slot ({@code -1} for an empty one) and the owner and position of every start location. The full pass then
+     * mixes the score counters of the unit accounting ({@link PlayerScores#contributeStateHash}).
+     * <p>
+     * The production statistics, the gathered minerals and gas of each player and the score counters are machine state, which only the score
+     * screen, triggers and EUD read: the shared pass leaves them out, and the unit accounting leaves out its machine state in it.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         PlayerRelations relations = this.playerRelations;
 
         hash.mixBoolean(relations != null);
@@ -563,14 +570,14 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
         hash.mixBoolean(accounting != null);
 
         if (accounting != null) {
-            accounting.contributeStateHash(hash);
+            accounting.contributeStateHash(hash, scope);
         }
 
         ProductionStatistics statistics = this.productionStatistics;
 
         hash.mixBoolean(statistics != null);
 
-        if (statistics != null) {
+        if (scope == StateScope.MACHINE && statistics != null) {
             hash.mix(statistics.computeStateHash(0));
         }
 
@@ -593,9 +600,12 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
                 hash.mix(player.getTeam());
                 hash.mix(player.getVictoryState());
                 hash.mix(player.getMinerals());
-                hash.mix(player.getGatheredMinerals());
-                hash.mix(player.getGatheredGas());
                 hash.mix(player.getGas());
+
+                if (scope == StateScope.MACHINE) {
+                    hash.mix(player.getGatheredMinerals());
+                    hash.mix(player.getGatheredGas());
+                }
             }
         }
 
@@ -604,6 +614,41 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
             hash.mix(startLocation.getX());
             hash.mix(startLocation.getY());
         }
+
+        if (scope == StateScope.MACHINE && accounting != null) {
+            accounting.getScores().contributeStateHash(hash);
+        }
+    }
+
+    /**
+     * Checks whether this part holds state its shared pass leaves out. The game asks its content, pools and systems once, after its systems are
+     * attached ({@link Game#hasMachineState()}). A part made of other contributors answers for them too.
+     * <p>
+     * The machine state is the production statistics, the gathered resources, the score counters and the machine state of the unit accounting
+     * ({@link #contributeStateHash}).
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean hasMachineState() {
+        return true;
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**
@@ -611,7 +656,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
      * <p>
      * Writes every player slot ({@link Player#writeSnapshot}) after whether it is occupied, the start locations, then for the relations, the
      * upgrades (with the expansion BYTE they share with the technology), the technology, the unit availability, the production statistics, the
-     * unit accounting and the player color rows whether each is installed and its state. The upgrade, technology, availability, type count, death
+     * unit accounting and the player colour rows whether each is installed and its state. The upgrade, technology, availability, type count, death
      * and kill columns of the content tables are the engine snapshot's own part.
      *
      * @param writer the writer of the snapshot
@@ -659,10 +704,10 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     /**
      * Reads this part of the simulation state back, replacing the current values.
      * <p>
-     * Color rows the snapshot does not hold are created again from the start colors at their next use.
+     * Colour rows the snapshot does not hold are created again from the start colours at their next use.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early, differs in the occupied slots or installed tables, or its values do not fit the tables
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -747,7 +792,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Writes whether the player color rows are filled, then the rows.
+     * Writes whether the player colour rows are filled, then the rows.
      *
      * @param writer the writer of the snapshot
      */
@@ -760,7 +805,7 @@ public final class PlayerTable implements GameSystem, StateHashContributor, Snap
     }
 
     /**
-     * Reads the player color rows written by {@link #writeColorRows}: into the rows, created from the start colors if they are not yet, or the
+     * Reads the player colour rows written by {@link #writeColorRows}: into the rows, created from the start colours if they are not yet, or the
      * rows are dropped to be created again at their next use.
      *
      * @param reader the reader of the snapshot

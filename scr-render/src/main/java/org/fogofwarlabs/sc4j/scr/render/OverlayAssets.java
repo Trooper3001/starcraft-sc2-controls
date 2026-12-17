@@ -51,6 +51,7 @@ public final class OverlayAssets {
      * The number of {@code thpbar} entries.
      */
     private static final int BAR_COLOR_COUNT = 19;
+
     /**
      * The mask of an unsigned byte.
      */
@@ -82,6 +83,7 @@ public final class OverlayAssets {
         return new OverlayAssets(palette, selection, bars);
     }
 
+
     private final @NotNull Palette palette;
     private final byte @NotNull [] selectionIndices;
     private final byte @NotNull [] barIndices;
@@ -107,8 +109,8 @@ public final class OverlayAssets {
     }
 
     /**
-     * @param relation the circle group
-     * @return the brightest packed {@code 0xRRGGBB} color of the group, the HD circle tint
+     * @param relation the circle group, clamped to the {@link SceneRenderer} relations
+     * @return the packed {@code 0xRRGGBB} color of the group's entry {@code 3}, which draws a whole SD circle and tints the HD circle
      */
     public int getRelationColor(int relation) {
         return this.relationColors[Math.clamp(relation, SceneRenderer.RELATION_OWN, SceneRenderer.RELATION_ENEMY)];

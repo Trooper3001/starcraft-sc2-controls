@@ -15,7 +15,7 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 /**
- * Resolves HD deferred color, effect and lighting targets into the world frame, then applies bloom. Screen-tile quads reference contiguous ranges of
+ * Resolves HD deferred colour, effect and lighting targets into the world frame, then applies bloom. Screen-tile quads reference contiguous ranges of
  * the point lights that reach each tile.
  */
 final class HdLighting implements AutoCloseable {
@@ -24,7 +24,7 @@ final class HdLighting implements AutoCloseable {
      */
     static final int TILE_SIZE = 64;
     /**
-     * The scene framebuffer's G-buffer attachments after its color and effect targets ({@link WorldRenderer#COLOR_TARGET},
+     * The scene framebuffer's G-buffer attachments after its colour and effect targets ({@link WorldRenderer#COLOR_TARGET},
      * {@link WorldRenderer#EFFECT_TARGET}): emissive, specular, normal and AO/depth/lighting.
      */
     static final int EMISSIVE_ATTACHMENT = 2;
@@ -32,7 +32,7 @@ final class HdLighting implements AutoCloseable {
     static final int NORMAL_ATTACHMENT = 4;
     static final int AO_DEPTH_ATTACHMENT = 5;
     /**
-     * The number of scene framebuffer attachments: color, effect and the four G-buffer targets.
+     * The number of scene framebuffer attachments: colour, effect and the four G-buffer targets.
      */
     static final int ATTACHMENT_COUNT = AO_DEPTH_ATTACHMENT + 1;
 
@@ -40,6 +40,7 @@ final class HdLighting implements AutoCloseable {
      * The renderer name of the shader failure messages.
      */
     private static final @NotNull String SHADER_PROGRAM_NAME = "HD lighting";
+
     /**
      * The G-buffer targets that only the deferred path has, from {@link #EMISSIVE_ATTACHMENT} on.
      */
@@ -51,13 +52,15 @@ final class HdLighting implements AutoCloseable {
     private static final int GBUFFER_SPECULAR = SPECULAR_ATTACHMENT - EMISSIVE_ATTACHMENT;
     private static final int GBUFFER_NORMAL = NORMAL_ATTACHMENT - EMISSIVE_ATTACHMENT;
     private static final int GBUFFER_AO_DEPTH = AO_DEPTH_ATTACHMENT - EMISSIVE_ATTACHMENT;
+
     /**
-     * The color targets of the resolve: the lit scene and its bright part.
+     * The colour targets of the resolve: the lit scene and its bright part.
      */
     private static final int LIT_TARGET = 0;
     private static final int BRIGHT_TARGET = 1;
+
     /**
-     * The floats of one light: position x, y, z and radius; color r, g, b and intensity (two RGBA32F buffer texels).
+     * The floats of one light: position x, y, z and radius; colour r, g, b and intensity (two RGBA32F buffer texels).
      */
     private static final int LIGHT_FLOATS = 8;
     private static final int LIGHT_X = 0;
@@ -68,6 +71,7 @@ final class HdLighting implements AutoCloseable {
     private static final int LIGHT_GREEN = 5;
     private static final int LIGHT_BLUE = 6;
     private static final int LIGHT_INTENSITY = 7;
+
     /**
      * The initial light capacity of a frame; the light array doubles when it is full.
      */
@@ -76,6 +80,7 @@ final class HdLighting implements AutoCloseable {
      * The factor by which the light array and the light lists of the tiles grow.
      */
     private static final int CAPACITY_GROWTH = 2;
+
     /**
      * The floats of one RGBA32F texel of the light buffer.
      */
@@ -84,8 +89,9 @@ final class HdLighting implements AutoCloseable {
      * The texture unit of {@code lightBuffer}.
      */
     private static final int LIGHT_BUFFER_UNIT = 6;
+
     /**
-     * The mask of an unsigned color channel byte.
+     * The mask of an unsigned colour channel byte.
      */
     private static final int BYTE_MASK = 0xFF;
 
@@ -346,6 +352,7 @@ final class HdLighting implements AutoCloseable {
         }
     }
 
+
     private final @NotNull GraphicsDevice device;
 
     private final @NotNull ShaderProgram blitProgram;
@@ -394,7 +401,7 @@ final class HdLighting implements AutoCloseable {
      * @param device the graphics device
      */
     HdLighting(@NotNull GraphicsDevice device) {
-        // The target table comes first: a failing step closes the lighting, which releases what the steps before it created and reads the table.
+        // The target table is assigned first: a failing step closes the lighting, which reads the table.
         this.device          = device;
         this.gbufferTextures = new Texture[GBUFFER_TARGETS];
 
@@ -454,7 +461,7 @@ final class HdLighting implements AutoCloseable {
 
 
     /**
-     * Attaches the four deferred-only G-buffer targets (emissive, specular, normal, AO/depth/lighting) as color targets {@code 2..5} of the scene
+     * Attaches the four deferred-only G-buffer targets (emissive, specular, normal, AO/depth/lighting) as colour targets {@code 2..5} of the scene
      * target, recreating them when the size changes. The scene clears them with its other targets.
      *
      * @param target the scene target
@@ -489,7 +496,7 @@ final class HdLighting implements AutoCloseable {
      * @param screenX   the light's horizontal screen position
      * @param screenY   the light's vertical screen position
      * @param radius    the radius in screen pixels
-     * @param color     the packed {@code 0xRRGGBB} color
+     * @param color     the packed {@code 0xRRGGBB} colour
      * @param intensity the intensity from {@code 0} through {@code 1}
      */
     void addLight(float screenX, float screenY, float radius, int color, float intensity) {
@@ -516,9 +523,9 @@ final class HdLighting implements AutoCloseable {
     /**
      * Resolves the G-buffer and writes the lit, bloomed scene into a target framebuffer.
      *
-     * @param colorTexture  the G-buffer color target
+     * @param colorTexture  the G-buffer colour target
      * @param effectTexture the G-buffer effect target
-     * @param target        the target receiving the result at color targets {@code 0} and {@code 1}
+     * @param target        the target receiving the result at colour targets {@code 0} and {@code 1}
      * @param viewWidth     the world viewport width, used for the scissor rectangle
      * @param viewHeight    the world viewport height
      * @param lightingScale the screen pixels per HD pixel
@@ -601,8 +608,8 @@ final class HdLighting implements AutoCloseable {
         int columns = (this.width + TILE_SIZE - 1) / TILE_SIZE;
         int rows = (this.height + TILE_SIZE - 1) / TILE_SIZE;
         int tileCount = columns * rows;
-        // Each light visits only the tiles of its bounding square; the exact test is the one each tile made for every light, and the per-tile lists
-        // keep the lights in ascending order, so the buffer is the same.
+
+        // Each light visits the tiles of its bounding square; the per-tile lists keep the lights in ascending order.
         int[] counts = new int[tileCount + 1];
 
         for (int pass = 0; pass < LIGHT_TILE_PASSES; pass++) {

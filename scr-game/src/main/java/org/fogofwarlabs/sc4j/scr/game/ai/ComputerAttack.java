@@ -290,7 +290,7 @@ public final class ComputerAttack {
      */
     private static final int DEFENDED_START_STRENGTH = 1000;
     /**
-     * The last clock tick of the early-game rule of the expansion target.
+     * The last elapsed clock tick of the early-game rule of the expansion target.
      */
     private static final int EARLY_ATTACK_CLOCK = 0x5DB;
 
@@ -604,7 +604,6 @@ public final class ComputerAttack {
         ComputerUnits computerUnits = this.game.getComputerUnits();
         int enemy = chosen;
 
-        // The unit-count limits for each rush kind.
         return switch (kind) {
             case RUSH_NO_PRODUCTION -> computerUnits.getTypeCount(ScrUnitIds.TERRAN_BARRACKS, enemy) == 0 &&
                                        computerUnits.getTypeCount(ScrUnitIds.ZERG_SPAWNING_POOL, enemy) == 0 &&
@@ -866,7 +865,7 @@ public final class ComputerAttack {
         int chosen = 0;
 
         if (found != 1) {
-            // Campaign owners draw a random proposal instead of comparing the enemy strength.
+            // Campaign owners draw a random proposal; other owners compare the enemy strength.
             if (phase.getPlayer(owner).isCampaign()) {
                 chosen = Integer.remainderUnsigned(this.game.getRandom().next(STAGING_RANDOM_SOURCE), found);
             } else {

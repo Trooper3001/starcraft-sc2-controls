@@ -48,6 +48,7 @@ public final class OverlayPass implements AutoCloseable {
      * The alpha byte of an opaque RGBA pixel.
      */
     public static final byte OPAQUE_ALPHA = (byte) 0xFF;
+
     /**
      * The bit position of the red channel in a packed {@code 0xRRGGBB} color.
      */
@@ -71,10 +72,13 @@ public final class OverlayPass implements AutoCloseable {
     private static final @NotNull String MODE_UNIFORM = "mode";
     private static final @NotNull String FRAMEBUFFER_SIZE_UNIFORM = "framebufferSize";
     private static final @NotNull String OVERLAY_TEXTURE_UNIFORM = "overlayTexture";
+
     private static final int MAXIMUM_VERTICES = 6144;
+
     private static final int MODE_SOLID = 0;
     private static final int MODE_TEXTURE = 1;
     private static final int MODE_FOG = 2;
+
     /**
      * The opaque white RGBA pixel of the solid-color texture.
      */
@@ -84,9 +88,10 @@ public final class OverlayPass implements AutoCloseable {
      */
     private static final int BYTE_MASK = 0xFF;
     /**
-     * The fog cell size in game pixels.
+     * The fog cell size in map pixels.
      */
     private static final int FOG_CELL_SIZE = 8;
+
     private static final @NotNull String VERTEX_SHADER = """
                                                          #version 330 core
                                                          layout(location = 0) in vec2 position;
@@ -138,7 +143,7 @@ public final class OverlayPass implements AutoCloseable {
     private static final @NotNull ShaderSource SHADER_SOURCE = new ShaderSource(ShaderLanguage.GLSL_330, VERTEX_SHADER, FRAGMENT_SHADER);
 
     /**
-     * Returns the native level of explored tiles that are not visible: half of the level of visible tiles.
+     * Returns the default level of explored tiles that are not visible: half of the level of visible tiles.
      *
      * @param visibleLevel the level of visible tiles, the game's visible level BYTE (default {@code 31})
      * @return the level of explored tiles, a BYTE
@@ -163,6 +168,7 @@ public final class OverlayPass implements AutoCloseable {
 
         return texture;
     }
+
 
     private final @NotNull WorldRenderer world;
 
@@ -268,12 +274,12 @@ public final class OverlayPass implements AutoCloseable {
     }
 
     /**
-     * Fills a world rectangle with a palette color and records its palette index for the classic world's later remaps.
+     * Fills a world rectangle with a palette color and records its palette index for the later remaps of the SD world.
      *
      * @param left         the left world coordinate
      * @param top          the top world coordinate
-     * @param width        the width in world pixels
-     * @param height       the height in world pixels
+     * @param width        the width in map pixels
+     * @param height       the height in map pixels
      * @param color        the packed {@code 0xRRGGBB} color
      * @param paletteIndex the palette index of the color, or {@link #NO_PALETTE_INDEX}
      */
@@ -288,8 +294,8 @@ public final class OverlayPass implements AutoCloseable {
      * @param texture      the texture
      * @param left         the left world coordinate
      * @param top          the top world coordinate
-     * @param width        the width in world pixels
-     * @param height       the height in world pixels
+     * @param width        the width in map pixels
+     * @param height       the height in map pixels
      * @param paletteIndex the palette index of the texture's color, or {@link #NO_PALETTE_INDEX}
      */
     void drawTexture(@NotNull Texture texture, float left, float top, float width, float height, int paletteIndex) {
@@ -306,7 +312,7 @@ public final class OverlayPass implements AutoCloseable {
      * @param mapHeight     the map height in tiles
      * @param visionMask    the eight-bit mask of players whose vision is shown
      * @param visibleLevel  the level of visible tiles, the game's visible level BYTE (default {@code 31})
-     * @param exploredLevel the level of explored tiles that are not visible, a BYTE (natively {@link #getNativeExploredLevel})
+     * @param exploredLevel the level of explored tiles that are not visible, a BYTE (by default {@link #getNativeExploredLevel})
      * @param observer      whether the local human is an observer slot (the observer table)
      */
     public void drawFog(@NotNull IntUnaryOperator tileFlags, int mapWidth, int mapHeight,
@@ -335,8 +341,7 @@ public final class OverlayPass implements AutoCloseable {
         int firstRow = (int) Math.floor(cameraY / FOG_CELL_SIZE);
         float fractionX = cameraX / FOG_CELL_SIZE - firstColumn;
         float fractionY = cameraY / FOG_CELL_SIZE - firstRow;
-        // The view's texels, limited to those whose linear footprint touches the map: a zoomed-out view larger than the map
-        // leaves the ground outside the map undarkened, as it holds no terrain.
+        // The view's texels, limited to those whose linear footprint touches the map; the ground outside the map stays undarkened.
         int viewColumns = Math.max(1, (int) Math.ceil(this.world.getViewWidth() / scale / FOG_CELL_SIZE));
         int viewRows = Math.max(1, (int) Math.ceil(this.world.getViewHeight() / scale / FOG_CELL_SIZE));
         int startColumn = Math.clamp(-1L - firstColumn, 0, viewColumns);

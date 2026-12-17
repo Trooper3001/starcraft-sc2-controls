@@ -28,7 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Executes the computer combat orders AtkMoveEP and GuardPost and the computer target acquisition.
+ * Executes the computer combat orders AtkMoveEP, HarassMove, ComputerReturn, GuardPost and PICKUP4 and the computer target acquisition.
  * <p>
  * The target tests use the common combat model: the attack test is {@link UnitTargeting#canAttackTarget}, the weapon range
  * test {@link UnitTargeting#isInWeaponMovementRange}, the maximum range test {@link UnitTargeting#isOutOfMaximumRange} and
@@ -689,7 +689,8 @@ public final class ComputerCombat {
      * Chooses among the region target, the order target, the automatic target and a nearby target, and attacks the
      * choice.
      * <p>
-     * Initial record, attack eligibility and queued Patrol guards can return before the phase check.
+     * A unit without a computer record, a unit that cannot attack and a unit with a queued Patrol return {@code false} before
+     * the phase check.
      *
      * @param unit             the unit with a computer record
      * @param attackArgument   the attack argument passed to {@link #attack}
@@ -966,11 +967,12 @@ public final class ComputerCombat {
 
     /**
      * Handles a sieged Siege Tank with a computer record whose new target is out of range: it keeps its siege when another
-     * enemy threatens it and chooses again; otherwise it unsieges and queues the Siege Tank's attack of the target.
+     * enemy threatens it and requests detection of the target or chooses a target again; otherwise it unsieges and queues the
+     * {@code units.dat} Attack Unit order of the Siege Tank (Tank Mode) at the target.
      *
      * @param unit             the attacking unit
      * @param target           the attacked target
-     * @param attackArgument   nonzero to request detection instead of choosing again
+     * @param attackArgument   nonzero to request detection of the target, {@code 0} to choose a target again
      * @param instructionLimit the iscript budget for issued orders
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the target has no sprite
@@ -1234,7 +1236,7 @@ public final class ComputerCombat {
      * attacking, or far away for a Reaver, asks for a transport. Without a usable own transport the move proceeds; with
      * one the unit starts waiting for it.
      * <p>
-     * Initial waiting, flying and subunit guards can return before position validation.
+     * A unit already waiting for a transport, a flying unit and a subunit return before the sprite is read.
      *
      * @param unit      the moving unit
      * @param positionX the horizontal destination

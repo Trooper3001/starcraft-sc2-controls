@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.engine.content.property.CollisionShapeProperty;
 import org.fogofwarlabs.sc4j.engine.content.table.GameContent;
 import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.game.Game;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitBounds;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitBoundsFactory;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -13,10 +14,10 @@ import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Reads the bounds of SC:R units for the engine parts of an SC:R game ({@link org.fogofwarlabs.sc4j.engine.game.Game#getUnitBounds()}): the
+ * Reads the bounds of SC:R units for the engine parts of an SC:R game ({@link Game#getUnitBounds()}): the
  * sprite position as signed WORDs and the collision shape of the unit's type in the game's content, which holds the {@code units.dat}
- * dimensions of the game; a unit whose type WORD lies outside the content has no extent. A unit with a hidden sprite is not placed. Every read
- * requires the unit sprite.
+ * dimensions of the game; a unit whose type WORD lies outside the content has no extent. A unit with a hidden sprite is not placed. Every position
+ * read requires the unit sprite.
  * <p>
  * The SC:R unit finder measures with its own bounds over the game's {@code units.dat} view, which reads the DAT memory around the table for a
  * type outside it.
@@ -114,7 +115,7 @@ public final class ScrGameUnitBounds implements UnitBounds {
      * Checks whether a unit is placed in the world. A search around a placed unit starts at its own edges, around a hidden one at its center point.
      *
      * @param unit the unit
-     * @return {@code true} if the unit's sprite is not hidden, {@code false} if it is hidden
+     * @return {@code true} if the unit is placed in the world, {@code false} if it is hidden
      */
     @Override
     public boolean isPlaced(@NotNull org.fogofwarlabs.sc4j.engine.entity.Unit unit) {

@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -25,8 +26,9 @@ import java.io.IOException;
  * The death and kill tables ({@code type * PLAYER_SLOTS + player}) are views over SC:R per-player properties of the engine unit type
  * table ({@link org.fogofwarlabs.sc4j.engine.content.table.PlayerTable}; {@link PlayerProgressColumns#DEATHS},
  * {@link PlayerProgressColumns#KILLS}); the storage contains a per-player DWORD array for each of units lost, units killed, unit kill score,
- * buildings lost, buildings razed, razing score, factories lost, factories razed and custom score. The counters consume no random numbers and
- * are not part of the state hash.
+ * buildings lost, buildings razed, razing score, factories lost, factories razed and custom score. The counters draw no random value. All
+ * counters are machine state: the shared state hash leaves them out, and the full state hash mixes the per-player counter arrays
+ * ({@link #contributeStateHash}) and the death and kill columns of the unit type table.
  * <p>
  * The kill table is followed by the death table in the game context, so a kill index past its table addresses the death table
  * ({@link PlayerUnitCounts}).
@@ -409,6 +411,24 @@ public final class PlayerScores {
             case CUSTOM_SCORE_OFFSET -> this.customScore;
             default -> null;
         };
+    }
+
+    /**
+     * Mixes the score counters of every player into the full state hash, in the order {@link #writeSnapshot} writes them. The death and kill tables are
+     * columns of the game's unit type player table, which the engine hashes.
+     *
+     * @param hash the hash being computed
+     */
+    public void contributeStateHash(@NotNull StateHash hash) {
+        hash.mixArray(this.unitsLost);
+        hash.mixArray(this.unitsKilled);
+        hash.mixArray(this.unitKillScore);
+        hash.mixArray(this.buildingsLost);
+        hash.mixArray(this.buildingsRazed);
+        hash.mixArray(this.razingScore);
+        hash.mixArray(this.factoriesLost);
+        hash.mixArray(this.factoriesRazed);
+        hash.mixArray(this.customScore);
     }
 
     /**

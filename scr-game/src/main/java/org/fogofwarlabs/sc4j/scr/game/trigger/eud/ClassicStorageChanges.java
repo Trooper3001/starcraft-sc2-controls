@@ -14,15 +14,26 @@ import java.util.Arrays;
 /**
  * Writes the own byte storage of a region of the EUD emulation to state snapshots. Storage that holds the bytes it was created with is written
  * as the SHA-256 digest of those bytes ({@link DigestUtils#sha256}), which the reader checks against the bytes its own storage was created with;
- * storage that a write changed, and storage no longer than a digest, is written whole.
+ * storage that a write changed, and storage of at most the digest length, is written whole.
  * <p>
  * The region calls {@link #prepareWrite()} before each write, which keeps a copy of the created bytes before the first write changes them.
+ * <p>
+ * The state hash of the storage ({@link #computeStateHash}) is the hash of its bytes, kept until a write or a snapshot read, so a hash reads the
+ * bytes again only after they may have changed.
  */
 public final class ClassicStorageChanges implements SnapshotContributor {
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
+
     private final byte @NotNull [] storage;
 
     private byte @Nullable [] initialBytes;
     private byte @Nullable [] initialDigest;
+
+    private int storageHash;
+    private boolean storageHashCurrent;
 
     /**
      * Creates a {@link ClassicStorageChanges} instance for the storage of a region, which holds the bytes it was created with.
@@ -34,15 +45,37 @@ public final class ClassicStorageChanges implements SnapshotContributor {
 
         this.initialBytes  = null;
         this.initialDigest = null;
+
+        this.storageHash        = 0;
+        this.storageHashCurrent = false;
     }
 
     /**
-     * Prepares a write to the storage: keeps a copy of the bytes the storage was created with before the first write changes them.
+     * Prepares a write to the storage: keeps a copy of the bytes the storage was created with before the first write changes them, and drops the
+     * kept hash of the bytes.
      */
     public void prepareWrite() {
         if (this.initialBytes == null) {
             this.initialBytes = this.storage.clone();
         }
+
+        this.storageHashCurrent = false;
+    }
+
+    /**
+     * Adds the storage, which {@link #writeSnapshot} writes, to a diagnostic hash: the hash of its bytes, computed again only after a write or a
+     * snapshot read.
+     *
+     * @param hash the hash so far
+     * @return the hash with the storage mixed in
+     */
+    public int computeStateHash(int hash) {
+        if (!this.storageHashCurrent) {
+            this.storageHash        = Arrays.hashCode(this.storage);
+            this.storageHashCurrent = true;
+        }
+
+        return HASH_MULTIPLIER * hash + this.storageHash;
     }
 
     /**
@@ -72,7 +105,7 @@ public final class ClassicStorageChanges implements SnapshotContributor {
      * Storage written as a digest gets the bytes it was created with back.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early, holds storage of another size or the digest of other created bytes
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -95,7 +128,8 @@ public final class ClassicStorageChanges implements SnapshotContributor {
         if (this.initialBytes != null) {
             System.arraycopy(this.initialBytes, 0, this.storage, 0, this.storage.length);
 
-            this.initialBytes = null;
+            this.initialBytes       = null;
+            this.storageHashCurrent = false;
         }
     }
 

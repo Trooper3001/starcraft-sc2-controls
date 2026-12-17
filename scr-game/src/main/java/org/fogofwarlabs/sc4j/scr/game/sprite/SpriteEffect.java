@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.entity.Entity;
 import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
@@ -17,7 +18,8 @@ import java.io.IOException;
  * The sprite effect is an engine {@link Entity} of a sprite effect pool ({@link #KIND}, or {@link #SECONDARY_KIND} for the fog sprites): its index
  * is the pool index. In the shared pool ({@link #KIND}) the snapshot and the state hash of the sprite effect are its life, and its sprite is a
  * reference the SC:R state hash and saved games carry and the pool's snapshot side writes ({@link SpriteEffectPool#writeSnapshot}); the local
- * pool ({@link #SECONDARY_KIND}) stays out of both state hashes and the snapshot, and only saved games carry it.
+ * pool ({@link #SECONDARY_KIND}) stays out of both state hashes and the shared part of the snapshot; the local section of the snapshot and saved
+ * games carry it.
  */
 public final class SpriteEffect extends Entity {
     /**
@@ -78,7 +80,6 @@ public final class SpriteEffect extends Entity {
         return this.life;
     }
 
-
     /**
      * Sets the sprite; only the owning pool attaches and clears it.
      *
@@ -99,15 +100,34 @@ public final class SpriteEffect extends Entity {
 
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes the life DWORD.
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         hash.mix(this.life);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link org.fogofwarlabs.sc4j.engine.state.StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
     }
 
     /**
@@ -126,7 +146,7 @@ public final class SpriteEffect extends Entity {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

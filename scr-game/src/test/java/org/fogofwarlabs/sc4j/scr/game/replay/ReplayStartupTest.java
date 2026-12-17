@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -28,9 +29,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 /**
- * Checks that replay startup allocates the starting units without initializing the world, which options start the melee scripts, and runs original
- * replays of the game modes: their startup gives the preplaced units, the team alliances, the map tables, triggers and shared vision of the mode, and
- * the replays run to their end.
+ * Verifies the replay startup of the game modes (starting units, preplaced units, team alliances, map tables, triggers, shared vision and the
+ * melee-script options) and that their replays run to the end.
  */
 final class ReplayStartupTest {
     /**
@@ -74,6 +74,7 @@ final class ReplayStartupTest {
     private static final int PLAYER_0 = 0;
     private static final int PLAYER_1 = 1;
     private static final int PLAYER_2 = 2;
+
     /**
      * A player of the top versus bottom replay and a player of the other team.
      */
@@ -88,6 +89,7 @@ final class ReplayStartupTest {
      */
     private static final int ENEMY_ALLIANCE = 0;
     private static final int ALLIED_VICTORY_ALLIANCE = 2;
+
     /**
      * The final frames of the top versus bottom, Lost Temple, Baekdudaegan, Defiler Perversion and Team Fighting Spirit replays.
      */
@@ -144,7 +146,7 @@ final class ReplayStartupTest {
     void replay_startup_allocates_starting_units_without_initializing_world() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayInitialization initialization = ReplayInitialization.createFreshReplay(replay.getHeader());
             byte[] mapData = replay.getMapData();
 
@@ -170,7 +172,7 @@ final class ReplayStartupTest {
     void preplaced_critters_start_as_neutral_hallucinations() throws IOException {
         ReplayFile replay = readReplay(GameTestResources.REPLAY_ZVP_PYTHON);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);
@@ -230,7 +232,7 @@ final class ReplayStartupTest {
 
         Assertions.assertEquals(TOP_VS_BOTTOM_GAME_TYPE, replay.getHeader().getType());
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);
@@ -257,7 +259,7 @@ final class ReplayStartupTest {
 
         Assertions.assertTrue(replay.getHeader().getSettings().usesMapSettings());
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int installedHitPoints = gameData.getUnits().get("Hit Points", 0);
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
@@ -300,7 +302,7 @@ final class ReplayStartupTest {
     void map_triggers_share_observer_vision_and_replay_runs_to_end() throws IOException {
         ReplayFile replay = readReplay(GameTestResources.REPLAY_UMS_BAEKDUDAEGAN);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);
@@ -331,7 +333,7 @@ final class ReplayStartupTest {
     void replay_with_set_alliance_status_triggers_runs_to_end() throws IOException {
         ReplayFile replay = readReplay(GameTestResources.REPLAY_UMS_DEFILER_PERVERSION);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);
@@ -350,7 +352,7 @@ final class ReplayStartupTest {
     void replay_with_bring_trigger_conditions_runs_to_end() throws IOException {
         ReplayFile replay = readReplay(GameTestResources.REPLAY_UMS_TEAM_FIGHTING_SPIRIT);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
             runtime.start(0);

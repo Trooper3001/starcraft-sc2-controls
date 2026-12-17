@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponHitTypes;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
@@ -27,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that the computer adopts trigger-created units, the Broodlings of its Queens and its hallucinations.
+ * Checks that the computer player adopts trigger-created units, the Broodlings of its Queens and its hallucinations.
  */
 @RequiresInstallation
 final class ComputerAdoptedUnitTest {
@@ -60,6 +61,7 @@ final class ComputerAdoptedUnitTest {
 
     private static final int COMPUTER = 0;
     private static final int HUMAN = 1;
+
     private static final int QUEEN_POSITION_X = 3640;
     private static final int QUEEN_POSITION_Y = 2480;
     private static final int TARGET_POSITION_X = 3680;
@@ -77,7 +79,7 @@ final class ComputerAdoptedUnitTest {
      */
     private static final int VISION_FRAMES = 2;
     /**
-     * The order updates of a cast.
+     * The most frames that the Hallucination cast of the High Templar takes.
      */
     private static final int CAST_FRAMES = 48;
 
@@ -90,7 +92,7 @@ final class ComputerAdoptedUnitTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        runningGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        runningGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime         = RunningGameScenario.start(runningGameData);
     }
 
@@ -104,6 +106,7 @@ final class ComputerAdoptedUnitTest {
 
         runningGameData = null;
     }
+
 
     private static @NotNull Unit findZergling(@NotNull Game simulation) {
         UnitPool pool = simulation.getUnitSystem().getUnitPool();
@@ -151,7 +154,7 @@ final class ComputerAdoptedUnitTest {
                 Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
-            // The trigger "Create Unit" of the Nydus Canal at (1472, 1280) made this Zergling after the map units.
+            // A Create Unit trigger at the Nydus Canal creates this Zergling after the map units.
             Unit zergling = findZergling(simulation);
             ComputerUnitRecord record = zergling.getComputerRecord();
 

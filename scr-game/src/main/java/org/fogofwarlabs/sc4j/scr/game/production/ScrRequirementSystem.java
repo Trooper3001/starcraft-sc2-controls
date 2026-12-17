@@ -6,7 +6,9 @@ import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementAction;
 import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementResult;
 import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementSystem;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.*;
@@ -402,7 +404,7 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
 
     /**
      * @param result a test result
-     * @return the failure code after the test: the failure code, or {@code 0} when accepted or failed without a code
+     * @return the failure code of the result without the {@link #DISABLED} bit, or {@code 0} when accepted or failed without a code
      */
     public static int getFailureCode(int result) {
         int code = result & ~DISABLED;
@@ -465,9 +467,7 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
     }
 
     /**
-     * Returns the Spider Mine count the Spider Mines word reads: the unit byte the unit union holds as the Spider Mine count of a Vulture. Its only
-     * script use is the Spider Mines entry ({@code 0xFF1B} before the Vulture types), so for any other type the result is a failure either way
-     * ({@code 8} here, {@code 0x19} from the type words); other types answer {@code 0}.
+     * Returns the Spider Mine count the Spider Mines word ({@code 0xFF1B}) reads: the Spider Mine count of a Vulture, {@code 0} for other types.
      *
      * @param units the unit type table
      * @param unit  the tested unit
@@ -514,7 +514,7 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
     /**
      * Reads a requirement index from the game's DAT column, building the whole column first when the entry is {@code 0xFFFF}: as the index builders
      * at the start of the tests, each ID of the live script gets the position after it, then every entry still {@code 0xFFFF} below the limit
-     * becomes {@code 0}. A map that rewrites a script before the first test is therefore indexed by its own layout.
+     * becomes {@code 0}.
      *
      * @param column the game's DAT index column
      * @param script the live script
@@ -606,8 +606,6 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system, whose units, players and tables the tests read.
      *
      * @param game the game
      */
@@ -625,12 +623,27 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
 
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes for each requirement script of the game ({@link #getScripts()}) whether a write changed it from the installed script, then the words
-     * of a changed script. The installed scripts are tables of this class, the same in every game, so the reader restores an unchanged script
-     * from its own tables without the words. The scripts of the added unit types are copies of their definitions that no write reaches, and
-     * are not written.
+     * of a changed script. The scripts of the added unit types are not written.
      *
      * @param writer the writer of the snapshot
      */
@@ -651,10 +664,10 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
     /**
      * Reads this part of the simulation state back, replacing the current values.
      * <p>
-     * The scripts are read in place, since the EUD regions of the game hold them.
+     * The scripts are read in place.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early, holds a script of another length or a value outside a WORD
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -684,11 +697,10 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
      * @param type   the type
      * @param player the player
      * @param actor  the acting unit, which the requirement may test, or {@code null} without one
-     * @return the result; {@link RequirementResult#isMet()} if the player may do it
+     * @return the result, met ({@link RequirementResult#isMet()}) if the player may do the action
      * @throws IllegalArgumentException if the actor is not an SC:R unit or the action is none of the five engine actions
-     * @implSpec Every SC:R test needs its actor, an SC:R unit, whose type the native tests read themselves. The action runs
-     *         {@link #checkBuild}, {@link #checkUpgrade}, {@link #checkResearch}, {@link #checkTechnologyUse} or {@link #checkOrder} with
-     *         the native entry of the type ({@link ScrNativeIds#toNative}) in the game's content and the player slot index, and returns the shared
+     * @implSpec Runs {@link #checkBuild}, {@link #checkUpgrade}, {@link #checkResearch}, {@link #checkTechnologyUse} or {@link #checkOrder} with the
+     *         native entry of the type ({@link ScrNativeIds#toNative}) and the player slot index, and returns the shared
      *         {@link ScrRequirementResult} of its native result.
      */
     @Override
@@ -767,8 +779,7 @@ public final class ScrRequirementSystem implements RequirementSystem, SnapshotCo
             return FAILURE_REQUIREMENT;
         }
 
-        if ((baseType == ScrUnitIds.PROTOSS_ARCHON || baseType == ScrUnitIds.PROTOSS_DARK_ARCHON) &&
-            primary == ScrOrderIds.COMPLETING_ARCHON_SUMMON) {
+        if ((baseType == ScrUnitIds.PROTOSS_ARCHON || baseType == ScrUnitIds.PROTOSS_DARK_ARCHON) && primary == ScrOrderIds.COMPLETING_ARCHON_SUMMON) {
             return FAILURE_REQUIREMENT;
         }
 

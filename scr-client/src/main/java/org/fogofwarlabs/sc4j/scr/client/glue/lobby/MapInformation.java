@@ -14,30 +14,33 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Reads scenario metadata, slot counts and preview units from a validated map archive.
+ * Reads scenario metadata, slot counts and preview units from a validated map file.
  */
 public final class MapInformation {
     private static final int PROPERTIES_SIZE = 4;
     private static final int NAME_STRING_OFFSET = 0;
     private static final int DESCRIPTION_STRING_OFFSET = 2;
+
     private static final int START_LOCATION = 214;
     private static final int FIRST_MINERAL_FIELD = 176;
     private static final int LAST_MINERAL_FIELD = 178;
     private static final int VESPENE_GEYSER = 188;
+
     private static final int FIRST_PLAYABLE_TYPE = PlayerTypes.RESCUE_PASSIVE;
     private static final int LAST_PLAYABLE_TYPE = PlayerTypes.NEUTRAL;
     private static final int COMPUTER = PlayerTypes.EITHER_PREFER_COMPUTER;
     private static final int HUMAN = PlayerTypes.EITHER_PREFER_HUMAN;
     private static final int SLOT_COUNT = PlayerTable.PLAYABLE_PLAYER_SLOTS;
+
     private static final int TILESET_MASK = 7;
 
     /**
      * Creates a {@link MapInformation} instance from a map file's scenario.
      *
-     * @param file             the map archive
+     * @param file             the map file
      * @param mapCompatibility whether the relaxed {@code 1.16}-era map rules apply
      * @return the created {@link MapInformation} instance
-     * @throws IOException if the archive cannot be read or the map list rejects the map
+     * @throws IOException if the map file cannot be read or the map list rejects the map
      */
     public static @NotNull MapInformation read(@NotNull Path file, boolean mapCompatibility) throws IOException {
         ChkFile map = ChkFile.parseTolerant(MpqArchive.open(file, mapCompatibility).readFile(ChkFile.ARCHIVE_ENTRY));
@@ -154,7 +157,7 @@ public final class MapInformation {
     }
 
     /**
-     * @return the scenario name ({@code SPRP} name string), with its color codes
+     * @return the scenario name ({@code SPRP} name string), with its colour codes
      */
     public @NotNull String getName() {
         return this.name;
@@ -189,14 +192,14 @@ public final class MapInformation {
     }
 
     /**
-     * @return the playable owner slots counted from the map
+     * @return the number of players {@code 0..7} whose {@code OWNR} type is {@code 3..7} (rescuable, computer, human or neutral)
      */
     public int getPlayableSlots() {
         return this.playableSlots;
     }
 
     /**
-     * @return the start slots: players {@code 0..7} whose {@code OWNR} type is human ({@code 6}) or computer ({@code 5})
+     * @return the number of start slots: players {@code 0..7} whose {@code OWNR} type is human ({@code 6}) or computer ({@code 5})
      */
     public int getStartSlots() {
         return this.startSlots;

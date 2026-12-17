@@ -38,7 +38,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Loads the installed classic graphics assets for presentation without changing simulation state.
+ * Loads the installed SD graphics assets for presentation without changing simulation state.
  * <p>
  * The pictures are engine model objects of the {@link ScrResourceProvider}: the image and creep-edge sprite sheets, the
  * tileset's megatile graphics and palette and the remapping and lighting pictures; the {@code .cv5} groups (which megatile a
@@ -134,6 +134,7 @@ public final class RenderAssets {
      * The size of a VR4 record: the palette indices of one mini-tile.
      */
     public static final int VR4_RECORD_SIZE = TerrainTileset.MINI_TILE_SIZE * TerrainTileset.MINI_TILE_SIZE;
+
     /**
      * The packed frame map offset layout: the horizontal offset in the low {@code 16} bits, the vertical offset above it.
      */
@@ -143,6 +144,7 @@ public final class RenderAssets {
      * The divisor that halves a length, such as a width or height to the offset of its center.
      */
     public static final int HALF_DIVISOR = 2;
+
     /**
      * The {@code SD/mainSD.anim} layer of the diffuse texture.
      */
@@ -151,11 +153,12 @@ public final class RenderAssets {
      * The bytes of a warp texture mask pixel: the palette index followed by the coverage byte.
      */
     private static final int WARP_PIXEL_BYTES = 2;
+
     private static final @NotNull String IMAGE_RELATIONS_FILE = "images.rel";
     private static final @NotNull String SD_ANIMATIONS_FILE = "SD/mainSD.anim";
 
     /**
-     * Creates a {@link RenderAssets} instance using installed classic assets.
+     * Creates a {@link RenderAssets} instance with the installed SD assets of a tileset.
      *
      * @param resources the resource provider of the installation
      * @param content   the content definition of the games, whose image and unit types the assets draw
@@ -339,11 +342,11 @@ public final class RenderAssets {
 
     /**
      * Finds the base image of every unit type of a content definition: the image of the sprite of its flingy. The result is indexed by the SC:R
-     * unit type id: an added unit type ({@link ScrAddedUnitTypes}) sits {@link ScrAddedUnitTypes#CONTENT_INDEX_SHIFT} after its engine index,
-     * and the ids between the native and the added types have no image.
+     * unit type ID: an added unit type ({@link ScrAddedUnitTypes}) sits {@link ScrAddedUnitTypes#CONTENT_INDEX_SHIFT} after its engine index,
+     * and the IDs between the native and the added types have no image.
      *
      * @param content the content definition
-     * @return the image indices by SC:R unit type id, {@code -1} where a reference is missing or the id names no unit type
+     * @return the image indices by SC:R unit type ID, {@code -1} where a reference is missing or the ID names no unit type
      */
     private static int @NotNull [] findUnitImages(@NotNull ContentDefinition content) {
         TypeRegistry<UnitType> units = content.getTypes(UnitType.KIND);
@@ -365,6 +368,7 @@ public final class RenderAssets {
 
         return result;
     }
+
 
     private final @NotNull ScrResourceProvider resources;
     private final @NotNull String tilesetPrefix;
@@ -442,20 +446,20 @@ public final class RenderAssets {
     /**
      * Returns the base image of a unit type: the image of the sprite of its flingy in the content definition.
      *
-     * @param unitType the SC:R unit type id, as {@code units.dat} and the unit records hold it
+     * @param unitType the SC:R unit type ID, as {@code units.dat} and the unit records hold it
      * @return the image index, {@code -1} if the type has no image
-     * @throws ArrayIndexOutOfBoundsException if the id is negative or after the last unit type
+     * @throws ArrayIndexOutOfBoundsException if the ID is negative or after the last unit type
      */
     public int getUnitImage(int unitType) {
         return this.unitImages[unitType];
     }
 
     /**
-     * Reads the installed GRP frame count without decoding its pixel data.
+     * Returns the frame count of an image's sprite sheet, loaded on first use.
      *
      * @param imageIndex the image type index
-     * @return the number of explicit frames in the image
-     * @throws IOException if the image does not resolve to an available GRP
+     * @return the number of frames of the image's sprite sheet
+     * @throws IOException if the image index is outside the image types or its sprite sheet cannot be loaded
      */
     public int getImageFrameCount(int imageIndex) throws IOException {
         return this.loadImage(imageIndex).getFrameCount();
@@ -471,7 +475,7 @@ public final class RenderAssets {
 
     /**
      * @param imageIndex the image type index
-     * @return the installed {@code images.dat} draw function, {@code 0} outside the image types
+     * @return the {@code images.dat} draw function of the content definition, {@code 0} outside the image types
      */
     int getDrawFunction(int imageIndex) {
         return imageIndex >= 0 && imageIndex < this.drawFunctions.length ? this.drawFunctions[imageIndex] : 0;
@@ -528,7 +532,7 @@ public final class RenderAssets {
 
 
     /**
-     * Returns an independent snapshot of the packed RGBA palette rows.
+     * Copies the packed RGBA palette rows.
      *
      * @return the palette rows; row {@code 0} is unchanged and rows {@code 1..16} apply player remapping
      */
@@ -581,10 +585,11 @@ public final class RenderAssets {
     }
 
     /**
-     * Tells whether the installed image entry uses draw function {@code 9} with a nonzero color shift.
+     * Checks whether a native image type has draw function {@code 9} and a nonzero color shift; such an image draws the baked remap of its
+     * {@code SD/mainSD.anim} entry.
      *
      * @param imageIndex the image type index
-     * @return {@code true} if the entry selects a baked remap, {@code false} otherwise
+     * @return {@code true} if the image draws a baked remap, {@code false} otherwise
      */
     boolean hasBakedRemap(int imageIndex) {
         return imageIndex < ImagesDat.IMAGE_COUNT &&
@@ -746,19 +751,19 @@ public final class RenderAssets {
     }
 
     /**
-     * Resolves and decodes a frame using the one-based image string reference.
+     * Decodes a frame of an image's sprite sheet ({@link VisualProperties#SPRITE_SHEET}), loaded on first use.
      *
      * @param imageIndex the image type index
-     * @param frameIndex the explicit GRP frame index
+     * @param frameIndex the GRP frame index
      * @return the decoded frame on its full canvas
-     * @throws IOException if the image does not resolve to an available GRP or its frame is malformed
+     * @throws IOException if the image index is outside the image types, its sprite sheet cannot be loaded or the frame index is out of bounds
      */
     public @NotNull ClassicFrame decodeImage(int imageIndex, int frameIndex) throws IOException {
         return ClassicFrame.of(this.loadImageForFrame(imageIndex, frameIndex), frameIndex);
     }
 
     /**
-     * Returns the offset from an image's canvas center to the top-left corner of its classic frame rectangle, the image's map position:
+     * Returns the offset from an image's canvas center to the top-left corner of its SD frame rectangle, the image's map position:
      * {@code frame.x - width / 2}, or {@code width / 2 - (frame.x + frame.width)} when flipped, and {@code frame.y - height / 2}.
      *
      * @param imageIndex the image type index
@@ -780,7 +785,7 @@ public final class RenderAssets {
     }
 
     /**
-     * Returns whether a GRP frame repeats the frame before it: both use the same line data, so the sheet stores them once
+     * Returns whether a GRP frame repeats the frame before it: both use the same line data, which the sheet stores once
      * ({@link GrpSheetUtils#isPreviousFrameRepeated}).
      *
      * @param imageIndex the image type index
@@ -795,8 +800,7 @@ public final class RenderAssets {
     /**
      * Returns the canvas-center coordinate whose drawn frame rectangle starts at a frozen top coordinate.
      * <p>
-     * Full-canvas drawing places the canvas top at {@code center - height / 2}, so the frame's vertical offset is removed and the integer half height
-     * is added back.
+     * Full-canvas drawing places the canvas top at {@code center - height / 2}.
      *
      * @param imageIndex the image type index
      * @param frameIndex the GRP frame index

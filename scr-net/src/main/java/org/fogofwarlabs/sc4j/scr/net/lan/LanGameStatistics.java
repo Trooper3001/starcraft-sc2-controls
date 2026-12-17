@@ -8,15 +8,15 @@ import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The game statistics of a LAN game: the game description that the provider session gives every joiner with the game
+ * Holds the game statistics of a LAN game: the game description that the provider session gives every joiner with the game
  * information, and that the game advertisement is built from ({@link LanGameAdvertisement}).
  * <p>
  * The statistics string holds lower case hexadecimal fields, each ended by a comma and left empty when it holds its
  * default: the saved game ID, the map size (the width and the height in units of {@code 32} tiles, one digit each), the human
  * players with the maximum players (one digit each), the game speed, the map status, the game type, a zero byte, the
- * subtype, the network turn rate, the tileset and the replay flag. The host name and the map name follow, each ended by
+ * subtype, the turns per second, the tileset and the replay flag. The host name and the map name follow, each ended by
  * a carriage return. A further carriage return starts the slot count tail: the marker {@code feedda7a}, the observers
- * present with the observer limit (one digit each), the closed slots and the network turn rate.
+ * present with the observer limit (one digit each), the closed slots and the turns per second.
  */
 public final class LanGameStatistics {
     /**
@@ -177,14 +177,16 @@ public final class LanGameStatistics {
     }
 
     /**
-     * Creates a {@link LanGameStatistics} instance from a statistics string. A string whose head cannot be read has no
-     * statistics; without a slot count tail the observers present, the observer limit and the closed slots are {@code 0}.
+     * Creates a {@link LanGameStatistics} instance from a statistics string.
+     * <p>
+     * Without a slot count tail the observers present, the observer limit and the closed slots are {@code 0}.
      *
      * @param statistics the statistics string
      * @return the created {@link LanGameStatistics} instance, or {@code null} if a field is not hexadecimal or a name is too long or not ended
      */
     public static @Nullable LanGameStatistics parse(@NotNull String statistics) {
         FieldReader reader = new FieldReader(statistics.getBytes(StandardCharsets.UTF_8));
+
         int saveGameId = reader.readField(0);
         int mapSize = reader.readField(DEFAULT_MAP_SIZE);
         int players = reader.readField(DEFAULT_PLAYERS);
@@ -199,6 +201,7 @@ public final class LanGameStatistics {
         int turnRate = reader.readField(0);
         int tileset = reader.readField(0) & WORD_MASK;
         boolean replay = (reader.readField(0) & BYTE_MASK) != 0;
+
         String hostName = reader.readName(HOST_NAME_LIMIT);
         String mapName = reader.readName(MAP_NAME_LIMIT);
 
@@ -284,8 +287,10 @@ public final class LanGameStatistics {
     private final int closedSlots;
 
     /**
-     * Creates a {@link LanGameStatistics} instance. The host name keeps at most {@code 24} and the map name at most
-     * {@code 31} UTF-8 bytes, and a carriage return inside a name becomes a line feed.
+     * Creates a {@link LanGameStatistics} instance.
+     * <p>
+     * The host name keeps at most {@code 24} and the map name at most {@code 31} UTF-8 bytes, and a carriage return inside a name becomes
+     * a line feed.
      *
      * @param saveGameId     the saved game ID, {@code 0} for a new game
      * @param mapWidth       the map width in tiles
@@ -296,9 +301,9 @@ public final class LanGameStatistics {
      * @param mapStatus      the map status
      * @param gameType       the game type ID
      * @param subtype        the game type's subtype
-     * @param turnRate       the network turns per second
+     * @param turnRate       the turns per second
      * @param tileset        the map's tileset
-     * @param replay         whether the game is a replay
+     * @param replay         {@code true} if the game is a replay
      * @param hostName       the host's name
      * @param mapName        the map's scenario name
      * @param observers      the observers present
@@ -403,7 +408,7 @@ public final class LanGameStatistics {
     }
 
     /**
-     * @return the network turns per second
+     * @return the turns per second
      */
     public int getTurnRate() {
         return this.turnRate;
@@ -486,6 +491,7 @@ public final class LanGameStatistics {
      */
     public @NotNull String encode() {
         StringBuilder text = new StringBuilder();
+
         // Each low digit takes its whole byte: a value of 16 or more (a map height of 512 or more) spills into the high digit.
         int mapSize = (this.mapWidth >>> MAP_SIZE_UNIT_SHIFT & DIGIT_MASK) << DIGIT_BITS | this.mapHeight >>> MAP_SIZE_UNIT_SHIFT & BYTE_MASK;
         int players = this.humanPlayers << DIGIT_BITS & BYTE_MASK | this.maximumPlayers & BYTE_MASK;
@@ -503,6 +509,7 @@ public final class LanGameStatistics {
         appendField(text, this.turnRate, 0);
         appendField(text, this.tileset & WORD_MASK, 0);
         appendField(text, this.replay ? 1 : 0, 0);
+
         text.append(this.hostName).append(LINE_END);
         text.append(this.mapName).append(LINE_END);
 

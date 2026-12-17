@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Holds the filter of the SC:R Beacon.Link room list, as the install's custom games page filters its games: the engine's room filter
+ * Holds the filter of the SC:R Beacon.Link room list, as the installed custom games page filters its games: the engine's room filter
  * ({@link org.fogofwarlabs.sc4j.engine.app.lobby.RoomFilter}: search text, worst latency, largest player count, closed rooms) with
  * the SC:R game type, and the host's name and the game type's name as further texts the search text is found in.
  * <p>
@@ -24,6 +24,7 @@ public final class RoomFilter {
      * The game type value that passes every game type.
      */
     static final int ANY_GAME_TYPE = -1;
+
     /**
      * The smallest and largest of the largest player counts to show; the largest passes every room.
      */
@@ -223,8 +224,8 @@ public final class RoomFilter {
             }
 
             /**
-             * Returns the room's texts the search text is also found in besides the room and map names, for example the host's name or the
-             * game type.
+             * Returns the room's texts the search text is also found in besides the room and map names, for example the host's name or the game
+             * type.
              *
              * @param room a found room
              * @return the texts, empty for none

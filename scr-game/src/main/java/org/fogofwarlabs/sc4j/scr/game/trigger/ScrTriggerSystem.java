@@ -37,8 +37,8 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
     private static final int CHEAT_RESULTS = GameCheats.THERE_IS_NO_COW_LEVEL | GameCheats.GAME_OVER_MAN;
 
     /**
-     * Resolves explicitly encoded extended-Deaths operands without a dependency on an address adapter.
-     * Implementations must share this context's authoritative world state and reject unsupported addresses.
+     * Reads and writes the DWORDs that encoded extended Deaths operands select. Implementations share the world state of the trigger context
+     * and reject unsupported addresses.
      */
     public interface ExtendedDeathsOperations {
         /**
@@ -108,7 +108,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      * @param replayMode        the replay flag DWORD: nonzero while replaying, {@code 0} in a live game
      * @param phaseGate         the game-paused DWORD
      * @param enabledWhileGated the trigger pause BYTE
-     * @throws UnsupportedOperationException if trigger state is not retained, a result addresses an unrepresented local player, or an action or memory address is unsupported
+     * @throws UnsupportedOperationException if trigger state is not retained, a result addresses an unrepresented local player, or an action or classic address is unsupported
      */
     public static void update(@NotNull ScrTriggerContext context, int frameDuration, int replayMode, int phaseGate, int enabledWhileGated) {
         update(context, frameDuration, replayMode, phaseGate, enabledWhileGated, null, 0);
@@ -118,9 +118,9 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      * Applies trigger evaluation with the world that trigger results act on.
      * <p>
      * Both modes share the scheduling and evaluation; a live game ({@code replayMode == 0}) first runs the victory countdown (see
-     * {@link ScrTriggerContext#consumeOutcomeDisplay()}), and the local player then receives the presentation output of Play WAV, which
-     * is skipped while replaying. The presentation queue {@link ScrTriggerContext#getEvents()} is cleared first. Earlier timer, action
-     * and player mutations remain if an owner fails; evaluation does not roll them back.
+     * {@link ScrTriggerContext#getOutcomeDisplay()}), and the local player then receives the presentation output of Play WAV, which
+     * is skipped while replaying. The presentation queue {@link ScrTriggerContext#getEvents()} and the due outcome screen are cleared first.
+     * Earlier timer, action and player mutations remain if an owner fails; evaluation does not roll them back.
      * <p>
      * A plugin's request of Pause Game or Unpause Game ({@link ScrTriggerContext#requestPauseGame()}) runs after the clocks of the step and before
      * its triggers; a step that the Pause command keeps from running drops it.
@@ -131,8 +131,8 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      * @param phaseGate         the game-paused DWORD
      * @param enabledWhileGated the trigger pause BYTE
      * @param world             the world whose players a trigger defeat removes and whose outcome a draw decides, or {@code null} when unavailable
-     * @param instructionLimit  the order and animation script budget for player removal
-     * @throws UnsupportedOperationException if trigger state is not retained, a result addresses an unrepresented local player, or an action or memory address is unsupported
+     * @param instructionLimit  the order and iscript budget for player removal
+     * @throws UnsupportedOperationException if trigger state is not retained, a result addresses an unrepresented local player, or an action or classic address is unsupported
      */
     public static void update(@NotNull ScrTriggerContext context,
                               int frameDuration,
@@ -142,6 +142,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
                               int instructionLimit) {
         context.events.clear();
 
+        context.outcomeDisplay            = 0;
         context.phaseGate                 = phaseGate;
         context.triggersEnabledWhileGated = enabledWhileGated & BYTE_MASK;
 
@@ -374,7 +375,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      *
      * @param context          the trigger context
      * @param world            the world that commits the results and whose players a defeat removes, or {@code null} when unavailable
-     * @param instructionLimit the order and animation script budget for player removal
+     * @param instructionLimit the order and iscript budget for player removal
      * @throws UnsupportedOperationException if a player is defeated without a world
      */
     private static void propagateResults(@NotNull ScrTriggerContext context, @Nullable Game world, int instructionLimit) {
@@ -455,7 +456,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
 
         if ((context.multiplayerSession & BYTE_MASK) != 0) {
             // In a multiplayer session the running-trigger list of every player with a result other than none and secured
-            // is emptied; in EUD mode the player's classic list is released first, so its triggers no longer run.
+            // is emptied; in EUD mode the player's classic list is released first, so its triggers stop running.
             for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
                 if ((context.getPlayerResult(player) & ~TriggerPlayerResults.SECURED) == TriggerPlayerResults.NONE) {
                     continue;
@@ -514,8 +515,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
      * @param recordIndex the position of the record in the walk
      * @param conditions  the rows of the record's conditions when they are those of its definition, else {@code null}
      */
-    static void runRecord(@NotNull ScrTriggerContext context,
-                          @NotNull ScrRunningTrigger record,
+    static void runRecord(@NotNull ScrTriggerContext context, @NotNull ScrRunningTrigger record,
                           int player, int recordIndex,
                           @Nullable TriggerConditions.ConditionRows conditions) {
         record.bind(context, player);
@@ -586,8 +586,6 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
@@ -597,7 +595,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
     }
 
     /**
-     * @return the ticks the triggers run in: {@link PhaseSchedule#RUNNING_AND_PAUSED}, so that a trigger can end a pause
+     * @return {@link PhaseSchedule#RUNNING_AND_PAUSED}
      */
     @Override
     public @NotNull PhaseSchedule getSchedule() {
@@ -607,7 +605,7 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
     /**
      * Runs this phase of the current tick.
      * <p>
-     * Runs the native trigger step of the frame, also while paused: {@link ReplayFrameRunner#updateTriggers()} of the game's frame caller.
+     * Runs the native trigger step of the frame ({@link ReplayFrameRunner#updateTriggers()}).
      *
      * @param game the game
      * @throws UnsupportedOperationException if the frame caller is not established
@@ -618,15 +616,15 @@ public final class ScrTriggerSystem implements TriggerSystem, TickPhase {
     }
 
     /**
-     * Applies the unit creation wrapper shared by the trigger actions and aiscript {@code create_unit}; see
-     * {@link TriggerUnitActions#createUnit(int, int, int, int, int)} for the represented body.
+     * Creates a unit as the trigger actions and the AI script opcode {@code create_unit} do
+     * ({@link TriggerUnitActions#createUnit(int, int, int, int, int)}).
      *
      * @param unitType         the {@code units.dat} type
      * @param positionX        the center X
      * @param positionY        the center Y
      * @param owner            the owner
      * @param instructionLimit the iscript budget
-     * @return the created {@link Unit} instance, or {@code null}
+     * @return the created {@link Unit} instance, or {@code null} if no unit was created
      */
     public @Nullable Unit createUnit(int unitType, int positionX, int positionY, int owner, int instructionLimit) {
         return this.requireGame().getTriggerUnitActions().createUnit(unitType, positionX, positionY, owner, instructionLimit);

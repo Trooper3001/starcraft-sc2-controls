@@ -24,13 +24,12 @@ public final class ScrUnhandledOpcode extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
-     * <p>
-     * Fails with an {@link IllegalStateException}.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
-     * @return how the program continues
+     * @param context the running animation of one entity
+     * @return never
      * @throws UnsupportedOperationException if a bounded update meets the instruction and does not run it
+     * @throws IllegalStateException         if any other update runs the instruction
      */
     @Override
     public @NotNull AnimationStep execute(@NotNull AnimationContext context) {

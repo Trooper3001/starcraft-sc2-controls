@@ -34,6 +34,11 @@ public final class ClassicShadowedHostRegion implements ClassicRegion {
      */
     private static final int LOCAL_HUMAN = 0x512688;
 
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
+
 
     /**
      * Creates {@link ClassicRegion} instances for the four local player regions.
@@ -117,6 +122,34 @@ public final class ClassicShadowedHostRegion implements ClassicRegion {
     }
 
     /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds whether a write shadowed the host DWORD. The shadow starts from the host DWORD, the local player, so it follows the machine
+     * ({@link #computeMachineStateHash}).
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        return HASH_MULTIPLIER * hash + (this.shadowed ? 1 : 0);
+    }
+
+    /**
+     * Adds the region's own state that follows the machine, which {@link #writeSnapshot} also writes, to a diagnostic hash: state that each
+     * machine fills from its own local player or game information and that {@link #computeStateHash} leaves out.
+     * <p>
+     * Adds the shadow.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's machine state mixed in
+     */
+    @Override
+    public int computeMachineStateHash(int hash) {
+        return HASH_MULTIPLIER * hash + this.shadow;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes whether a write shadowed the host DWORD and the shadow.
@@ -133,7 +166,7 @@ public final class ClassicShadowedHostRegion implements ClassicRegion {
      * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {

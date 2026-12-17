@@ -527,7 +527,7 @@ public final class PathPool {
     }
 
     /**
-     * Prepends a record to the free list, keeping the bytes after its links.
+     * Prepends a record to the free list: writes its free link and its one-based ID and keeps its other fields.
      *
      * @param recordIndex the zero-based record index in {@code 0..1023}
      * @throws IndexOutOfBoundsException if the index is outside this pool
@@ -720,7 +720,7 @@ public final class PathPool {
     }
 
     /**
-     * Adds the free-list state, the retained header fields and the shared route cells to a diagnostic hash, in their declared domain order.
+     * Adds the free head, the header fields of every record and the route cells to a diagnostic hash.
      *
      * @param hash the previous hash
      * @return the updated hash

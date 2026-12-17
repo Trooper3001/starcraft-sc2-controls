@@ -1,7 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.presentation;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.*;
 import org.fogofwarlabs.sc4j.scr.game.ability.TransportCargo;
+import org.fogofwarlabs.sc4j.scr.game.extension.ScrCameraZoom;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrModCommandSubmitter;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrNetworkRequester;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrPauseRequester;
@@ -20,11 +22,16 @@ import java.io.IOException;
  * Connects one game to the local interface: the presentation events the simulation raises for the client (under-attack alerts, command errors,
  * notifications, message lines, display refreshes; the sounds are the game's {@link UnitSounds}) and the local inputs it reads (key states,
  * interface state, view, the local selection and cursor modes, the outgoing turn buffer and turn limits of the session), the mod command submitter
- * and the pause requester of a live session's local player, and the network requester of a live network game's local player.
+ * and the pause requester of a live session's local player, the network requester of a live network game's local player, and the camera zoom of
+ * the client that shows the game.
  * <p>
- * None of this is simulation state; the state hash does not cover it.
+ * None of this is simulation state; the state hash does not cover it. The values the client supplies before every tick (the view, the key states,
+ * the interface values of each tick and the turn limits) are a per-tick machine input of the game ({@link #writeMachineInputs}); the local state
+ * that the ticks also write (the message lines, the local selection, the other interface values and the overridden strings) is part of the local
+ * section of the game's snapshot ({@link #writeLocalSnapshot}). The client's writes to that local state between ticks run through the game's local
+ * action journal ({@link #runLocalAction}).
  */
-public final class InterfaceLink {
+public final class InterfaceLink implements MachineInputSource, LocalSnapshotContributor {
     /**
      * The value of the turn limits while no session supplied them.
      */
@@ -38,6 +45,14 @@ public final class InterfaceLink {
     private final @NotNull CommandErrorEvents commandErrorEvents;
     private final @NotNull NotificationEvents notificationEvents;
     private final @NotNull MessageLines messageLines;
+    private final @NotNull PauseNotices pauseNotices;
+    private final @NotNull LatencyNotices latencyNotices;
+
+    private final @NotNull LocalModeRequests modeRequests;
+    /**
+     * Whether a presentation effect of each tick presents its output ({@link #setEffectsPresented}).
+     */
+    private boolean effectsPresented;
 
     private final @NotNull StatTextOverrides statTextOverrides;
     private final @NotNull ScrButtonStates buttonStates;
@@ -75,9 +90,18 @@ public final class InterfaceLink {
      */
     private @Nullable ScrNetworkRequester networkRequester;
     /**
+     * The zoom of the client's game view, or {@code null} when no client shows the game.
+     */
+    private @Nullable ScrCameraZoom cameraZoom;
+    /**
      * The listener of the local interface's display panels, or {@code null} when no client shows them.
      */
     private @Nullable DisplayRefreshListener displayRefreshListener;
+
+    /**
+     * The local action journal of the game ({@link #setLocalActions}), or {@code null} to apply every write to the local state at once.
+     */
+    private @Nullable LocalActionJournal localActions;
 
     /**
      * Creates an {@link InterfaceLink} instance without a local interface or session.
@@ -87,6 +111,11 @@ public final class InterfaceLink {
         this.commandErrorEvents = new CommandErrorEvents();
         this.notificationEvents = new NotificationEvents();
         this.messageLines       = new MessageLines();
+        this.pauseNotices       = new PauseNotices();
+        this.latencyNotices     = new LatencyNotices();
+
+        this.modeRequests     = new LocalModeRequests();
+        this.effectsPresented = false;
 
         this.statTextOverrides = new StatTextOverrides();
         this.buttonStates      = new ScrButtonStates();
@@ -105,11 +134,14 @@ public final class InterfaceLink {
         this.modCommandSubmitter    = null;
         this.pauseRequester         = null;
         this.networkRequester       = null;
+        this.cameraZoom             = null;
         this.displayRefreshListener = null;
+
+        this.localActions = null;
     }
 
     /**
-     * @return the current frame's under-attack alert calls, excluded from simulation checksums
+     * @return the under-attack alerts of the current frame, which the state hash does not cover
      */
     public @NotNull AttackAlertEvents getAttackAlertEvents() {
         return this.attackAlertEvents;
@@ -136,10 +168,38 @@ public final class InterfaceLink {
     }
 
     /**
-     * @return the displayed message lines, which EUD-mode maps can read
+     * @return the displayed message lines, which EUD maps can read
      */
     public @NotNull MessageLines getMessageLines() {
         return this.messageLines;
+    }
+
+    /**
+     * @return the pauses and resumes that the commands of the frames made, which the local interface takes
+     */
+    public @NotNull PauseNotices getPauseNotices() {
+        return this.pauseNotices;
+    }
+
+    /**
+     * @return the latency settings that the commands of the frames made, which the local interface takes
+     */
+    public @NotNull LatencyNotices getLatencyNotices() {
+        return this.latencyNotices;
+    }
+
+    /**
+     * @return the requests that the simulation made to the cursor modes while the effects are presented ({@link #setEffectsPresented})
+     */
+    public @NotNull LocalModeRequests getModeRequests() {
+        return this.modeRequests;
+    }
+
+    /**
+     * @return {@code true} if a presentation effect of each tick presents its output ({@link #setEffectsPresented}), {@code false} otherwise
+     */
+    public boolean isEffectsPresented() {
+        return this.effectsPresented;
     }
 
     /**
@@ -157,7 +217,7 @@ public final class InterfaceLink {
     }
 
     /**
-     * @return the local key states, a local input that EUD-mode maps can read
+     * @return the local key states, a local input that EUD maps can read
      */
     public @NotNull LocalKeyStates getLocalKeyStates() {
         return this.localKeyStates;
@@ -185,17 +245,17 @@ public final class InterfaceLink {
     }
 
     /**
-     * @return the local interface's selection the simulation reports to; without a local interface a {@link HeadlessLocalSelection} holding {@link LocalSelection#CAPACITY} slots
+     * @return the local interface's selection the simulation reports to, or a {@link HeadlessLocalSelection} without a local interface
      */
     public @NotNull LocalSelection getLocalSelection() {
         return this.localSelection;
     }
 
     /**
-     * @return the local interface's cursor modes the simulation ends; without a local interface {@link LocalInterfaceMode#NONE}
+     * @return the held requests while the effects are presented, else the local cursor modes or {@link LocalInterfaceMode#NONE}
      */
     public @NotNull LocalInterfaceMode getLocalInterfaceMode() {
-        return this.localInterfaceMode;
+        return this.effectsPresented ? this.modeRequests : this.localInterfaceMode;
     }
 
     /**
@@ -264,6 +324,15 @@ public final class InterfaceLink {
     }
 
     /**
+     * Returns the zoom of the game view, which the client supplies while it shows the game, live or replayed.
+     *
+     * @return the zoom, or {@code null} while no client shows the game
+     */
+    public @Nullable ScrCameraZoom getCameraZoom() {
+        return this.cameraZoom;
+    }
+
+    /**
      * Sets the local interface's selection that the simulation reports to (live play only; a replay records the resulting commands).
      *
      * @param localSelection the local selection, or {@code null} for a new {@link HeadlessLocalSelection}
@@ -279,6 +348,18 @@ public final class InterfaceLink {
      */
     public void setLocalInterfaceMode(@Nullable LocalInterfaceMode localInterfaceMode) {
         this.localInterfaceMode = localInterfaceMode != null ? localInterfaceMode : LocalInterfaceMode.NONE;
+    }
+
+    /**
+     * Sets whether a presentation effect of each tick presents its output: the message lines hold the notifications of the ticks as text reports
+     * ({@link MessageLines#setReporting}) and the simulation's requests to the cursor modes go to the held requests ({@link #getModeRequests()}).
+     *
+     * @param effectsPresented whether the effects are presented
+     */
+    public void setEffectsPresented(boolean effectsPresented) {
+        this.effectsPresented = effectsPresented;
+
+        this.messageLines.setReporting(effectsPresented);
     }
 
     /**
@@ -329,12 +410,54 @@ public final class InterfaceLink {
     }
 
     /**
+     * Sets the zoom of the game view, which the client that shows the game owns.
+     *
+     * @param cameraZoom the zoom, or {@code null} when no client shows the game
+     */
+    public void setCameraZoom(@Nullable ScrCameraZoom cameraZoom) {
+        this.cameraZoom = cameraZoom;
+    }
+
+    /**
      * Sets the listener of the local interface's display panels, which the client that shows them owns.
      *
      * @param displayRefreshListener the listener, or {@code null} when no client shows the panels
      */
     public void setDisplayRefreshListener(@Nullable DisplayRefreshListener displayRefreshListener) {
         this.displayRefreshListener = displayRefreshListener;
+    }
+
+    /**
+     * Sets the local action journal of the game, which the writes to the local state run through ({@link #runLocalAction}), here and in the
+     * message lines ({@link MessageLines#setLocalActions}) and the interface values ({@link LocalInterfaceState#setLocalActions}).
+     *
+     * @param localActions the game's local action journal, or {@code null} to apply every write at once
+     */
+    public void setLocalActions(@Nullable LocalActionJournal localActions) {
+        this.localActions = localActions;
+
+        this.messageLines.setLocalActions(localActions);
+        this.localInterface.setLocalActions(localActions);
+    }
+
+
+    /**
+     * Runs a write to the local state of the game, such as the local selection, through the game's local action journal
+     * ({@link LocalActionJournal#run}): a write of the client between ticks is kept and applied again after a restore that undid it, a write
+     * inside a run of a tick is applied only. Without a journal the write is applied at once.
+     *
+     * @param action the write, with the values it writes
+     */
+    public void runLocalAction(@NotNull LocalAction action) {
+        LocalActionJournal journal = this.localActions;
+
+        if (journal == null) {
+            action.apply();
+
+            return;
+        }
+
+        journal.run(action);
     }
 
 
@@ -352,7 +475,7 @@ public final class InterfaceLink {
         this.localSelection.removeUnit(unit);
 
         if (this.localSelection.getSelectedPoolIndex(0) == LocalSelection.EMPTY_SLOT) {
-            this.localInterfaceMode.leaveModes();
+            this.getLocalInterfaceMode().leaveModes();
         }
     }
 
@@ -417,5 +540,78 @@ public final class InterfaceLink {
 
             this.localInterface.setStatusPanelCacheEntry(FIRST_CARGO_CACHE_ENTRY + slot, carried == null ? 0 : carried.getHitPoints());
         }
+    }
+
+    /**
+     * Writes the current values that the next tick reads.
+     * <p>
+     * Writes the view ({@link LocalView#writeMachineInputs}), the key states ({@link LocalKeyStates#writeMachineInputs}), the interface values
+     * of each tick ({@link LocalInterfaceState#writeMachineInputs}) and the turn limits.
+     *
+     * @param writer the writer of the values
+     */
+    @Override
+    public void writeMachineInputs(@NotNull StateSnapshotWriter writer) {
+        this.localView.writeMachineInputs(writer);
+        this.localKeyStates.writeMachineInputs(writer);
+        this.localInterface.writeMachineInputs(writer);
+
+        writer.writeInt(this.latencyTurns);
+        writer.writeInt(this.maximumTurnBytes);
+    }
+
+    /**
+     * Reads values that {@link #writeMachineInputs} wrote and sets them as the values the next tick reads.
+     *
+     * @param reader the reader of the values
+     * @throws IOException if the values end early or do not fit this source
+     */
+    @Override
+    public void readMachineInputs(@NotNull StateSnapshotReader reader) throws IOException {
+        this.localView.readMachineInputs(reader);
+        this.localKeyStates.readMachineInputs(reader);
+        this.localInterface.readMachineInputs(reader);
+
+        this.latencyTurns     = reader.readInt();
+        this.maximumTurnBytes = reader.readInt();
+    }
+
+    /**
+     * Writes the local values of this part into the local section of a state snapshot.
+     * <p>
+     * Writes the message lines ({@link MessageLines#writeLocalSnapshot}), the pool indices of the local selection slots, the interface
+     * values the ticks write ({@link LocalInterfaceState#writeLocalSnapshot}) and the overridden strings
+     * ({@link StatTextOverrides#writeLocalSnapshot}).
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        this.messageLines.writeLocalSnapshot(writer);
+
+        for (int position = 0; position < LocalSelection.CAPACITY; position++) {
+            writer.writeInt(this.localSelection.getSelectedPoolIndex(position));
+        }
+
+        this.localInterface.writeLocalSnapshot(writer);
+        this.statTextOverrides.writeLocalSnapshot(writer);
+    }
+
+    /**
+     * Reads the local values of this part back from the local section of a state snapshot, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the local section ends early or its values do not fit this part
+     */
+    @Override
+    public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.messageLines.readLocalSnapshot(reader);
+
+        for (int position = 0; position < LocalSelection.CAPACITY; position++) {
+            this.localSelection.setSelectedPoolIndexRaw(position, reader.readInt());
+        }
+
+        this.localInterface.readLocalSnapshot(reader);
+        this.statTextOverrides.readLocalSnapshot(reader);
     }
 }

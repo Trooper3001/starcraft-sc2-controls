@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
@@ -25,8 +26,8 @@ import java.nio.ByteBuffer;
 import java.nio.file.Path;
 
 /**
- * Checks extended-deaths scanning, masked memory writes, address failure boundaries and the memory-writing Set Deaths mode that the triggers
- * of EUD maps switch to in a live game.
+ * Checks extended-deaths scanning, masked EUD writes, address failure boundaries and the extended Set Deaths mode that the triggers of EUD maps
+ * switch to in a live game.
  */
 final class ExtendedDeathsModeTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
@@ -53,9 +54,10 @@ final class ExtendedDeathsModeTest {
     private static final int UNREPRESENTED_REGION_ADDRESS = 0x640B5C;
 
     private static final int SEED = 0x6AB9B92E;
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final @NotNull String SCENARIO_PATH = "staredit\\scenario.chk";
+
     /**
      * The frame the EUD maps run to before their trigger mode is checked.
      */
@@ -310,17 +312,13 @@ final class ExtendedDeathsModeTest {
     @ValueSource(strings = {"[EUD]지렁이 키우기 1.2.scx", "[EUD]지오메트리 대쉬 1.1.scx"})
     void eud_map_triggers_switch_to_memory_writing_set_deaths_mode(@NotNull String name) throws Exception {
         Path installationDirectory = ExternalInput.INSTALLATION.getPath();
-
-        Assertions.assertNotNull(installationDirectory);
-
         Path mapPath = ExternalInput.MAPS.resolveFile(name);
-
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_PATH);
-        MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+        MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
         SaveGameRoundTripScenario.assumeSelected(name);
 
-        try (GameData gameData = GameData.loadFrom(installationDirectory)) {
+        try (GameData gameData = GameData.loadFrom(installationDirectory, TestWorkUtils.getCompute())) {
             LiveGame live = new LiveGame(setup, SEED);
             ReplayRuntime runtime = LiveMapGameScenario.startLive(gameData, live, mapPath);
 

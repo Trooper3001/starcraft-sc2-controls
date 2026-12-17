@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Holds the classic trigger lists of Remastered's EUD emulation: the eight list heads and one trigger node region per running trigger, which the
+ * Holds the classic trigger lists of the native EUD emulation: the eight list heads and one trigger node region per running trigger, which the
  * trigger loop walks instead of its own lists while the map's triggers use EUD operands.
  * <p>
  * A head is a Storm list link of three DWORDs in the region's own storage: unused, the last node's link address and the first node's link address;
@@ -29,7 +29,7 @@ import java.util.Map;
  * <p>
  * The state snapshot holds the heads, the allocation past the nodes and, for every node, its base, the position of its running trigger, the
  * execution of a trigger that left the running triggers and its links ({@link #writeSnapshot}); the head and node regions write nothing
- * themselves.
+ * themselves. The state hash holds the same values ({@link #computeStateHash}).
  */
 final class ClassicTriggerMirror {
     /**
@@ -65,6 +65,10 @@ final class ClassicTriggerMirror {
      * The offset of the head's link field, which the empty list's links name.
      */
     private static final int PREVIOUS_FIELD = LAST_LINK_DWORD * Integer.BYTES;
+    /**
+     * The multiplier that combines the lists into the state hash ({@link #computeStateHash}).
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * Serves the eight list heads; their twelve bytes are the region's own storage, so writes only change the stored
@@ -454,6 +458,42 @@ final class ClassicTriggerMirror {
     }
 
     /**
+     * Adds the values {@link #writeSnapshot} writes to a diagnostic hash: the heads, the base of the next node and the node count, then for every
+     * node its base, the player and position of its running trigger, whether the running triggers still hold the trigger there
+     * ({@link NodeRegion#isAttached}) or else the state of the trigger's execution ({@link ScrRunningTrigger#computeStateHash}), and its links.
+     *
+     * @param hash    the hash so far
+     * @param context the trigger context whose running triggers the nodes show
+     * @return the hash with the lists mixed in
+     */
+    int computeStateHash(int hash, @NotNull ScrTriggerContext context) {
+        for (int value : this.heads) {
+            hash = HASH_MULTIPLIER * hash + value;
+        }
+
+        hash = HASH_MULTIPLIER * hash + this.nextBase;
+        hash = HASH_MULTIPLIER * hash + this.nodes.size();
+
+        for (NodeRegion node : this.nodes) {
+            boolean attached = node.isAttached(context.playerRecords);
+
+            hash = HASH_MULTIPLIER * hash + node.base;
+            hash = HASH_MULTIPLIER * hash + node.player;
+            hash = HASH_MULTIPLIER * hash + node.index;
+            hash = HASH_MULTIPLIER * hash + (attached ? 1 : 0);
+
+            if (!attached) {
+                hash = node.trigger.computeStateHash(hash);
+            }
+
+            hash = HASH_MULTIPLIER * hash + node.previous;
+            hash = HASH_MULTIPLIER * hash + node.next;
+        }
+
+        return hash;
+    }
+
+    /**
      * Writes the heads, the base of the next node, then for every node its base, the player and position of its running trigger, whether the
      * running triggers still hold the trigger there ({@link NodeRegion#isAttached}) or else the trigger's execution
      * ({@link ScrRunningTrigger#writeSnapshot}), and its links.
@@ -518,6 +558,7 @@ final class ClassicTriggerMirror {
 
         List<NodeRegion> restored = new ArrayList<>();
         List<NodeRegion> added = new ArrayList<>();
+        byte[] scratch = new byte[TriggerRecordCodec.RECORD_SIZE];
 
         for (int position = 0; position < count; position++) {
             int base = reader.readInt();
@@ -540,7 +581,7 @@ final class ClassicTriggerMirror {
                           ? node.trigger
                           : context.createRecordExecution(player);
 
-                trigger.readSnapshot(reader);
+                trigger.readSnapshot(reader, scratch);
             }
 
             if (node == null || node.player != player || node.index != index || node.trigger != trigger) {

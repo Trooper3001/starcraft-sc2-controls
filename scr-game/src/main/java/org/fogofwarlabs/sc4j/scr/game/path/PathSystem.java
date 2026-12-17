@@ -5,15 +5,15 @@ import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
 import org.fogofwarlabs.sc4j.engine.game.system.SystemKey;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
 import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
 import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.state.ScrSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.terrain.RegionPathSearch;
 import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainContours;
 import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainRegions;
-import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,8 +27,8 @@ import java.io.IOException;
  * built again for changed map tiles ({@link #replaceTerrainContours}) replace the current ones; the contours the game started with stay for the
  * computer players ({@link #getStartTerrainContours}).
  * <p>
- * The SC:R game creates its path system with itself, and the engine game registers that instance under {@link #KEY}, so the engine state hash
- * and the state snapshot hold the path state through this system.
+ * The SC:R game creates its path system, and the engine game registers that instance under {@link #KEY}, so the engine state hash and the
+ * state snapshot hold the path state through this system.
  */
 public final class PathSystem implements GameSystem, StateHashContributor, SnapshotContributor {
     /**
@@ -97,9 +97,9 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * Sets the terrain contours of the fresh map, once.
+     * Sets the terrain contours the game starts with, once.
      *
-     * @param terrainContours the terrain contours of the fresh map
+     * @param terrainContours the terrain contours of the map
      * @throws IllegalStateException if the contours are already installed
      */
     public void setTerrainContours(@NotNull TerrainContours terrainContours) {
@@ -127,7 +127,7 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * @return the original persistent path storage, or {@code null} before initialization
+     * @return the persistent path storage, or {@code null} before initialization
      */
     public @Nullable PathPool getPathPool() {
         return this.pathPool;
@@ -150,9 +150,9 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * Sets the original persistent path storage.
+     * Sets the persistent path storage.
      *
-     * @param pathPool the initialized original persistent path storage
+     * @param pathPool the initialized persistent path storage
      */
     public void setPathPool(@NotNull PathPool pathPool) {
         this.pathPool = pathPool;
@@ -243,9 +243,6 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game, whose unit pool a snapshot read resolves the unit of the unit path workspace in; world
-     * initialization installs the storage.
      *
      * @param game the game
      */
@@ -255,17 +252,18 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * Mixes this part of the simulation state into the hash.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
      * <p>
      * Mixes whether the path pool is installed and its state ({@link PathPool#computeStateHash}), the same for the local path search
-     * ({@link LocalPathSearch#computeStateHash}), the slot of the unit the unit path workspace considers for collision ({@code 0} for none),
-     * then whether the terrain contours are installed, their boundaries of every direction, their controls and the state of their regions
+     * ({@link LocalPathSearch#computeStateHash}) and for the unit path workspace ({@link UnitPath#computeStateHash}), then whether the terrain
+     * contours are installed, their boundaries of every direction, their controls and the state of their regions
      * ({@link TerrainRegions#computeStateHash}).
      *
-     * @param hash the hash being computed
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
         PathPool paths = this.pathPool;
 
         hash.mixBoolean(paths != null);
@@ -283,9 +281,12 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
         }
 
         UnitPath path = this.unitPath;
-        Unit collisionUnit = path != null ? path.getConsideredCollisionUnit() : null;
 
-        hash.mix(collisionUnit == null ? 0 : collisionUnit.getIndex());
+        hash.mixBoolean(path != null);
+
+        if (path != null) {
+            hash.mix(path.computeStateHash(0));
+        }
 
         TerrainContours contours = this.terrainContours;
 
@@ -313,11 +314,28 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only this part's own state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
      * Writes this part of the simulation state.
      * <p>
      * Writes whether the path pool is installed and its records ({@link PathPool#writeSnapshot}), the same for the local path search
-     * ({@link LocalPathSearch#writeSnapshot}), whether the unit path workspace is installed and the unit it considers for collision, then whether
-     * the terrain contours are installed, whether they are the contours the game started with and their footprint controls
+     * ({@link LocalPathSearch#writeSnapshot}) and for the unit path workspace ({@link UnitPath#writeSnapshot}), then whether the terrain contours
+     * are installed, whether they are the contours the game started with and their footprint controls
      * ({@link TerrainContours#writeFootprintControls}). The contour boundaries and the regions are built from the map once and are not written.
      *
      * @param writer the writer of the snapshot
@@ -339,7 +357,7 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
         UnitPath path = this.unitPath;
 
         if (writer.writePresence(path)) {
-            ScrSnapshotUtils.writeUnit(writer, path.getConsideredCollisionUnit());
+            path.writeSnapshot(writer);
         }
 
         TerrainContours contours = this.terrainContours;
@@ -351,12 +369,10 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
     }
 
     /**
-     * Reads this part of the simulation state back, replacing the current values: the path records, the local search state, the unit the unit
-     * path workspace considers for collision and the footprint controls of the terrain contours. A snapshot of the start contours brings them
-     * back as the current contours.
+     * Reads this part of the simulation state back, replacing the current values.
      *
      * @param reader the reader of the snapshot
-     * @throws IOException if the snapshot ends early, differs in which storage is installed or holds replaced contours while the game holds the start contours
+     * @throws IOException if the snapshot ends early or its values do not fit this part
      */
     @Override
     public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
@@ -377,7 +393,7 @@ public final class PathSystem implements GameSystem, StateHashContributor, Snaps
         if (reader.readPresence(path, "unit path workspace")) {
             Game attached = this.game;
 
-            path.setConsideredCollisionUnit(ScrSnapshotUtils.readUnit(reader, attached != null ? attached.getUnitSystem().getUnitPool() : null));
+            path.readSnapshot(reader, attached != null ? attached.getUnitSystem().getUnitPool() : null);
         }
 
         this.readContours(reader);

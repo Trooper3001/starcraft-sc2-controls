@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Tracks persistent image storage identity, free-list order and recycling.
+ * Holds the images of one image pool with their native free-list order and recycling.
  * <p>
  * The images are the slots of an engine image pool: the game's image pool ({@link SpriteImage#KIND}, {@link SpriteImagePoolLayout}), one of the
  * game's local pools of the selection circles and health bars ({@link SpriteImage#SELECTION_CIRCLE_KIND}, {@link SpriteImage#HEALTH_BAR_KIND},
@@ -42,17 +42,20 @@ import java.io.IOException;
  * Every allocation advances the generation of its slot ({@link #getGeneration(int)}), which tells apart the images that reuse a slot. No
  * simulation rule reads the generations; the SC:R state hash and saved games leave them out, the engine pool hashes and snapshots them.
  * <p>
- * The engine pool snapshots the slots with their columns; the references the images do not write, their sprites and graphics, are the pool's
- * snapshot side ({@link #writeSnapshot}), which the sprite system writes after every pool.
+ * The engine pool snapshots the slots with their columns; the pool writes the references the images do not write, their sprites and graphics,
+ * itself ({@link #writeSnapshot}); the sprite system calls it after every pool.
  * <p>
- * Capacity must be supplied from established runtime state. This pool does not initialize the original graphics tables, viewport, sprite pool or
- * world schedule.
+ * The caller supplies the capacity. The pool holds image storage only; it does not create graphics tables, sprites or the viewport.
  */
 public final class SpriteImagePool {
     /**
      * The entity index of the first image: the native table index.
      */
     static final int INDEX_BASE = 0;
+    /**
+     * The state snapshot value of a reference to no image ({@link #writeImage}).
+     */
+    static final int NO_IMAGE = -1;
 
     /**
      * The visual columns of the image kind: one call stack entry, the return address, kept when a slot is allocated again.
@@ -66,10 +69,6 @@ public final class SpriteImagePool {
      * The visual types of the visual state: the {@code images.dat} entries in their native order, so the registry index of a type is its entry.
      */
     private static final @NotNull TypeRegistry<VisualType> VISUAL_TYPES = TypeRegistry.of(VISUAL_TYPE_REGISTRY_NAME, ScrImages.getTypes());
-    /**
-     * The state snapshot value of a reference to no image ({@link #writeImage}).
-     */
-    private static final int NO_IMAGE = -1;
 
     /**
      * The slots of a pool on its engine allocator: the allocator, the read view of its pool and its free list.
@@ -161,9 +160,9 @@ public final class SpriteImagePool {
     /**
      * Creates a {@link SpriteImagePool} instance outside an engine game, over a pool of its own, with zeroed image storage.
      * <p>
-     * The insertion loop preserves slot {@code 0} and inserts subsequent slots after it, producing {@code 0, capacity - 1, ..., 1}.
+     * The free list runs {@code 0, capacity - 1, ..., 1} ({@link #establishCapacity}).
      *
-     * @param capacity the explicitly established positive runtime capacity
+     * @param capacity the capacity, positive
      * @throws IllegalArgumentException if the capacity is not positive
      */
     public SpriteImagePool(int capacity) {
@@ -223,7 +222,7 @@ public final class SpriteImagePool {
 
     /**
      * @param poolIndex the zero-based storage index
-     * @return the persistent image object at that index, including retained recycled fields
+     * @return the image of the slot, free or allocated; a recycled image keeps its fields except its graphics
      */
     public @NotNull SpriteImage getImage(int poolIndex) {
         return this.requireSlots().pool.get(poolIndex);
@@ -246,6 +245,16 @@ public final class SpriteImagePool {
     }
 
     /**
+     * Sets the number of allocations of a slot, for a restore; the free list and the slot's image stay as they are.
+     *
+     * @param poolIndex  the zero-based storage index
+     * @param generation the number of allocations
+     */
+    public void setGeneration(int poolIndex, int generation) {
+        this.requireSlots().allocator.setGeneration(poolIndex, generation);
+    }
+
+    /**
      * @param poolIndex the zero-based storage index
      * @return the following free index, or {@code -1} at the end
      */
@@ -264,7 +273,7 @@ public final class SpriteImagePool {
     /**
      * Replaces the free list with {@code count + 1} fresh zeroed entries appended to the pool, as the EUD emulation's free-list commit does when a
      * map writes the classic free-list head: the pool grows by these entries, the first one becomes the head, then each further entry is inserted
-     * after the head, giving {@code new[0], new[count], ..., new[1]} ({@link ImageSlotPolicy#append}). Previously free entries leave the free
+     * after the head, giving {@code new[0], new[count], ..., new[1]} ({@link ImageSlotPolicy#append}). The entries free before leave the free
      * list; allocated entries return to the new list when freed.
      *
      * @param count the length of the classic chain the map built
@@ -339,22 +348,22 @@ public final class SpriteImagePool {
     }
 
     /**
-     * Removes the free head before image initialization ({@link ImageSlotPolicy#unlink}).
+     * Allocates the free head ({@link ImageSlotPolicy#unlink}). The caller initializes the image.
      *
-     * @return the retained image storage, or {@code null} when exhausted
+     * @return the image of the slot, with the fields of its last use except its graphics, or {@code null} when no slot is free
      */
     public @Nullable SpriteImage allocate() {
         return this.requireSlots().allocator.allocate();
     }
 
     /**
-     * Returns image storage after its sprite-list unlink ({@link ImageSlotPolicy#release}).
+     * Frees an image that is already unlinked from its sprite's image list: clears its graphics and links its slot right after the free head
+     * ({@link ImageSlotPolicy#release}).
      * <p>
-     * The insertion preserves the existing free head. Other image fields and the sprite's main-image pointer remain intact; later allocation reuses
-     * this object.
+     * The free head stays. The other image fields and the sprite's main image stay as they are; a later allocation reuses this object.
      *
-     * @param image the image already unlinked from its sprite list
-     * @throws IllegalStateException if the image does not identify allocated storage in this pool
+     * @param image the image already unlinked from its sprite's image list
+     * @throws IllegalStateException if the image is not an allocated image of this pool
      */
     public void recycle(@NotNull SpriteImage image) {
         Slots bound = this.requireSlots();
@@ -389,8 +398,10 @@ public final class SpriteImagePool {
     }
 
     /**
-     * Reads the references written by {@link #writeSnapshot} into the slots, after the slots and the sprites were read. The snapshot fits the pool
-     * when its capacity is the pool's, the references name sprites the game has and the game data loads the graphics.
+     * Reads the references written by {@link #writeSnapshot} into the slots, after the slots and the sprites were read. An image that has
+     * graphics keeps the graphics it holds, which are the frames of its {@code images.dat} ID ({@link SpriteImage#readSnapshot}); an image
+     * without graphics loads them. The snapshot fits the pool when its capacity is the pool's, the references name sprites the game has and the
+     * game data loads the graphics.
      *
      * @param reader   the reader of the snapshot
      * @param sprites  the sprite pool of the game, or {@code null} if the game has none
@@ -408,7 +419,12 @@ public final class SpriteImagePool {
             boolean graphics = reader.readBoolean();
 
             image.setSprite(SpritePool.readSprite(reader, sprites));
-            image.setGraphics(graphics ? loadGraphics(gameData, image.getImageTypeId()) : null);
+
+            if (!graphics) {
+                image.setGraphics(null);
+            } else if (image.getGraphics() == null) {
+                image.setGraphics(loadGraphics(gameData, image.getImageTypeId()));
+            }
         }
     }
 
@@ -441,10 +457,10 @@ public final class SpriteImagePool {
     }
 
     /**
-     * Grows the empty slots of a bound pool to its native capacity in the retained free-list order: slot {@code 0} heads the free list
+     * Grows the empty slots of a bound pool to its capacity in the native free-list order: slot {@code 0} heads the free list
      * {@code 0, capacity - 1, ..., 1}.
      *
-     * @param capacity the explicitly established positive runtime capacity
+     * @param capacity the capacity, positive
      * @throws IllegalArgumentException if the capacity is not positive
      * @throws IllegalStateException    if the pool is not bound or already has slots
      */

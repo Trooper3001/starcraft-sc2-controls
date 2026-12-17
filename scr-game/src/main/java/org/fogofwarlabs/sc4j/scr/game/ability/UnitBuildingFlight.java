@@ -35,7 +35,7 @@ import java.util.List;
  * Lifts Terran buildings off and lands them.
  * <p>
  * Lifting off vacates the footprint, abandons the add-on and turns the building into a flying, movable, turnable unit at the air elevation level.
- * Landing reserves the target footprint first, descends at {@link #LIFT_SPEED} ({@code 1} pixel per frame), then restores the grounded building
+ * Landing reserves the target footprint first, descends at {@link #LIFT_SPEED} ({@code 1} map pixel per frame), then restores the grounded building
  * state, kills units that cannot survive under it, and reconnects a neutral add-on at the landed position.
  * <p>
  * The landing byte of the native unit union is registered as a unit pool column ({@link #LANDING_COLUMNS}). The column
@@ -57,7 +57,7 @@ public final class UnitBuildingFlight {
     private static final int OVERLAY_VERTICAL_SHIFT = Short.SIZE;
 
     /**
-     * The height in pixels at which a lifted building flies above its ground position, and its shadow offset.
+     * The height in map pixels at which a lifted building flies above its ground position, and its shadow offset.
      */
     private static final int FLIGHT_HEIGHT = 42;
     /**
@@ -69,7 +69,7 @@ public final class UnitBuildingFlight {
      */
     private static final int LANDED_ELEVATION = 4;
     /**
-     * The top speed and speed of a lifting or landing building: {@code 1} pixel per frame ({@code 8} fraction bits).
+     * The top speed and speed of a lifting or landing building: {@code 1} map pixel per frame ({@code 8} fraction bits).
      */
     private static final int LIFT_SPEED = 256;
 
@@ -148,7 +148,7 @@ public final class UnitBuildingFlight {
     /**
      * Gives a building the lift-off of the lift-off command: BuildingLiftoff at the command position in place of its orders, then its unit type's
      * return-to-idle order above the position, which replaces the queued orders of the same order. The lift-off command tests the building
-     * before.
+     * first.
      *
      * @param building         the building
      * @param positionX        the unsigned horizontal command coordinate
@@ -374,7 +374,8 @@ public final class UnitBuildingFlight {
                 }
             }
         } else if (phase == LAND_STATE_TURNING) {
-            if (building.getPositionX() == (short) building.getDirectionTargetX() && building.getPositionY() == (short) building.getDirectionTargetY() ||
+            if (building.getPositionX() == (short) building.getDirectionTargetX() &&
+                building.getPositionY() == (short) building.getDirectionTargetY() ||
                 isFacingDirectionTarget(building)) {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite, building, IscriptExecutor.ANIMATION_LANDING, 1, instructionLimit);
                 building.setPrimaryOrderState(LAND_STATE_DESCENDING);
@@ -504,7 +505,7 @@ public final class UnitBuildingFlight {
         this.game.getOrders().completeOrder(building, instructionLimit);
         this.game.getUnitAddons().findAndConnect(building, instructionLimit);
 
-        // A landed building no longer takes the local player's landing placement.
+        // A landed building cannot take the order of a local landing placement, so the placement is checked again.
         this.game.getInterfaceLink().getLocalInterfaceMode().recheckPlacement();
     }
 
@@ -583,8 +584,7 @@ public final class UnitBuildingFlight {
      * Places a building in flight at once, as the in-transit unit property of the map loader and Create Unit with Properties (after the
      * {@link ScrOrderIds#BUILDING_LIFTOFF} eligibility test): the shadow image moves to the flight height, animation
      * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_1} runs, the unit leaves the unit finder and frees its footprint, becomes a turning and, unless
-     * it is a subunit, moving, non-grounded unit, rises to the air elevation level, becomes flying (both status writes end in the movement reset) and
-     * is registered again.
+     * it is a subunit, moving, non-grounded unit, rises to the air elevation level, becomes flying and is registered again.
      *
      * @param building         the flying-capable building
      * @param instructionLimit the animation budget

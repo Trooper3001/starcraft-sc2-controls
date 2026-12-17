@@ -143,11 +143,11 @@ public final class GameAccelerators {
      */
     public static final int BATTLE_NET_ACTION = 0x429;
     /**
-     * The chat history dialog, the multiplayer meaning of {@link #INCREASE_SPEED_OR_CHAT_HISTORY}.
+     * The chat history dialog, the network game meaning of {@link #INCREASE_SPEED_OR_CHAT_HISTORY}.
      */
     public static final int CHAT_HISTORY = 0x42a;
     /**
-     * {@code =}, numpad {@code +}: {@link #INCREASE_SPEED} in single player, {@link #CHAT_HISTORY} in multiplayer.
+     * {@code =}, numpad {@code +}: {@link #INCREASE_SPEED} outside a network game, {@link #CHAT_HISTORY} in a network game.
      */
     public static final int INCREASE_SPEED_OR_CHAT_HISTORY = 0x42b;
     /**
@@ -177,7 +177,7 @@ public final class GameAccelerators {
     private static final int UNDO_OPERATION_OFFSET = 4;
 
     /**
-     * The virtual keys of the tables; the virtual key of a digit or a letter is its upper-case ASCII code.
+     * The virtual key of the digit {@code 1}; the virtual key of a digit or a letter is its upper-case ASCII code.
      */
     private static final int DIGIT_1 = '1';
     private static final int KEY_A = 'A';
@@ -198,6 +198,7 @@ public final class GameAccelerators {
     private static final int KEY_F5 = VirtualKeys.F5;
     private static final int KEY_F6 = VirtualKeys.F6;
     private static final int KEY_F11 = VirtualKeys.F11;
+
     /**
      * The shift of the modifier bits in a table key ({@code modifiers << 8 | key}).
      */
@@ -206,6 +207,7 @@ public final class GameAccelerators {
     private static final @NotNull Map<Integer, Entry> PLAY_TABLE;
     private static final @NotNull Map<Integer, Entry> CHAT_TABLE;
     private static final @NotNull Map<Integer, Entry> POPUP_TABLE;
+
     private static final @NotNull KeyBindingTable<Entry> PLAY_BINDINGS;
     private static final @NotNull KeyBindingTable<Entry> CHAT_BINDINGS;
     private static final @NotNull KeyBindingTable<Entry> POPUP_BINDINGS;
@@ -442,8 +444,8 @@ public final class GameAccelerators {
 
     /**
      * Tells whether a play accelerator acts on the game rather than on the interface: the control group keys, the stored screen positions,
-     * centering on the active unit and the speed keys. {@link #INCREASE_SPEED_OR_CHAT_HISTORY} is resolved before, as it opens the chat history
-     * in a network game.
+     * centering on the active unit and the speed keys. The caller resolves {@link #INCREASE_SPEED_OR_CHAT_HISTORY} first, as it opens the chat
+     * history in a network game.
      *
      * @param id the accelerator id
      * @return {@code true} if the accelerator acts on the game, {@code false} if it opens a menu or dialog or switches an interface setting
@@ -454,6 +456,7 @@ public final class GameAccelerators {
                id >= VIEW_STORE && id < VIEW_RECALL + VIEW_SLOTS ||
                id == CENTER_ON_UNIT || id == INCREASE_SPEED || id == DECREASE_SPEED;
     }
+
 
     private GameAccelerators() {
     }

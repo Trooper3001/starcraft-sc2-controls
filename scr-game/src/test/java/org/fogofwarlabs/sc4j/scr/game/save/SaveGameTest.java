@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.save;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -41,11 +42,12 @@ import java.util.*;
 /**
  * Checks the local relation table that a saved game holds after it is read into a started replay or live game and the fog metadata that the reader
  * registers for its secondary thingies, and compares the saved games that SC4J writes and reads with the native saves made at the same frame of the
- * replayed game. The table is read and written at its offset in the saved game structure, whose layout is part of the save file format.
+ * replayed game. The table is read and written at its offset in the saved game structure, whose layout is part of the saved game format.
  */
 @RequiresInstallation
 final class SaveGameTest {
     private static final int SAVE_FRAME = 500;
+
     /**
      * The game context offset of the local relation table.
      */
@@ -55,19 +57,21 @@ final class SaveGameTest {
      * A value that the rebuilt table never holds.
      */
     private static final int WRITTEN_RELATION = 7;
+
     /**
      * The selection circle colors of the local player's own units, of allied units and of enemy units.
      */
     private static final int OWN_COLOR = 0;
     private static final int ALLIED_COLOR = 1;
     private static final int ENEMY_COLOR = 2;
+
     /**
      * The alliance value of an enemy.
      */
     private static final int ENEMY_ALLIANCE = 0;
 
     private static final int LIVE_LOBBY_SEED = 0x6AB9B92E;
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
 
     /**
      * The random state DWORD of the game information part.
@@ -105,7 +109,7 @@ final class SaveGameTest {
     private static final int SETTINGS_COUNT = 19;
 
     /**
-     * The mask of the unit type word of a secondary thingy's life.
+     * The mask of the unit type WORD of a secondary thingy's life.
      */
     private static final int WORD_MASK = 0xFFFF;
 
@@ -294,7 +298,7 @@ final class SaveGameTest {
      * Collects the fog sprites of the active secondary thingies.
      *
      * @param thingies the secondary thingies
-     * @return the unit type word of each thingy's life by the pool index of its sprite
+     * @return the unit type WORD of each thingy's life by the pool index of its sprite
      */
     private static @NotNull Map<Integer, Integer> collectFogSprites(@NotNull SpriteEffectPool thingies) {
         Map<Integer, Integer> fogSprites = new TreeMap<>();
@@ -311,7 +315,7 @@ final class SaveGameTest {
 
     @Test
     void read_should_rebuild_the_local_relation_table_when_the_saved_bytes_differ() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayFile replay = ReplayFile.parse(GameTestResources.readAllBytes(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE));
             ReplayRuntime saved = SaveGameRoundTripScenario.startReplay(gameData, replay);
 
@@ -340,7 +344,7 @@ final class SaveGameTest {
 
     @Test
     void read_should_rebuild_live_local_relations_from_saved_outgoing_alliances() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayFile fixture = ReplayFile.parse(GameTestResources.readAllBytes(GameTestResources.REPLAY_TERRAN_VS_COMPUTER));
             byte[] mapData = fixture.getMapData();
 
@@ -348,7 +352,7 @@ final class SaveGameTest {
 
             for (int alliance : new int[]{PlayerRelations.ALLIED, PlayerRelations.ALLIED_VICTORY}) {
                 MeleeGameSetup setup = new MeleeGameSetup(mapData,
-                                                          "live local relations", ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT,
+                                                          "live local relations", ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT,
                                                           new int[]{ScrRaceIds.TERRAN},
                                                           GameSpeed.FASTEST);
                 LiveGame savedLive = new LiveGame(setup, LIVE_LOBBY_SEED);
@@ -459,7 +463,7 @@ final class SaveGameTest {
         int frame = SaveGameLayoutCheck.readGameFrame(file.getGameStructure());
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.getSaveReplay(saveName))));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime loaded = SaveGameRoundTripScenario.startSavedGame(gameData, file, replay, frame);
 
             SaveGameUtils.read(file, new SaveGameContext(loaded, null));
@@ -496,7 +500,7 @@ final class SaveGameTest {
         int frame = SaveGameLayoutCheck.readGameFrame(recordedGame);
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(replayPath));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = SaveGameRoundTripScenario.startReplay(gameData, replay);
 
             SaveGameRoundTripScenario.advanceToFrame(runtime, frame);
@@ -856,7 +860,7 @@ final class SaveGameTest {
         Set<String> asserted = saveName.equals(GameTestResources.SAVE_LEVEL_COMPUTER) ? TRIGGERS_AND_SETTINGS : ALL_PARTS;
         List<String> differing = new ArrayList<>();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = SaveGameRoundTripScenario.startReplay(gameData, replay);
 
             SaveGameRoundTripScenario.advanceToFrame(runtime, frame);
@@ -955,7 +959,7 @@ final class SaveGameTest {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(replayPath));
         StringBuilder report = new StringBuilder("NATIVE LOAD " + saveName + " @" + frame);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime simulated = SaveGameRoundTripScenario.startReplay(gameData, replay);
 
             SaveGameRoundTripScenario.advanceToFrame(simulated, frame);

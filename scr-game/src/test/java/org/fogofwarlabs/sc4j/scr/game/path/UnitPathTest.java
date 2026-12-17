@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.path;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.FlingyDat;
@@ -79,7 +80,7 @@ final class UnitPathTest {
     private static final int NO_TARGET_KIND = 0;
     private static final int ACCELERATING_TARGET_KIND = 2;
     /**
-     * The pool index of the movement target; the pool holds the moving unit at index {@code 1} and the target.
+     * The pool slot of the movement target; the pool holds the moving unit in slot {@code 1} and the target.
      */
     private static final int TARGET_POOL_INDEX = 2;
     /**
@@ -229,7 +230,7 @@ final class UnitPathTest {
 
         ByteBuffer expected = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = Game.create(data, new GameMap(1, 1, 0, new int[1]), 0);
 
             for (int caseIndex = 0; caseIndex < MOVEMENT_GUARD_CASE_COUNT; caseIndex++) {

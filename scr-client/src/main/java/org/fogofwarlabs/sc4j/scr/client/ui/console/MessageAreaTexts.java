@@ -19,20 +19,18 @@ import java.util.Locale;
  * texts of other players' chat and of the map's texts ({@link ScrTextPresenter}).
  * <p>
  * A chat or whisper line of another player shows the shown text of its line ({@link GameChatTexts#takeLine}), which the chat history shares,
- * as one unit: once the shown text comes, the message's rotating lines show the sender prefix and the shown text, wrapped and colored as the
- * message area wraps and colors a written message. Trigger text is presented by paragraph ({@link ScrTextPresenter#presentLineMapText}): its
- * text up to and including a line feed, so a text laid out in lines keeps its rows, its blank lines and the alignment and color codes each
+ * as one unit: once the shown text comes, the message's rotating lines show the sender prefix and the shown text, wrapped and coloured as the
+ * message area wraps and colours a written message. Trigger text is presented by paragraph ({@link ScrTextPresenter#presentLineMapText}): its
+ * text up to and including a line feed, so a text laid out in lines keeps its rows, its blank lines and the alignment and colour codes each
  * line starts with. A rotating line shows its own bytes until the shown text of its unit comes; pieces beyond the unit's rotating lines are
  * not shown, and a rotating line of the unit without a piece shows nothing. Of a message that takes more pieces than the rotating lines,
  * the pieces still shown are presented.
  * <p>
- * While the presenter presents map texts ({@link ScrTextPresenter#presentsMapTexts}), a rotating line or the system line whose bytes a memory
+ * While the presenter presents map texts ({@link ScrTextPresenter#presentsMapTexts}), a rotating line or the system line whose bytes an EUD
  * write changed is presented by itself once its bytes stayed the same for {@value #SETTLED_LINE_MILLISECONDS} milliseconds, and shows its
  * shown text only while its bytes stay the same; changed bytes whose shown text the presenter already has
- * ({@link ScrTextPresenter#findPresentedMapText}), such as a row whose numbers changed, show it at once. A text the game writes to the system
- * line shows its bytes, and the system line stays watched, so a map that has the game write the line and then writes its own bytes over it
- * in each frame shows the shown text of its bytes. A rotating line or the system line that already shows a text when this instance is
- * created, such as a text a map wrote in the first frames before the console existed, is watched the same way.
+ * ({@link ScrTextPresenter#findPresentedMapText}) show it at once. A text the game writes to the system line shows its bytes, and the system
+ * line stays watched. A rotating line or the system line that already shows a text when this instance is created is watched the same way.
  * <p>
  * While the presenter shows the original texts ({@link ScrTextPresenter#showsOriginalTexts}), every line shows its bytes, and the shown texts
  * show again after.
@@ -44,7 +42,7 @@ import java.util.Locale;
  */
 final class MessageAreaTexts implements MessageLines.TextListener {
     /**
-     * The time in milliseconds that the bytes of a line changed by a memory write stay the same before the line is presented.
+     * The time in milliseconds that the bytes of a line changed by an EUD write stay the same before the line is presented.
      */
     static final int SETTLED_LINE_MILLISECONDS = 250;
 
@@ -57,7 +55,7 @@ final class MessageAreaTexts implements MessageLines.TextListener {
 
     /**
      * One presented unit of a message, a chat message or a paragraph of trigger text: the part of the sender prefix in it, the shown text
-     * of its text and the style and color of its first shown piece.
+     * of its text and the style and colour of its first shown piece.
      */
     private static final class Unit {
         private final @NotNull String prefix;
@@ -106,7 +104,9 @@ final class MessageAreaTexts implements MessageLines.TextListener {
                 int start = 0;
 
                 for (int end : layout.breakLines(bytes)) {
-                    wrapped.add(new MessageSubstitute(LegacyTextUtils.decode(bytes, start, Math.min(end - start, LINE_TEXT_LIMIT)), pieceStyle, pieceColor));
+                    String piece = LegacyTextUtils.decode(bytes, start, Math.min(end - start, LINE_TEXT_LIMIT));
+
+                    wrapped.add(new MessageSubstitute(piece, pieceStyle, pieceColor));
 
                     int nextStyle = MessageLines.findNextPieceStyle(bytes, start, end, pieceStyle);
 
@@ -146,7 +146,7 @@ final class MessageAreaTexts implements MessageLines.TextListener {
     }
 
     /**
-     * A rotating line or the system line whose bytes a memory write changed: its bytes as last drawn, the time they were first drawn, the
+     * A rotating line or the system line whose bytes an EUD write changed: its bytes as last drawn, the time they were first drawn, the
      * shown text for them once they settled and the substitute once the shown text came.
      */
     private static final class MemoryLine {
@@ -185,7 +185,8 @@ final class MessageAreaTexts implements MessageLines.TextListener {
      * @param target    the text language of the client
      * @param chatTexts the shown texts of the game's chat lines
      */
-    MessageAreaTexts(@NotNull MessageLines lines, MessageLines.@NotNull TextLayout layout, @NotNull ScrTextPresenter presenter, @NotNull Locale target,
+    MessageAreaTexts(@NotNull MessageLines lines, MessageLines.@NotNull TextLayout layout,
+                     @NotNull ScrTextPresenter presenter, @NotNull Locale target,
                      @NotNull GameChatTexts chatTexts) {
         this.lines     = lines;
         this.layout    = layout;
@@ -197,23 +198,46 @@ final class MessageAreaTexts implements MessageLines.TextListener {
         this.memoryLines    = new MemoryLine[MessageLines.LINE_COUNT];
         this.systemLineText = new byte[0];
 
-        if (presenter.presentsMapTexts()) {
-            for (int line = 0; line < MessageLines.LINE_COUNT; line++) {
-                if ((line < MessageLines.ROTATING_LINES || line == MessageLines.SYSTEM_LINE) && lines.getLine(line).length > 0) {
-                    this.memoryLines[line] = new MemoryLine();
-                }
+        this.watchShownLines();
+    }
+
+    /**
+     * Draws the lines again from the line memory of the message lines, as a new instance does, after the lines changed without notifying this
+     * listener, such as by a restore of the game or a seek: forgets every presented line and, while the presenter presents map texts, watches
+     * the lines that show a text.
+     */
+    void redraw() {
+        Arrays.fill(this.shownLines, null);
+        Arrays.fill(this.memoryLines, null);
+
+        this.systemLineText = new byte[0];
+
+        this.watchShownLines();
+    }
+
+    /**
+     * Watches each rotating line and the system line that shows a text while the presenter presents map texts.
+     */
+    private void watchShownLines() {
+        if (!this.presenter.presentsMapTexts()) {
+            return;
+        }
+
+        for (int line = 0; line < MessageLines.LINE_COUNT; line++) {
+            if ((line < MessageLines.ROTATING_LINES || line == MessageLines.SYSTEM_LINE) && this.lines.getLine(line).length > 0) {
+                this.memoryLines[line] = new MemoryLine();
             }
         }
     }
 
     /**
      * Finds the text a rotating line or the system line shows in place of its bytes. A line whose bytes or deadline changed since its message
-     * was written shows its bytes from then on; a line changed by a memory write shows its shown text only while its bytes stay the same.
+     * was written shows its bytes from then on; a line changed by an EUD write shows its shown text only while its bytes stay the same.
      * Every line shows its bytes while the presenter shows the original texts.
      *
      * @param line     the rotating line or {@link MessageLines#SYSTEM_LINE}
      * @param bytes    the line's bytes up to the first zero ({@link MessageLines#getLine}), not empty
-     * @param hostTime the host clock of the drawn frame in milliseconds
+     * @param hostTime the host clock of the client frame in milliseconds
      * @return the substitute, or {@code null} when the line shows its bytes
      */
     @Nullable MessageSubstitute findSubstitute(int line, byte @NotNull [] bytes, int hostTime) {
@@ -294,8 +318,9 @@ final class MessageAreaTexts implements MessageLines.TextListener {
      *         feed.
      */
     @Override
-    public void onTextWritten(MessageLines.@NotNull TextSource source, int sender, byte @NotNull [] line, int textStart, int firstLine,
-                              int lineCount) {
+    public void onTextWritten(MessageLines.@NotNull TextSource source, int sender,
+                              byte @NotNull [] line, int textStart,
+                              int firstLine, int lineCount) {
         boolean triggerText = source == MessageLines.TextSource.TRIGGER_TEXT;
         ShownChatText chat = triggerText ? null : this.chatTexts.takeLine(line);
 
@@ -335,8 +360,7 @@ final class MessageAreaTexts implements MessageLines.TextListener {
             }
 
             if (piece >= firstShownPiece) {
-                this.showParagraph(line, textStart, paragraphStart, end, firstLine, paragraphPiece, Math.max(paragraphPiece, firstShownPiece),
-                                   piece + 1);
+                this.showParagraph(line, textStart, paragraphStart, end, firstLine, paragraphPiece, Math.max(paragraphPiece, firstShownPiece), piece + 1);
             }
 
             paragraphStart = end;
@@ -357,8 +381,8 @@ final class MessageAreaTexts implements MessageLines.TextListener {
      * @param shownPiece     the index of the paragraph's first piece that is still shown
      * @param endPiece       the index after the paragraph's last piece
      */
-    private void showParagraph(byte @NotNull [] line, int textStart, int start, int end, int firstLine, int paragraphPiece, int shownPiece,
-                               int endPiece) {
+    private void showParagraph(byte @NotNull [] line, int textStart, int start, int end,
+                               int firstLine, int paragraphPiece, int shownPiece, int endPiece) {
         int paragraphTextStart = Math.max(start, Math.min(end, textStart));
 
         if (paragraphTextStart >= end) {
@@ -390,8 +414,8 @@ final class MessageAreaTexts implements MessageLines.TextListener {
      * @param shownPiece the index of the unit's first piece that is still shown
      * @param endPiece   the index after the unit's last piece
      */
-    private void showUnit(@NotNull ScrShownText shown, byte @NotNull [] line, int start, int textStart, int firstLine, int unitPiece, int shownPiece,
-                          int endPiece) {
+    private void showUnit(@NotNull ScrShownText shown, byte @NotNull [] line, int start, int textStart,
+                          int firstLine, int unitPiece, int shownPiece, int endPiece) {
         int firstShownLine = (firstLine + shownPiece) % MessageLines.ROTATING_LINES;
         String prefix = LegacyTextUtils.decode(line, start, textStart - start);
         Unit unit = new Unit(prefix, shown, this.lines.getStyle(firstShownLine), this.lines.getColor(firstShownLine));
@@ -424,7 +448,7 @@ final class MessageAreaTexts implements MessageLines.TextListener {
     }
 
     /**
-     * Called when a memory write ({@link MessageLines#writeByte}) changes a byte of a rotating line or of the system line.
+     * Called when an EUD write ({@link MessageLines#writeByte}) changes a byte of a rotating line or of the system line.
      *
      * @param line the rotating line or {@link MessageLines#SYSTEM_LINE}
      * @implSpec Forgets the message the line showed and, while the presenter presents map texts, watches the line's bytes from then on.
