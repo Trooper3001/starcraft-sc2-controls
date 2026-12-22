@@ -823,6 +823,7 @@ public final class ReadyRoomScreen extends GlueScreen {
                                                           this.getContext().getCanvas().getResources(),
                                                           this.getContext().getPortraitTables(),
                                                           VideoClipDecoder.of(this.getContext().getCanvas().getVideoDecoder()));
+                this.portraits[slot].setSkin(this.getContext().getCanvas().isHighDefinition() ? this.getContext().getCanvas().getSkin() : null);
             } catch (IOException | RuntimeException | LinkageError exception) {
                 LOGGER.warning("BRIEFING PORTRAITS UNAVAILABLE: " + exception.getMessage());
 

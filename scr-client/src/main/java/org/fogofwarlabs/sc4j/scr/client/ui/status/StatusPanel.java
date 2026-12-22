@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.status;
 
+import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.CommandInput;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.InterfaceSelection;
@@ -885,6 +886,10 @@ public final class StatusPanel {
 
             if (unit == null) {
                 continue;
+            }
+
+            if (next == FIRST_MULTI_SELECTION_CONTROL + UnitSelection.NATIVE_MAXIMUM_SELECTED) {
+                break;
             }
 
             Control control = this.getOrCreateControl(next++);

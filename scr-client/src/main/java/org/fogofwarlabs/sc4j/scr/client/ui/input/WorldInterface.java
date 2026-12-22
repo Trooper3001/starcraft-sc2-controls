@@ -1,5 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.input;
 
+import java.util.function.Predicate;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
+import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.camera.ViewJumps;
 import org.fogofwarlabs.sc4j.engine.client.command.*;
@@ -22,6 +25,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -34,6 +38,7 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -329,6 +334,7 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     private @Nullable Responses responses;
     private @Nullable BooleanSupplier altKey;
     private @Nullable ViewJumps viewJumps;
+    private @Nullable Unit lastBase;
 
     private final @NotNull ScrCommandType<ReplayHotkeyCommand> hotkeyType;
     private final @NotNull ScrCommandType<ReplayPositionCommand> minimapPingType;
@@ -1101,6 +1107,10 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
 
         this.picker.collect(left, top, right, bottom, this.candidates);
 
+        if (Sc2Controls.ENABLED) {
+            this.preferMobileCandidates();
+        }
+
         List<Unit> chosen = this.createSelectionFilter().filterBox(this.candidates);
 
         if (chosen.isEmpty()) {
@@ -1627,6 +1637,185 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     }
 
     /**
+     * Collects the visible larvae of every selected hatchery, up to the selection capacity.
+     */
+    private void addLarvae(@NotNull List<Unit> larvae, @NotNull UnitSpatialIndex index, @NotNull UnitPool pool) {
+        for (Unit hatchery : this.getSelectedUnits()) {
+            for (int poolIndex : index.findAllInRectangleUnexpanded(hatchery.getPositionX() - LARVA_SEARCH_RADIUS,
+                                                                    hatchery.getPositionY() - LARVA_SEARCH_RADIUS,
+                                                                    hatchery.getPositionX() + LARVA_SEARCH_RADIUS,
+                                                                    hatchery.getPositionY() + LARVA_SEARCH_RADIUS)) {
+                Unit larva = pool.getUnit(poolIndex);
+
+                if (larva.getUnitId() == ScrUnitIds.ZERG_LARVA && larva.getParentUnit() == hatchery && isShown(larva) &&
+                    larvae.size() < UnitSelection.MAXIMUM_SELECTED && !larvae.contains(larva)) {
+                    larvae.add(larva);
+                }
+            }
+        }
+    }
+
+    private static boolean isShown(@NotNull Unit unit) {
+        Sprite sprite = unit.getSpriteOrNull();
+
+        return sprite != null && (sprite.getFlags() & Sprite.FLAG_HIDDEN) == 0;
+    }
+
+    /**
+     * Finds the player's shown, completed units that pass a test, in creation order.
+     */
+    private @NotNull List<Unit> findOwnUnits(@NotNull Predicate<Unit> test) {
+        List<Unit> found = new ArrayList<>();
+        UnitPool pool = this.console.getView().getUnitSystem().getUnitPool();
+        int player = this.console.getPlayer();
+
+        if (pool == null || player < 0 || player >= PlayerTable.PLAYER_SLOTS) {
+            return found;
+        }
+
+        for (int index = pool.getFirstOwnerIndex(player); index != 0; index = pool.getNextOwnerIndex(index)) {
+            Unit unit = pool.getUnit(index);
+
+            if (isShown(unit) && !unit.isDestroyed() && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 && test.test(unit)) {
+                found.add(unit);
+            }
+        }
+
+        return found;
+    }
+
+    private int getTypeFlags(@NotNull Unit unit) {
+        return this.console.getView().requireGameData().getUnitTypes().getFlags(unit.getUnitId());
+    }
+
+    /**
+     * Handles a control group key of the SC2 controls.
+     *
+     * @param group     the group from {@code 0} through {@code 9}
+     * @param operation the native operation, or {@link UnitSelection#HOTKEY_SET_STEAL} or {@link UnitSelection#HOTKEY_APPEND_STEAL}
+     * @param now       a monotonic clock in milliseconds
+     * @return the effect of the key
+     */
+    public @NotNull CommandInput.Result handleSc2ControlGroup(int group, int operation, long now) {
+        boolean steal = operation == UnitSelection.HOTKEY_SET_STEAL || operation == UnitSelection.HOTKEY_APPEND_STEAL;
+        boolean assign = operation == CONTROL_GROUP_ASSIGN || operation == UnitSelection.HOTKEY_SET_STEAL;
+
+        if (!this.executesCommands || !steal) {
+            return this.handleControlGroupKey(group, assign, !assign && operation != CONTROL_GROUP_RECALL, false, now);
+        }
+
+        this.lastRecalledGroup = NO_GROUP;
+
+        if (this.console.getSelection().getCount() == 0 || this.console.isLocalSelection()) {
+            return CommandInput.Result.IGNORED;
+        }
+
+        this.console.followSynchronizedSelection();
+        this.issuer.submit(this.hotkeyType, new ReplayHotkeyCommand(operation, group));
+
+        return CommandInput.Result.COMMAND;
+    }
+
+    /**
+     * Selects the next idle worker and centers the camera on it, or selects every idle worker.
+     *
+     * @param all whether every idle worker is selected
+     */
+    public void selectIdleWorkers(boolean all) {
+        List<Unit> idle = this.findOwnUnits(unit -> (this.getTypeFlags(unit) & UnitTypeFlags.WORKER) != 0 &&
+                                                    unit.getPrimaryOrder() == ScrOrderIds.PLAYER_GUARD);
+
+        if (idle.isEmpty()) {
+            return;
+        }
+
+        this.cancelMode();
+
+        if (all) {
+            this.selectReplacing(idle.subList(0, Math.min(idle.size(), UnitSelection.MAXIMUM_SELECTED)), true);
+
+            return;
+        }
+
+        Unit next = idle.get((idle.indexOf(this.console.getSelection().getActiveUnit()) + 1) % idle.size());
+
+        this.selectReplacing(List.of(next), true);
+        this.centerOn(next);
+    }
+
+    /**
+     * Selects the player's army: every mobile unit but workers, larvae, eggs, Overlords, mines and hangar units, up to the selection capacity.
+     */
+    public void selectArmy() {
+        ScrSelectionRules rules = this.createSelectionRules();
+        List<Unit> army = this.findOwnUnits(unit -> (this.getTypeFlags(unit) & (UnitTypeFlags.WORKER | UnitTypeFlags.BUILDING)) == 0 &&
+                                                    !isSupportType(unit.getUnitId()) && rules.canJoinMultipleSelection(unit));
+
+        if (!army.isEmpty()) {
+            this.cancelMode();
+            this.selectReplacing(army.subList(0, Math.min(army.size(), UnitSelection.MAXIMUM_SELECTED)), true);
+        }
+    }
+
+    private static boolean isSupportType(int unitType) {
+        return switch (unitType) {
+            case ScrUnitIds.ZERG_LARVA, ScrUnitIds.ZERG_EGG, ScrUnitIds.ZERG_COCOON, ScrUnitIds.ZERG_LURKER_EGG, ScrUnitIds.ZERG_OVERLORD,
+                 ScrUnitIds.PROTOSS_INTERCEPTOR, ScrUnitIds.PROTOSS_SCARAB, ScrUnitIds.TERRAN_VULTURE_SPIDER_MINE,
+                 ScrUnitIds.TERRAN_NUCLEAR_MISSILE -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Centers the camera on the player's next Command Center, Nexus or Hatchery.
+     */
+    public void centerOnNextBase() {
+        List<Unit> bases = this.findOwnUnits(unit -> (this.getTypeFlags(unit) & UnitTypeFlags.RESOURCE_DEPOT) != 0);
+
+        if (!bases.isEmpty()) {
+            this.lastBase = bases.get((bases.indexOf(this.lastBase) + 1) % bases.size());
+
+            this.centerOn(this.lastBase);
+        }
+    }
+
+    /**
+     * @return whether any unit is selected
+     */
+    public boolean hasSelection() {
+        return this.console.getSelection().getCount() != 0;
+    }
+
+    /**
+     * Shows the card of the selection's next unit type.
+     */
+    public void chooseNextSubgroup() {
+        this.cancelMode();
+        this.console.getSelection().chooseNextSubgroup();
+    }
+
+    /**
+     * Centers the camera on the selected units.
+     */
+    public void centerOnSelection() {
+        List<Unit> units = this.getSelectedUnits();
+        ViewJumps jumps = this.viewJumps;
+
+        if (jumps != null && !units.isEmpty()) {
+            jumps.centerOn((int) units.stream().mapToInt(Unit::getPositionX).average().orElse(0),
+                           (int) units.stream().mapToInt(Unit::getPositionY).average().orElse(0));
+        }
+    }
+
+    private void centerOn(@NotNull Unit unit) {
+        ViewJumps jumps = this.viewJumps;
+
+        if (jumps != null) {
+            jumps.centerOn(unit.getPositionX(), unit.getPositionY());
+        }
+    }
+
+    /**
      * Collects visible larvae belonging to the active unit in spatial-query order, up to the selection capacity. Alt may recall a single larva
      * history; otherwise the selection is replaced with its response sound.
      *
@@ -1642,9 +1831,16 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
             return CommandInput.Result.IGNORED;
         }
 
+        List<Unit> larvae = new ArrayList<>();
+
+        if (Sc2Controls.ENABLED) {
+            this.addLarvae(larvae, index, pool);
+
+            return larvae.isEmpty() ? CommandInput.Result.IGNORED : this.selectReplacing(larvae, true);
+        }
+
         int activeMapX = active.getPositionX();
         int activeMapY = active.getPositionY();
-        List<Unit> larvae = new ArrayList<>();
 
         for (int poolIndex : index.findAllInRectangleUnexpanded(activeMapX - LARVA_SEARCH_RADIUS,
                                                                 activeMapY - LARVA_SEARCH_RADIUS,
@@ -1808,6 +2004,15 @@ public final class WorldInterface implements WorldOverlayState, LocalSelection, 
     private @NotNull ScrSelectionRules createSelectionRules() {
         return new ScrSelectionRules(this.console.getView(), this.console.getPlayer(), !this.executesCommands,
                                      this.console.getView().getLocalVision().getComparisonMask());
+    }
+
+    private void preferMobileCandidates() {
+        ScrSelectionRules rules = this.createSelectionRules();
+
+        if (this.candidates.stream().anyMatch(unit -> !UnitQueries.isGroundedBuilding(unit) && rules.isListable(unit) &&
+                                                      rules.canJoinMultipleSelection(unit))) {
+            this.candidates.removeIf(UnitQueries::isGroundedBuilding);
+        }
     }
 
     private @NotNull SelectionFilter<Unit> createSelectionFilter() {

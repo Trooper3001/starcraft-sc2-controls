@@ -360,6 +360,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     private final @NotNull InterfaceRenderer renderer;
     private final @NotNull VideoDecoder videoDecoder;
     private final @NotNull InterfaceAssets assets;
+    private @Nullable String skin;
     private final @NotNull String locale;
 
     private final @NotNull InterfaceFonts fonts;
@@ -749,9 +750,27 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
             return false;
         }
 
-        return this.resources.containsFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), null, normalizeImagePath(path)));
+        return this.resources.containsFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), this.skin, normalizeImagePath(path)));
     }
 
+
+    /**
+     * Sets the HD skin of the menu art; a file the skin lacks keeps its standard art.
+     *
+     * @param skin the skin folder, for example {@code Carbot}, or {@code null}
+     */
+    public void setSkin(@Nullable String skin) {
+        this.skin = skin;
+        this.assets.setSkin(skin);
+        this.releaseImages();
+    }
+
+    /**
+     * @return the HD skin folder of the menu art, or {@code null}
+     */
+    public @Nullable String getSkin() {
+        return this.skin;
+    }
 
     /**
      * Sets the asset set and fits the interface into the frame's surface: the interface ({@code 640} wide in SD and with the original aspect
@@ -912,7 +931,14 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @throws IOException if no variant exists
      */
     public byte @NotNull [] readVideo(@NotNull String path) throws IOException {
-        return this.readLocalized(normalizeImagePath(path));
+        String normalized = normalizeImagePath(path);
+
+        // The clips of a skin exist once, outside the folder of the smaller HD set.
+        if (this.skin != null && this.isHighDefinition() && this.resources.containsFile(this.skin + "/" + normalized)) {
+            return this.resources.readFile(this.skin + "/" + normalized);
+        }
+
+        return this.readLocalized(normalized);
     }
 
     /**
@@ -943,7 +969,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @throws IOException if no variant exists
      */
     public byte @NotNull [] readLocalized(@NotNull String path) throws IOException {
-        return this.resources.readFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), null, this.locale, path));
+        return this.resources.readFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), this.skin, this.locale, path));
     }
 
     /**

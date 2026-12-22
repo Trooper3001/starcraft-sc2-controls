@@ -124,7 +124,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
      */
     public static @NotNull ClassicUnitPointerRegion createInterfaceSelectionRegion(@NotNull UnitPool pool, @NotNull LocalInterfaceState state) {
         return new ClassicUnitPointerRegion(pool,
-                                            LocalInterfaceState.INTERFACE_SELECTION_ADDRESS, LocalSelection.CAPACITY,
+                                            LocalInterfaceState.INTERFACE_SELECTION_ADDRESS, UnitSelection.NATIVE_MAXIMUM_SELECTED,
                                             state::getInterfaceSelectedPoolIndex,
                                             state::setInterfaceSelectedPoolIndexRaw);
     }
@@ -138,7 +138,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
      * @return the created {@link ClassicUnitPointerRegion} instance
      */
     public static @NotNull ClassicUnitPointerRegion createPlayerSelectionRegion(@NotNull UnitPool pool, @NotNull UnitSelection selection) {
-        int perPlayer = UnitSelection.MAXIMUM_SELECTED;
+        int perPlayer = UnitSelection.NATIVE_MAXIMUM_SELECTED;
 
         return new ClassicUnitPointerRegion(pool,
                                             PLAYER_SELECTIONS, PlayerTable.PLAYABLE_PLAYER_SLOTS * perPlayer,
@@ -157,7 +157,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
      */
     public static @NotNull ClassicUnitPointerRegion createLocalSelectionRegion(@NotNull UnitPool pool, @NotNull Supplier<LocalSelection> selection) {
         return new ClassicUnitPointerRegion(pool,
-                                            LOCAL_SELECTION, LocalSelection.CAPACITY,
+                                            LOCAL_SELECTION, UnitSelection.NATIVE_MAXIMUM_SELECTED,
                                             slot -> selection.get().getSelectedPoolIndex(slot),
                                             (slot, poolIndex) -> selection.get().setSelectedPoolIndexRaw(slot, poolIndex));
     }

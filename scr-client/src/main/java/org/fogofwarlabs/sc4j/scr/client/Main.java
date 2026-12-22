@@ -1,5 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.client.ui.input.Sc2CommandKeys;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.base.log.Logger;
@@ -534,7 +537,7 @@ public final class Main implements PresentationSink {
     /**
      * The number of camera slots (F2, F3, F4).
      */
-    private static final int CAMERA_SLOT_COUNT = 3;
+    private static final int CAMERA_SLOT_COUNT = 8;
     /**
      * The alignment of a centered camera position in pixels.
      */
@@ -9122,6 +9125,42 @@ public final class Main implements PresentationSink {
      * @return {@code true} if a command button took the hotkey, {@code false} otherwise
      */
     private boolean pressCommandHotkey(@NotNull Hotkey hotkey, boolean queued) {
+        return this.pressCommandHotkey(hotkey, queued, false);
+    }
+
+    /**
+     * Presses the command-card button of a key of the SC2 controls. A held key repeats only production. With a Hatchery selected the larva keys
+     * without a button of their own select the larvae.
+     *
+     * @param character the lower-case letter, the digit or the space the key types
+     * @param queued    whether the command is queued (Shift)
+     * @param repeat    whether the key is held
+     * @return {@code true} if a command button took the key, {@code false} otherwise
+     */
+    boolean pressSc2Command(char character, boolean queued, boolean repeat) {
+        if (!this.isConsoleShown() || this.worldInterface == null) {
+            return false;
+        }
+
+        Hotkey hotkey = CommandCardButtons.findHotkey(character);
+
+        if (hotkey != null && this.pressCommandHotkey(hotkey, queued, repeat)) {
+            return true;
+        }
+
+        Hotkey larva = CommandCardButtons.findHotkey(' ');
+
+        if (repeat || larva == null || Sc2CommandKeys.LARVA_KEYS.indexOf(character) < 0) {
+            return false;
+        }
+
+        int slot = this.worldInterface.getCommandButtons().findSlot(larva);
+        ButtonDefinition button = slot == CommandCardButtons.NO_SLOT ? null : this.requireConsoleModel().getCommandCard().getButton(slot);
+
+        return button != null && button.getAction() == ButtonAction.SELECT_LARVA && this.pressCommandHotkey(larva, queued, false);
+    }
+
+    private boolean pressCommandHotkey(@NotNull Hotkey hotkey, boolean queued, boolean repeat) {
         ConsoleLayout layout = this.requireConsoleView().getLayout();
 
         if (layout != null && !this.consoleView.isConsoleDialogShown(layout.getCommandButtons())) {
@@ -9132,6 +9171,14 @@ public final class Main implements PresentationSink {
 
         if (slot == CommandCardButtons.NO_SLOT) {
             return false;
+        }
+
+        if (repeat) {
+            ButtonDefinition button = this.requireConsoleModel().getCommandCard().getButton(slot);
+
+            if (button == null || button.getAction() != ButtonAction.TRAIN && button.getAction() != ButtonAction.UNIT_MORPH) {
+                return false;
+            }
         }
 
         // The hotkey presses the button like a mouse press; the command runs at the release 20 ms later (HotkeyPress), or at once when the key is

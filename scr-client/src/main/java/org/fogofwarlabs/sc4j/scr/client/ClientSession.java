@@ -1203,7 +1203,7 @@ public final class ClientSession implements AutoCloseable {
                                                     boolean hasGameSeed, int gameSeed, @Nullable String locale) throws IOException {
         nameComputers(setup, installation.getResources(), gameDirectory, locale);
 
-        return startLive(work, gameDirectory, installation, sessionPath, new LiveGame(setup, hasGameSeed ? gameSeed : readUnixTime()), locale);
+        return startLive(work, gameDirectory, installation, sessionPath, new LiveGame(setup, hasGameSeed ? gameSeed : Integer.getInteger("sc4j.seed", readUnixTime())), locale);
     }
 
     private static @NotNull ClientSession startLive(@NotNull WorkScope work, @NotNull Path gameDirectory, @NotNull ScrInstallation installation,

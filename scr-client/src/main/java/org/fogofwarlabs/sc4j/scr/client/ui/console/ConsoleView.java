@@ -1,5 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
+import java.util.HashMap;
+import java.util.ArrayList;
+import org.fogofwarlabs.sc4j.scr.client.ui.input.Sc2CommandKeys;
+import org.fogofwarlabs.sc4j.scr.client.ui.input.Sc2Keys;
+import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.engine.client.cursor.CursorContext;
@@ -313,6 +320,22 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
     private static final int UNRESOLVED_BUTTON_COLOR = 0xFF40FFFF;
 
     /**
+     * The control group bar: one cell per used group, above the selection panel, with the bottom edge this far above its first unit box.
+     */
+    private static final int GROUP_CELL_WIDTH = 33;
+    private static final int GROUP_CELL_HEIGHT = 25;
+    private static final int GROUP_CELL_GAP = 2;
+    private static final int GROUP_BAR_DISTANCE = 47;
+    private static final int GROUP_ICON_HEIGHT = 20;
+    private static final int GROUP_FILL_COLOR = 0x101010C8;
+    private static final int GROUP_BORDER_COLOR = 0x808080FF;
+    private static final int GROUP_SELECTED_COLOR = 0x40FF40FF;
+    /**
+     * The upward move of the mode prompt while the bar shows a group.
+     */
+    private static final int GROUP_PROMPT_SHIFT = 26;
+
+    /**
      * {@code UnitPortraits} {@code 0}: no portrait.
      */
     private static final int PORTRAITS_NONE = 0;
@@ -469,6 +492,9 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
     private static final int QUEUE_TRUE_TYPE_SHIFT_Y = -3;
 
     private static final int WHITE_RGBA = 0xFFFFFFFF;
+    private static final char ESCAPE_KEY = 27;
+    private static final int LABEL_FILL_COLOR = 0x000000B0;
+    private static final int LABEL_TEXT_COLOR_CODE = 4;
     /**
      * Minimap timer {@code 1}: the full refresh every {@code 1000} ms, every {@code 2000} ms in a multiplayer game, where each turn step
      * also refreshes it.
@@ -1031,6 +1057,7 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
     private final @NotNull PlayerColorMode playerColorMode;
 
     private @NotNull HotkeyProfile hotkeyProfile;
+    private boolean groupBarShown;
     private final @NotNull HotkeyPress hotkeyPress;
 
     private final @NotNull StatusPanel statusPanel;
@@ -1771,6 +1798,16 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
      * @param overrides the keys by {@code stat_txt} id
      */
     public void setHotkeyProfile(@NotNull String name, @NotNull Map<Integer, Integer> overrides) {
+        if (Sc2Controls.ENABLED && !HotkeyProfile.NO_HOTKEYS.equals(name)) {
+            Map<Integer, Integer> keys = new HashMap<>(Sc2CommandKeys.getKeys());
+
+            keys.putAll(overrides);
+
+            this.hotkeyProfile = new HotkeyProfile(this.text, HotkeyProfile.DEVICE, keys);
+
+            return;
+        }
+
         this.hotkeyProfile = new HotkeyProfile(this.text, name, overrides);
     }
 
@@ -2738,6 +2775,7 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
             }
 
             this.drawSelection(model, console, loaded);
+            this.drawControlGroups(model, console, loaded);
             this.drawPortrait(model, console);
             this.drawConsoleButtons(console, loaded);
 
@@ -3415,6 +3453,168 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
         this.gameCursor.place(loaded, ScrCursorUtils.getPictureName(context), screenX, screenY, console.getScale(), milliseconds);
     }
 
+    /**
+     * Draws the key of a command button in the bottom right corner of its icon.
+     */
+    private void drawCommandKey(@NotNull ConsoleModel model, @NotNull ConsoleLayout console, @NotNull DialogLayout.Control control,
+                                @NotNull ButtonDefinition button) {
+        String value = this.hotkeyProfile.getButtonString(model.getView(), button);
+        char key = value.isEmpty() ? 0 : value.charAt(0);
+        String label = key == ' ' ? "Space" : key == ESCAPE_KEY ? "Esc" : key > ' ' ? String.valueOf(Character.toUpperCase(key)) : "";
+
+        if (!label.isEmpty()) {
+            this.drawOutlinedText(console, label, control.getX() + control.getWidth() - 3, control.getY() + control.getHeight() - 2);
+        }
+    }
+
+    /**
+     * Draws small text with a dark shadow, its bottom right corner at an interface position.
+     */
+    private void drawOutlinedText(@NotNull ConsoleLayout console, @NotNull String value, float right, float bottom) {
+        InterfaceFont font = this.smallFont;
+        float width = font.measure(value, true);
+        float height = font.getMeasuredHeight(value);
+        float x = right - width;
+        float y = bottom - height;
+
+        this.renderer.fillRectangle(console.toScreenX(x - 1), console.toScreenY(y),
+                                    (width + 2) * console.getScale(), height * console.getScale(),
+                                    LABEL_FILL_COLOR);
+        InterfaceText.drawAt(this.renderer, console, font, value, x, y, right + 2, LABEL_TEXT_COLOR_CODE);
+    }
+
+    /**
+     * Finds the living own units of a control group.
+     */
+    private static @NotNull List<Unit> findGroupUnits(@NotNull ConsoleModel model, int group) {
+        UnitSelection selections = model.getView().getSelection();
+        UnitPool pool = model.getView().getUnitSystem().getUnitPool();
+        List<Unit> units = new ArrayList<>();
+        int player = model.getPlayer();
+
+        if (selections == null || pool == null || player < 0 || player >= PlayerTable.PLAYER_SLOTS) {
+            return units;
+        }
+
+        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            int handle = selections.getControlGroupHandle(player, group, position);
+
+            if (handle == 0) {
+                break;
+            }
+
+            Unit unit = pool.resolveHandle(handle);
+
+            if (unit != null && unit.getSpriteOrNull() != null && unit.getOwnerIndex() == player) {
+                units.add(unit);
+            }
+        }
+
+        return units;
+    }
+
+    /**
+     * Draws the control group bar: for every group with units its key, the icon of its most frequent unit type and its unit count. The groups
+     * of the selected units have a bright frame.
+     */
+    private void drawControlGroups(@NotNull ConsoleModel model, @NotNull ConsoleLayout console, @NotNull InterfaceAssets loaded) throws IOException {
+        this.groupBarShown = false;
+
+        if (!Sc2Controls.ENABLED || this.layoutReplay || model.getPerspective() == CommandCard.Perspective.NATIVE_REPLAY) {
+            return;
+        }
+
+        DialogLayout.Control anchor = console.getSelectionPanel().getControl(FIRST_GROUP_SLOT);
+        float scale = console.getScale();
+        float x = anchor.getX();
+        float y = anchor.getY() - GROUP_BAR_DISTANCE - GROUP_CELL_HEIGHT;
+        Unit active = model.getSelection().getActiveUnit();
+
+        for (int group : Sc2Keys.getGroupOrder()) {
+            List<Unit> units = findGroupUnits(model, group);
+
+            if (units.isEmpty()) {
+                continue;
+            }
+
+            Map<Integer, Integer> counts = new HashMap<>();
+            int shownType = units.getFirst().getUnitId();
+
+            for (Unit unit : units) {
+                int count = counts.merge(unit.getUnitId(), 1, Integer::sum);
+
+                if (count > counts.getOrDefault(shownType, 0)) {
+                    shownType = unit.getUnitId();
+                }
+            }
+
+            this.renderer.fillRectangle(console.toScreenX(x), console.toScreenY(y), GROUP_CELL_WIDTH * scale, GROUP_CELL_HEIGHT * scale, GROUP_FILL_COLOR);
+
+            int frame = model.getView().requireGameData().getCommandIcon(shownType);
+
+            if (frame < loaded.getSheetFrameCount(ICON_SHEET) || loaded.isAddedSheetFrame(ICON_SHEET, frame)) {
+                InterfaceAssets.ScaledImage image = this.getSheetImage(loaded, ICON_SHEET, frame);
+                float ratio = Math.min(1, Math.min((float) GROUP_ICON_HEIGHT / image.getInterfaceHeight(),
+                                                   (float) (GROUP_CELL_WIDTH - 9) / image.getInterfaceWidth()));
+                float width = image.getInterfaceWidth() * ratio;
+                float height = image.getInterfaceHeight() * ratio;
+
+                this.painter.begin(console, loaded);
+                this.painter.drawImageFrame(this.painter.getSheetFrame(ICON_SHEET, frame, TINT_NORMAL),
+                                            x + GROUP_CELL_WIDTH - width - 1, y + (GROUP_CELL_HEIGHT - height) / 2,
+                                            width, height,
+                                            WHITE_RGBA);
+            }
+
+            boolean selected = active != null && units.contains(active);
+
+            this.renderer.drawRectangle(console.toScreenX(x), console.toScreenY(y), GROUP_CELL_WIDTH * scale, GROUP_CELL_HEIGHT * scale,
+                                        Math.max(1, scale * 0.7f), selected ? GROUP_SELECTED_COLOR : GROUP_BORDER_COLOR);
+
+            String label = Sc2Keys.getGroupLabel(group);
+
+            this.drawOutlinedText(console, label, x + 3 + this.smallFont.measure(label, true), y + 2 + this.smallFont.getMeasuredHeight(label));
+
+            if (units.size() > 1) {
+                this.drawOutlinedText(console, Integer.toString(units.size()), x + GROUP_CELL_WIDTH - 3, y + GROUP_CELL_HEIGHT - 1);
+            }
+
+            x                 += GROUP_CELL_WIDTH + GROUP_CELL_GAP;
+            this.groupBarShown = true;
+        }
+    }
+
+    /**
+     * Moves the mode prompt above the control group bar.
+     */
+    private @NotNull InterfaceTransform getPromptTransform(@NotNull ConsoleLayout console) {
+        if (!this.groupBarShown) {
+            return console;
+        }
+
+        return new InterfaceTransform() {
+            @Override
+            public float getScale() {
+                return console.getScale();
+            }
+
+            @Override
+            public float getLogicalWidth() {
+                return console.getLogicalWidth();
+            }
+
+            @Override
+            public float toScreenX(float x) {
+                return console.toScreenX(x);
+            }
+
+            @Override
+            public float toScreenY(float y) {
+                return console.toScreenY(y - GROUP_PROMPT_SHIFT);
+            }
+        };
+    }
+
     private void drawCommandCard(@NotNull ConsoleModel model, @NotNull ConsoleLayout console, @NotNull InterfaceAssets loaded) throws IOException {
         DialogLayout buttons = console.getCommandButtons();
 
@@ -3461,6 +3661,10 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
                                     control.getX(), control.getY(),
                                     WHITE_RGBA);
                 this.drawCommandIconShifted(console, loaded, control, frame, tint, pressShift, pressShift);
+
+                if (Sc2Controls.ENABLED) {
+                    this.drawCommandKey(model, console, control, button);
+                }
             } else {
                 // Replay icons are shifted: 386/387 by (-2, 3), 388 by (-4, 3), 389 by (-3, 3).
                 int shiftX = frame == REPLAY_FAST_ICON
@@ -3576,7 +3780,7 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
             return;
         }
 
-        this.drawControlText(console,
+        this.drawControlText(this.getPromptTransform(console),
                              textBox.getLayout().getControl(MODE_PROMPT_CONTROL),
                              dialog.getControlString(prompt, strings::get),
                              this.normalFont,

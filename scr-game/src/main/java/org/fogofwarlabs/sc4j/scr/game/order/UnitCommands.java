@@ -376,6 +376,9 @@ public final class UnitCommands {
     }
 
 
+    private static final int TILE_PIXELS = 32;
+    private static final int ENERGY_FRACTION_BITS = 8;
+
     private final @NotNull Game game;
 
     private final @NotNull SelectedUnits selectedUnits;
@@ -435,6 +438,124 @@ public final class UnitCommands {
     }
 
     /**
+     * Finds the selected unit nearest to a site that can take a construction order.
+     *
+     * @param selection the selections
+     * @param owner     the command player
+     * @param orderId   the construction order
+     * @param unitType  the building type
+     * @param tileX     the horizontal tile of the site
+     * @param tileY     the vertical tile of the site
+     * @return the builder, or {@code null} if no selected unit can build
+     */
+    private @Nullable Unit findNearestBuilder(@NotNull UnitSelection selection, int owner, int orderId, int unitType, int tileX, int tileY) {
+        Unit nearest = null;
+        long nearestDistance = Long.MAX_VALUE;
+
+        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            Unit unit = selection.getSelectedUnit(owner, position);
+
+            if (unit == null) {
+                break;
+            }
+
+            if (unit.isDestroyed() || unit.getOwnerIndex() != owner || UnitQueries.isGroundedBuilding(unit) ||
+                isBuilding(unit) ||
+                !this.game.getUnitOrderEligibility().canPlace(unit, orderId, unitType, owner)) {
+                continue;
+            }
+
+            long distance = getSquaredDistance(unit, tileX * TILE_PIXELS, tileY * TILE_PIXELS);
+
+            if (distance < nearestDistance) {
+                nearest         = unit;
+                nearestDistance = distance;
+            }
+        }
+
+        return nearest;
+    }
+
+    /**
+     * Checks whether a worker constructs a building or is on its way to a site.
+     */
+    private static boolean isBuilding(@NotNull Unit unit) {
+        return switch (unit.getPrimaryOrder()) {
+            case ScrOrderIds.CONSTRUCTING_BUILDING, ScrOrderIds.PLACE_BUILDING, ScrOrderIds.PLACE_PROTOSS_BUILDING,
+                 ScrOrderIds.CREATE_PROTOSS_BUILDING, ScrOrderIds.DRONE_START_BUILD, ScrOrderIds.DRONE_BUILD -> true;
+            default -> false;
+        };
+    }
+
+    private static long getSquaredDistance(@NotNull Unit unit, int positionX, int positionY) {
+        long deltaX = unit.getPositionX() - positionX;
+        long deltaY = unit.getPositionY() - positionY;
+
+        return deltaX * deltaX + deltaY * deltaY;
+    }
+
+    /**
+     * Checks whether an order is a spell one caster of a selection casts alone.
+     *
+     * @param orderId the order
+     * @return {@code true} for an order at a target that one unit casts, {@code false} otherwise
+     */
+    private static boolean isSingleCasterOrder(int orderId) {
+        return switch (orderId) {
+            case ScrOrderIds.CAST_LOCKDOWN, ScrOrderIds.CAST_DARK_SWARM, ScrOrderIds.CAST_PARASITE, ScrOrderIds.CAST_SPAWN_BROODLINGS,
+                 ScrOrderIds.CAST_EMP_SHOCKWAVE, ScrOrderIds.NUKE_PAINT, ScrOrderIds.PLACE_MINE, ScrOrderIds.CAST_RECALL,
+                 ScrOrderIds.CAST_SCANNER_SWEEP, ScrOrderIds.CAST_DEFENSIVE_MATRIX, ScrOrderIds.CAST_PSIONIC_STORM, ScrOrderIds.CAST_IRRADIATE,
+                 ScrOrderIds.CAST_PLAGUE, ScrOrderIds.CAST_CONSUME, ScrOrderIds.CAST_ENSNARE, ScrOrderIds.CAST_STASIS_FIELD,
+                 ScrOrderIds.CAST_HALLUCINATION, ScrOrderIds.CAST_RESTORATION, ScrOrderIds.CAST_DISRUPTION_WEB, ScrOrderIds.CAST_MIND_CONTROL,
+                 ScrOrderIds.CAST_FEEDBACK, ScrOrderIds.CAST_OPTICAL_FLARE, ScrOrderIds.CAST_MAELSTROM, ScrOrderIds.FIRE_YAMATO_GUN,
+                 ScrOrderIds.CAST_INFESTATION -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Finds the caster of a spell: the nearest selected unit with enough energy that casts nothing yet, else the nearest one that casts.
+     *
+     * @param selection the selections
+     * @param owner     the command player
+     * @param orderId   the spell order
+     * @param target    the target unit, or {@code null} for a ground target
+     * @param positionX the horizontal target position
+     * @param positionY the vertical target position
+     * @return the caster, or {@code null} if no selected unit can cast the spell
+     */
+    private @Nullable Unit findCaster(@NotNull UnitSelection selection, int owner, int orderId, @Nullable Unit target, int positionX, int positionY) {
+        int technology = this.game.requireGameData().getOrderTypes().getTechnology(orderId);
+        int cost = technology == ScrTechIds.NONE ? 0 : this.game.requireGameData().getTechTypes().getEnergyCost(technology) << ENERGY_FRACTION_BITS;
+        Unit nearest = null;
+        boolean nearestCasting = true;
+        long nearestDistance = Long.MAX_VALUE;
+
+        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            Unit unit = selection.getSelectedUnit(owner, position);
+
+            if (unit == null) {
+                break;
+            }
+
+            if (this.checkExplicitOrder(unit, orderId, owner, target) != ActionVerdict.ALLOWED || !this.game.getUnitEnergy().hasEnergy(unit, cost)) {
+                continue;
+            }
+
+            boolean casting = isSingleCasterOrder(unit.getPrimaryOrder());
+            long distance = getSquaredDistance(unit, positionX, positionY);
+
+            if (nearest == null || nearestCasting && !casting || nearestCasting == casting && distance < nearestDistance) {
+                nearest         = unit;
+                nearestCasting  = casting;
+                nearestDistance = distance;
+            }
+        }
+
+        return nearest;
+    }
+
+    /**
      * Validates a building command of the single selected builder of the request's player: landing, Nydus exit and flag beacon orders are issued
      * at the site directly. The other construction orders go through the player actions with the command's request and order at the footprint
      * center of the tiles ({@link PlayerActions#build(ActionRequest, org.fogofwarlabs.sc4j.engine.entity.Unit, UnitType, int, int, OrderType)}),
@@ -459,8 +580,13 @@ public final class UnitCommands {
         int owner = request.getPlayer().getIndex();
         UnitSelection selection = this.game.requireSelection();
         Unit builder = selection.getSelectedUnit(owner, 0);
+        boolean chosen = Sc2Controls.ENABLED && builder != null && selection.getSelectedUnit(owner, 1) != null;
 
-        if (builder == null || selection.getSelectedUnit(owner, 1) != null || builder.getOwnerIndex() != owner) {
+        if (chosen) {
+            builder = this.findNearestBuilder(selection, owner, orderId, unitType, tileX, tileY);
+        }
+
+        if (builder == null || !chosen && selection.getSelectedUnit(owner, 1) != null || builder.getOwnerIndex() != owner) {
             return false;
         }
 
@@ -758,6 +884,18 @@ public final class UnitCommands {
 
         this.commandState.start(CommandForm.EXPLICIT, targetUnitType, canBeObstructed, instructionLimit);
         this.groupTarget.setOperand(operand);
+
+        if (Sc2Controls.ENABLED && isSingleCasterOrder(orderId)) {
+            Unit caster = this.findCaster(selection, request.getPlayer().getIndex(), orderId, target, positionX, positionY);
+
+            if (caster != null) {
+                // A caster that is still casting takes the spell after the current one.
+                boolean queued = queue || isSingleCasterOrder(caster.getPrimaryOrder());
+
+                return this.giveGroupOrder(request, selection, orderType, queued,
+                                           (group, unit) -> Unit.of(unit) == caster ? this.resolveOrder(group, unit) : null);
+            }
+        }
 
         return this.giveGroupOrder(request, selection, orderType, queue, this.orderResolver);
     }

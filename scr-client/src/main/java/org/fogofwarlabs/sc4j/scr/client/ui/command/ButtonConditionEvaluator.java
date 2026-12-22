@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.StatusButtonPanel;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
@@ -9,6 +10,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonCondition;
 import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.resource.CarryingFlags;
@@ -158,7 +160,7 @@ public final class ButtonConditionEvaluator {
                 int type = active.getUnitId();
 
                 if (selection.getCount() > 1 && type != ScrUnitIds.ZERG_LARVA && type != ScrUnitIds.ZERG_MUTALISK &&
-                    type != ScrUnitIds.ZERG_HYDRALISK) {
+                    type != ScrUnitIds.ZERG_HYDRALISK && !isSharedProducer(active)) {
                     yield HIDDEN;
                 }
 
@@ -170,7 +172,7 @@ public final class ButtonConditionEvaluator {
                 for (int slot = 0; slot < InterfaceSelection.CAPACITY; slot++) {
                     Unit unit = selection.getUnit(slot);
 
-                    if (unit == null) {
+                    if (unit == null || isOtherSubgroup(selection, unit)) {
                         continue;
                     }
 
@@ -210,7 +212,7 @@ public final class ButtonConditionEvaluator {
                 for (int slot = 0; slot < InterfaceSelection.CAPACITY; slot++) {
                     Unit unit = selection.getUnit(slot);
 
-                    if (unit == null) {
+                    if (unit == null || isOtherSubgroup(selection, unit)) {
                         continue;
                     }
 
@@ -365,6 +367,27 @@ public final class ButtonConditionEvaluator {
         };
     }
 
+    /**
+     * Checks whether the active unit of a selection of several units shows its production: a building shares the queue with the other selected
+     * ones, and one of several workers builds.
+     */
+    private boolean isSharedProducer(@NotNull Unit active) {
+        return Sc2Controls.ENABLED && (UnitQueries.isGroundedBuilding(active) || this.isWorker(active));
+    }
+
+    private boolean isWorker(@NotNull Unit unit) {
+        return (this.view.requireGameData().getUnitTypes().getFlags(unit.getUnitId()) & UnitTypeFlags.WORKER) != 0;
+    }
+
+    /**
+     * Checks whether a selected unit belongs to another subgroup than the one whose card shows.
+     */
+    private static boolean isOtherSubgroup(@NotNull InterfaceSelection selection, @NotNull Unit unit) {
+        Unit active = selection.getActiveUnit();
+
+        return Sc2Controls.ENABLED && active != null && active.getUnitId() != unit.getUnitId();
+    }
+
     private int evaluateAnySelectedUnit(@NotNull InterfaceSelection selection, @NotNull Predicate<Unit> test) {
         for (int slot = 0; slot < InterfaceSelection.CAPACITY; slot++) {
             Unit unit = selection.getUnit(slot);
@@ -412,7 +435,7 @@ public final class ButtonConditionEvaluator {
         for (int slot = 0; slot < InterfaceSelection.CAPACITY; slot++) {
             Unit unit = selection.getUnit(slot);
 
-            if (unit == null) {
+            if (unit == null || isOtherSubgroup(selection, unit)) {
                 continue;
             }
 
@@ -448,7 +471,7 @@ public final class ButtonConditionEvaluator {
         for (int slot = 0; slot < InterfaceSelection.CAPACITY; slot++) {
             Unit unit = selection.getUnit(slot);
 
-            if (unit == null) {
+            if (unit == null || isOtherSubgroup(selection, unit)) {
                 continue;
             }
 
@@ -491,7 +514,7 @@ public final class ButtonConditionEvaluator {
                                       @NotNull Unit active,
                                       int @NotNull [] structures,
                                       boolean terran) {
-        if (selection.getCount() != 1) {
+        if (selection.getCount() != 1 && !(Sc2Controls.ENABLED && this.isWorker(active))) {
             return HIDDEN;
         }
 

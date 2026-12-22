@@ -61,7 +61,7 @@ public final class SelectionImages implements LocalSnapshotContributor {
     /**
      * The number of health bar nodes.
      */
-    public static final int HEALTH_BAR_CAPACITY = 12;
+    public static final int HEALTH_BAR_CAPACITY = UnitSelection.MAXIMUM_SELECTED;
     /**
      * The circle colour of the local player's units, and of every player's units in a replay except the neutral player.
      */

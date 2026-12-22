@@ -1,5 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonSetTable;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.command.Selection;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
@@ -29,12 +34,15 @@ public final class InterfaceSelection implements Selection {
      */
     public static final int CAPACITY = UnitSelection.MAXIMUM_SELECTED;
 
+    private static final int NO_SUBGROUP = -1;
+
     private final @NotNull ScrUnitTypeView unitTypes;
 
     private final @Nullable Unit @NotNull [] units;
     private int count;
     private int player;
     private @Nullable Unit activeUnit;
+    private int subgroupType;
 
     private int selectionCount;
     private int changeCount;
@@ -51,6 +59,8 @@ public final class InterfaceSelection implements Selection {
         this.count      = 0;
         this.player     = 0;
         this.activeUnit = null;
+
+        this.subgroupType = NO_SUBGROUP;
 
         this.selectionCount = 0;
         this.changeCount    = 0;
@@ -204,7 +214,7 @@ public final class InterfaceSelection implements Selection {
      */
     public void set(int player, @NotNull Unit @NotNull ... units) {
         if (units.length > CAPACITY) {
-            throw Exceptions.newIllegalArgumentException("A selection holds at most twelve units.");
+            throw Exceptions.newIllegalArgumentException("The selection holds too many units.");
         }
 
         this.player = player;
@@ -238,10 +248,14 @@ public final class InterfaceSelection implements Selection {
     private void chooseActiveUnit() {
         Unit active = null;
 
+        if (Sc2Controls.ENABLED && !this.hasType(this.subgroupType)) {
+            this.subgroupType = NO_SUBGROUP;
+        }
+
         for (int slot = 0; slot < CAPACITY; slot++) {
             Unit candidate = this.units[slot];
 
-            if (candidate == null) {
+            if (candidate == null || this.subgroupType != NO_SUBGROUP && candidate.getUnitId() != this.subgroupType) {
                 continue;
             }
 
@@ -262,12 +276,70 @@ public final class InterfaceSelection implements Selection {
                 continue;
             }
 
+            if (Sc2Controls.ENABLED && this.isFighter(candidate) != this.isFighter(active)) {
+                if (this.isFighter(candidate)) {
+                    active = candidate;
+                }
+
+                continue;
+            }
+
             if (UnitQueries.getRank(this.unitTypes, candidate) > UnitQueries.getRank(this.unitTypes, active)) {
                 active = candidate;
             }
         }
 
         this.activeUnit = active;
+    }
+
+    /**
+     * Makes the next unit type of the selection the active subgroup, in slot order.
+     */
+    public void chooseNextSubgroup() {
+        if (this.activeUnit == null) {
+            return;
+        }
+
+        List<Integer> types = new ArrayList<>();
+
+        for (Unit unit : this.units) {
+            if (unit != null && !types.contains(unit.getUnitId())) {
+                types.add(unit.getUnitId());
+            }
+        }
+
+        this.subgroupType = types.get((types.indexOf(this.activeUnit.getUnitId()) + 1) % types.size());
+
+        this.chooseActiveUnit();
+    }
+
+    private boolean hasType(int unitType) {
+        for (Unit unit : this.units) {
+            if (unit != null && unit.getUnitId() == unitType) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Checks whether a unit leads a mixed selection ahead of casters, transports and workers: its own card has the attack button.
+     */
+    private boolean isFighter(@NotNull Unit unit) {
+        int set = unit.getCurrentButtonSet();
+
+        if (set < 0 || set >= ButtonSetTable.SET_COUNT || (this.unitTypes.getFlags(unit.getUnitId()) & UnitTypeFlags.WORKER) != 0) {
+            return false;
+        }
+
+        for (ButtonDefinition button : ButtonSetTable.getButtons(set)) {
+            if (button.getAction() == ButtonAction.ATTACK) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -315,7 +387,13 @@ public final class InterfaceSelection implements Selection {
      */
     public void select(int player, @NotNull Unit @NotNull ... units) {
         if (units.length > CAPACITY) {
-            throw Exceptions.newIllegalArgumentException("A selection holds at most twelve units.");
+            throw Exceptions.newIllegalArgumentException("The selection holds too many units.");
+        }
+
+        for (Unit unit : units) {
+            if (!this.contains(unit)) {
+                this.subgroupType = NO_SUBGROUP;
+            }
         }
 
         int[] slots = new int[CAPACITY];

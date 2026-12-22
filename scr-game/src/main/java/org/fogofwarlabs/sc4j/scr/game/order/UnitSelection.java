@@ -51,7 +51,19 @@ public final class UnitSelection implements SnapshotContributor {
     /**
      * The most units one selection holds.
      */
-    public static final int MAXIMUM_SELECTED = 12;
+    public static final int MAXIMUM_SELECTED = Sc2Controls.ENABLED ? Sc2Controls.MAXIMUM_SELECTED : 12;
+    /**
+     * The units one selection or record holds in the native memory layout and in saved games.
+     */
+    public static final int NATIVE_MAXIMUM_SELECTED = 12;
+    /**
+     * Sets a control group and takes its units out of every other control group.
+     */
+    public static final int HOTKEY_SET_STEAL = 3;
+    /**
+     * Appends to a control group and takes the units out of every other control group.
+     */
+    public static final int HOTKEY_APPEND_STEAL = 4;
 
     /**
      * The control groups {@code 0..9} of the hotkey command.
@@ -139,7 +151,7 @@ public final class UnitSelection implements SnapshotContributor {
      * @return {@code true} if the offset lies in the hotkey records, {@code false} otherwise
      */
     public static boolean hasContextOffset(int contextOffset) {
-        return contextOffset >= RECORDS_OFFSET && contextOffset < RECORDS_OFFSET + RECORD_COUNT * RECORD_SIZE * Integer.BYTES;
+        return contextOffset >= RECORDS_OFFSET && contextOffset < RECORDS_OFFSET + RECORD_COUNT * NATIVE_MAXIMUM_SELECTED * Integer.BYTES;
     }
 
     /**
@@ -161,7 +173,7 @@ public final class UnitSelection implements SnapshotContributor {
         int trapOffset = (baseType - ScrUnitIds.SPECIAL_FLOOR_MISSILE_TRAP) & WORD_MASK;
         int exceptionOffset = (baseType - ScrUnitIds.ZERG_EGG) & WORD_MASK;
 
-        return !UnitQueries.isBuilding(unitTypes, unitType) &&
+        return (Sc2Controls.ENABLED || !UnitQueries.isBuilding(unitTypes, unitType)) &&
                (flags & UnitTypeFlags.POWERUP) == 0 &&
                !UnitOrderEligibility.isDisabled(unit) &&
                trapOffset > TRAP_LAST_OFFSET &&
@@ -549,6 +561,16 @@ public final class UnitSelection implements SnapshotContributor {
     public boolean executeControlGroup(@NotNull Game game, int playerIndex, int groupIndex, int operation) {
         Objects.checkIndex(playerIndex, PlayerTable.PLAYABLE_PLAYER_SLOTS);
 
+        if (Sc2Controls.ENABLED && (operation == HOTKEY_SET_STEAL || operation == HOTKEY_APPEND_STEAL)) {
+            if (groupIndex < 0 || groupIndex >= CONTROL_GROUP_COUNT) {
+                return false;
+            }
+
+            this.removeFromOtherGroups(this.getSelectionSlot(playerIndex), groupIndex);
+
+            return this.executeControlGroup(game, playerIndex, groupIndex, operation == HOTKEY_SET_STEAL ? HOTKEY_SET : HOTKEY_APPEND);
+        }
+
         if (groupIndex < 0 || groupIndex > LAST_HOTKEY_RECORD || operation < HOTKEY_SET || operation > HOTKEY_APPEND) {
             return false;
         }
@@ -669,6 +691,10 @@ public final class UnitSelection implements SnapshotContributor {
                 continue;
             }
 
+            if (Sc2Controls.ENABLED && count == RECORD_SIZE) {
+                break;
+            }
+
             changed = true;
 
             if (count == RECORD_SIZE) {
@@ -733,6 +759,53 @@ public final class UnitSelection implements SnapshotContributor {
     }
 
     /**
+     * Converts the index of a handle in the native record layout to its index in the records of this selection.
+     *
+     * @param nativeIndex the handle index with {@link #NATIVE_MAXIMUM_SELECTED} handles a record
+     * @return the handle index with {@link #RECORD_SIZE} handles a record
+     */
+    private static int toRecordIndex(int nativeIndex) {
+        return nativeIndex / NATIVE_MAXIMUM_SELECTED * RECORD_SIZE + nativeIndex % NATIVE_MAXIMUM_SELECTED;
+    }
+
+    /**
+     * Removes the selected units of a slot from its control groups other than one.
+     *
+     * @param slot       the selection slot
+     * @param groupIndex the control group that keeps the units
+     */
+    private void removeFromOtherGroups(int slot, int groupIndex) {
+        for (int group = 0; group < CONTROL_GROUP_COUNT; group++) {
+            if (group == groupIndex) {
+                continue;
+            }
+
+            int base = (slot * RECORDS_PER_PLAYER + group) * RECORD_SIZE;
+            int kept = 0;
+
+            for (int position = 0; position < RECORD_SIZE; position++) {
+                int handle = this.records[base + position];
+
+                if (handle != 0 && !this.isSelectedHandle(slot, handle)) {
+                    this.records[base + kept++] = handle;
+                }
+            }
+
+            Arrays.fill(this.records, base + kept, base + RECORD_SIZE, 0);
+        }
+    }
+
+    private boolean isSelectedHandle(int slot, int handle) {
+        for (int poolIndex : this.selections[slot]) {
+            if (poolIndex != 0 && this.unitPool.getHandle(poolIndex) == handle) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Reads a byte of the hotkey records by its game-context offset, as the EUD game-data block does.
      *
      * @param contextOffset an offset accepted by {@link #hasContextOffset(int)}
@@ -741,7 +814,7 @@ public final class UnitSelection implements SnapshotContributor {
     public int readContextByte(int contextOffset) {
         int index = contextOffset - RECORDS_OFFSET;
 
-        return this.records[index / Integer.BYTES] >>> index % Integer.BYTES * Byte.SIZE & BYTE_MASK;
+        return this.records[toRecordIndex(index / Integer.BYTES)] >>> index % Integer.BYTES * Byte.SIZE & BYTE_MASK;
     }
 
     /**
@@ -753,7 +826,7 @@ public final class UnitSelection implements SnapshotContributor {
     public void writeContextByte(int contextOffset, int value) {
         int index = contextOffset - RECORDS_OFFSET;
         int shift = index % Integer.BYTES * Byte.SIZE;
-        int handleIndex = index / Integer.BYTES;
+        int handleIndex = toRecordIndex(index / Integer.BYTES);
 
         this.records[handleIndex] = LittleEndianUtils.replaceByte(this.records[handleIndex], shift, value);
     }

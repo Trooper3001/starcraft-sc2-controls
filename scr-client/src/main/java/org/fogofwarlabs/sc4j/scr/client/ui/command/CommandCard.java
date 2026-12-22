@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitType;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
@@ -531,7 +532,8 @@ public final class CommandCard {
      * @throws NullPointerException if the world was built without game data
      */
     private int computeMixedSelectionSet(@NotNull InterfaceSelection selection, @NotNull Unit active) {
-        if (selection.getCount() <= 1) {
+        // With subgroups the card is the one of the active subgroup.
+        if (Sc2Controls.ENABLED || selection.getCount() <= 1) {
             return ButtonSetTable.NO_SET;
         }
 

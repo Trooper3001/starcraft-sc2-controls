@@ -1,3 +1,5 @@
+> **Changed copy of SC4J with StarCraft II controls** (automine, multi-building production, 60-unit groups, TheCore Lite style keys), for single player. See [sc2/README.md](sc2/README.md) for installation and keys. The rest of this page describes the original SC4J.
+
 <h1 align="center">
   <img src="docs/branding/icon.svg" alt="SC:R logo" width="160">
   <br>

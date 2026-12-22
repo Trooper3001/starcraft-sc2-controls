@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.scr.client.ui.input.Sc2Keys;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.client.game.GameScreen;
 import org.fogofwarlabs.sc4j.engine.client.game.ScreenInput;
@@ -631,6 +633,14 @@ final class GameClientState implements ClientState {
             return true;
         }
 
+        if (Sc2Controls.ENABLED && this.main.session != null) {
+            key = Sc2Keys.translate(key, event.getKeyCharacter());
+
+            if (this.main.acceleratorHandler.handleSc2Key(key, modifiers, type == InputEvent.Type.KEY_REPEATED)) {
+                return true;
+            }
+        }
+
         // Routes accelerators before dialogs and the typed line.
         if (this.main.session != null && this.main.acceleratorHandler.handle(key, modifiers, type == InputEvent.Type.KEY_REPEATED)) {
             return true;
@@ -716,6 +726,11 @@ final class GameClientState implements ClientState {
      */
     boolean onCharacterTyped(int codePoint) {
         if (!this.chatPrompt.isOpen() && this.main.pressGameMenuCharacter(codePoint)) {
+            return true;
+        }
+
+        // The key path of the SC2 controls presses the digits and the space.
+        if (Sc2Controls.ENABLED && !this.chatPrompt.isOpen() && (codePoint == ' ' || codePoint >= '0' && codePoint <= '9')) {
             return true;
         }
 

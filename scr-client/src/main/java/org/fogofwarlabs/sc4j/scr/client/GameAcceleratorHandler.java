@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.scr.client.ui.input.WorldInterface;
+import org.fogofwarlabs.sc4j.scr.client.ui.input.Sc2Keys;
 import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
 import org.fogofwarlabs.sc4j.engine.client.input.KeyModifier;
@@ -74,6 +76,66 @@ final class GameAcceleratorHandler {
 
         return session != null && session.isTriggerPaused() && !this.main.isGamePopupOpen() && !this.main.isGluePopupOverGame() &&
                !this.main.gameClientState.getChatPrompt().isOpen();
+    }
+
+    /**
+     * Handles a key of the SC2 controls in play: control groups, camera locations, subgroups and commands.
+     *
+     * @param key       the key by the character it types
+     * @param modifiers the modifier mask
+     * @param repeat    whether the key is held
+     * @return {@code true} if the key is used, {@code false} if the native keys see it
+     */
+    boolean handleSc2Key(@NotNull Key key, int modifiers, boolean repeat) {
+        ClientSession session = this.main.session;
+
+        if (session == null || !session.isLive() || this.getMode() != GameAccelerators.Mode.PLAY) {
+            return false;
+        }
+
+        Sc2Keys.Action action = Sc2Keys.find(key, modifiers);
+
+        if (action != null) {
+            if (!repeat && !session.isGamePaused() && !this.main.isSinglePlayerPaused()) {
+                this.runSc2Action(action);
+            }
+
+            return true;
+        }
+
+        char character = Sc2Keys.getCommandCharacter(key, modifiers);
+
+        if (character == 0) {
+            return false;
+        }
+
+        WorldInterface world = this.main.worldInterface;
+
+        // Digits never reach the native control groups, and the space jumps to the last alert only without a selection.
+        return this.main.pressSc2Command(character, KeyModifier.SHIFT.isIn(modifiers), repeat) || Character.isDigit(character) ||
+               character == ' ' && world != null && world.hasSelection();
+    }
+
+    private void runSc2Action(Sc2Keys.@NotNull Action action) {
+        WorldInterface world = this.main.worldInterface;
+
+        if (world == null || !this.main.isConsoleShown()) {
+            return;
+        }
+
+        int slot = action.slot();
+
+        switch (action.kind()) {
+            case GROUP -> LOGGER.debug("UI CONTROL GROUP: " + world.handleSc2ControlGroup(slot, action.operation(), this.main.getSceneTime()));
+            case VIEW_RECALL -> this.main.recallView(slot);
+            case VIEW_STORE -> this.main.storeView(slot);
+            case CENTER_ON_SELECTION -> world.centerOnSelection();
+            case NEXT_BASE -> world.centerOnNextBase();
+            case NEXT_IDLE_WORKER -> world.selectIdleWorkers(false);
+            case ALL_IDLE_WORKERS -> world.selectIdleWorkers(true);
+            case ARMY -> world.selectArmy();
+            case NEXT_SUBGROUP -> world.chooseNextSubgroup();
+        }
     }
 
     /**

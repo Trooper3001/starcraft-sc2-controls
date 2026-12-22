@@ -350,6 +350,7 @@ final class GlueState implements ClientState {
         this.glue   = opened;
         this.resume = null;
 
+        opened.setSkin(this.options.getHdSkin());
         opened.setMapCompatibility(this.options.isMapCompatibility());
 
         if (overGame) {

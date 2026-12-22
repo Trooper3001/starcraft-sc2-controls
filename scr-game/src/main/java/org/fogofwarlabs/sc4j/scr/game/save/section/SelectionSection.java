@@ -16,7 +16,7 @@ import java.nio.ByteOrder;
  * ({@link SaveReferences#decodeLiveUnit}).
  */
 public final class SelectionSection implements SaveSection {
-    private static final int SIZE = PlayerTable.PLAYABLE_PLAYER_SLOTS * UnitSelection.MAXIMUM_SELECTED * Integer.BYTES;
+    private static final int SIZE = PlayerTable.PLAYABLE_PLAYER_SLOTS * UnitSelection.NATIVE_MAXIMUM_SELECTED * Integer.BYTES;
 
     /**
      * Creates a {@link SelectionSection} instance.
@@ -38,7 +38,7 @@ public final class SelectionSection implements SaveSection {
         ByteBuffer handles = ByteBuffer.allocate(SIZE).order(ByteOrder.LITTLE_ENDIAN);
 
         for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
-            for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            for (int position = 0; position < UnitSelection.NATIVE_MAXIMUM_SELECTED; position++) {
                 int poolIndex = selection.getSelectedPoolIndexRaw(player, position);
 
                 handles.putInt(poolIndex == 0 ? 0 : pool.getHandle(poolIndex));
@@ -62,7 +62,7 @@ public final class SelectionSection implements SaveSection {
         ByteBuffer handles = ByteBuffer.wrap(input.readSection(SIZE)).order(ByteOrder.LITTLE_ENDIAN);
 
         for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
-            for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            for (int position = 0; position < UnitSelection.NATIVE_MAXIMUM_SELECTED; position++) {
                 Unit unit = references.decodeLiveUnit(handles.getInt());
 
                 selection.setSelectedPoolIndexRaw(player, position, unit == null ? 0 : unit.getIndex());

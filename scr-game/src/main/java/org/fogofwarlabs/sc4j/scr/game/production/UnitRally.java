@@ -1,16 +1,26 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
+import org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
+import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
+import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Reads and sets a factory's rally destination and applies it to a newly completed unit.
  */
 public final class UnitRally {
+    /**
+     * The pixel distance from a rally position within which a worker looks for a mineral field.
+     */
+    private static final int MINERAL_SEARCH_RADIUS = 96;
+
     private final @NotNull Game game;
 
     /**
@@ -66,6 +76,10 @@ public final class UnitRally {
 
         Unit target = producer.getRallyTargetUnit();
 
+        if (Sc2Controls.ENABLED && this.issueGatherOrder(producer, unit, target, instructionLimit)) {
+            return;
+        }
+
         if (target != null && target.getOwnerIndex() == unit.getOwnerIndex()) {
             this.game.getOrders().issue(unit, ScrOrderIds.FOLLOW, target, 0, 0, ScrUnitIds.NONE, false, instructionLimit);
         } else {
@@ -77,5 +91,53 @@ public final class UnitRally {
                                         false,
                                         instructionLimit);
         }
+    }
+
+    private @Nullable Unit findMineralField(int positionX, int positionY) {
+        ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
+        org.fogofwarlabs.sc4j.engine.entity.Unit found = this.game.getEngineGame().getSystem(SpatialIndex.KEY).findNearest(
+                positionX, positionY,
+                MINERAL_SEARCH_RADIUS,
+                candidate -> candidate instanceof Unit unit && units.isMineralField(unit.getUnitId()));
+
+        return found != null ? Unit.of(found) : null;
+    }
+
+    /**
+     * Sends a completed worker to gather at the resource its factory rallies to, or at a mineral field near the rally position once the rallied
+     * field is gone.
+     *
+     * @param producer         the factory owning the rally fields
+     * @param unit             the completed unit
+     * @param target           the rally target unit, or {@code null}
+     * @param instructionLimit the order cleanup script budget
+     * @return {@code true} if the unit took a gather order, {@code false} otherwise
+     */
+    private boolean issueGatherOrder(@NotNull Unit producer, @NotNull Unit unit, @Nullable Unit target, int instructionLimit) {
+        ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
+
+        if ((units.getFlags(unit.getUnitId()) & UnitTypeFlags.WORKER) == 0) {
+            return false;
+        }
+
+        Unit resource = target != null ? target : this.findMineralField(producer.getRallyPositionX(), producer.getRallyPositionY());
+
+        if (resource == null || resource.isDestroyed() || resource.getSpriteOrNull() == null) {
+            return false;
+        }
+
+        int orderId;
+
+        if (units.isMineralField(resource.getUnitId())) {
+            orderId = ScrOrderIds.MOVE_TO_MINERALS;
+        } else if (this.game.getUnitHarvesting().canGatherGas(unit, resource)) {
+            orderId = ScrOrderIds.MOVE_TO_GAS;
+        } else {
+            return false;
+        }
+
+        this.game.getOrders().issue(unit, orderId, resource, 0, 0, ScrUnitIds.NONE, false, instructionLimit);
+
+        return true;
     }
 }

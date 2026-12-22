@@ -455,6 +455,15 @@ public final class GlueInterface implements AutoCloseable {
 
 
     /**
+     * Sets the HD skin of the menu art ({@link GlueCanvas#setSkin}).
+     *
+     * @param skin the skin folder, or {@code null}
+     */
+    public void setSkin(@Nullable String skin) {
+        this.canvas.setSkin(skin);
+    }
+
+    /**
      * Sets strict or relaxed map compatibility rules for the map browser.
      *
      * @param mapCompatibility {@code true} for the relaxed {@code 1.16}-era map rules

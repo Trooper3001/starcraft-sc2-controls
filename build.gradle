@@ -89,3 +89,15 @@ tasks.named('installMod') {
         }
     }
 }
+
+// The jars of the engine runtime for sc2/install.sh, which runs the mod outside Gradle.
+tasks.register('sc2Runtime', Sync) {
+    description = 'Collects the mod jar, the engine jars and the native libraries for sc2/install.sh.'
+    group = 'distribution'
+    dependsOn 'prepareRun', 'prepareScriptNatives'
+    into layout.buildDirectory.dir('sc2-runtime')
+    from(tasks.named('jar')) { rename { 'scr.jar' } }
+    from(configurations.named('sc4jRuntimeClasspath')) { into 'lib' }
+    from(layout.buildDirectory.dir('sc4j-run/natives')) { into 'natives' }
+    from(layout.buildDirectory.dir('sc4j-run/script-natives')) { into 'script-natives' }
+}

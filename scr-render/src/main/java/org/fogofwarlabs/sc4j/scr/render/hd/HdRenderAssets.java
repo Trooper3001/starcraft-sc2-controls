@@ -112,6 +112,10 @@ public final class HdRenderAssets {
     /**
      * The mask of an unsigned byte.
      */
+    /**
+     * The offset of the 16 megatile numbers in a CV5 record.
+     */
+    private static final int CV5_MEGATILES_OFFSET = 20;
     private static final int BYTE_MASK = 0xFF;
 
     /**
@@ -211,8 +215,20 @@ public final class HdRenderAssets {
             throw Exceptions.newIOException("Invalid CV5 record size.");
         }
 
-        DdsGrpFile megatiles = DdsGrpFile.parse(resources.readFile(quality.getPrefix() + "TileSet/" + name + ".dds.vr4"));
-        DdsGrpFile creepEdges = DdsGrpFile.parse(resources.readFile(quality.getPrefix() + "TileSet/" + name + ".dds.grp"));
+        String standardTerrain = quality.getPrefix() + "TileSet/" + name;
+        String terrain = findSkinTerrain(resources, quality, skin, name);
+        DdsGrpFile megatiles = DdsGrpFile.parse(resources.readFile((terrain == null ? standardTerrain : terrain) + ".dds.vr4"));
+
+        // A skin whose sheet lacks megatiles that the tileset uses keeps the standard terrain.
+        if (terrain == null || megatiles.getFrameCount() <= getMaximumMegatile(groups)) {
+            if (terrain != null) {
+                megatiles = DdsGrpFile.parse(resources.readFile(standardTerrain + ".dds.vr4"));
+            }
+
+            terrain = standardTerrain;
+        }
+
+        DdsGrpFile creepEdges = DdsGrpFile.parse(resources.readFile(terrain + ".dds.grp"));
         SpriteSheet classicCreepEdges = resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofGrp("tileset/" + name + ".grp"));
 
         if (classicCreepEdges.getFrameCount() != creepEdges.getFrameCount()) {
@@ -247,7 +263,7 @@ public final class HdRenderAssets {
             }
         }
 
-        String maskPath = quality.getPrefix() + "TileSet/" + name + ".tmsk";
+        String maskPath = terrain + ".tmsk";
         int effect = TILESET_EFFECTS[tileset];
         byte[] maskContents = effect == EFFECT_NONE ? null : resources.findFile(ScrResourceKeys.ofFile(maskPath));
         TerrainMaskTable waterMasks = null;
@@ -258,7 +274,7 @@ public final class HdRenderAssets {
 
         if (maskContents != null) {
             waterMasks      = TerrainMaskTable.parse(maskContents, megatiles.getFrameCount());
-            waterMaskFrames = DdsGrpFile.parse(resources.readFile(quality.getPrefix() + "TileSet/" + name + "_mask.dds.grp"));
+            waterMaskFrames = DdsGrpFile.parse(resources.readFile(terrain + "_mask.dds.grp"));
 
             if (effect == EFFECT_WATER) {
                 waterNormals = DdsGrpFile.parse(resources.readFile(quality.getPrefix() + "effect/water_normal_2.dds.grp"));
@@ -280,6 +296,34 @@ public final class HdRenderAssets {
                                   waterNormals, waterDetails, noise,
                                   skinLights == null ? null : AnimLights.parse(skinLights),
                                   bunkerAttackOffsets, name);
+    }
+
+    /**
+     * @return the path of the skin's terrain files without their extension, or {@code null} for a skin without its own terrain
+     */
+    private static @Nullable String findSkinTerrain(@NotNull ScrResourceProvider resources, @NotNull Quality quality, @Nullable String skin, @NotNull String name) {
+        if (skin == null) {
+            return null;
+        }
+
+        String path = quality.getPrefix() + skin + "/TileSet/" + name;
+
+        return resources.containsFile(path + ".dds.vr4") && resources.containsFile(path + ".dds.grp") ? path : null;
+    }
+
+    /**
+     * @return the highest megatile that a CV5 group names
+     */
+    private static int getMaximumMegatile(byte @NotNull [] groups) {
+        int maximum = 0;
+
+        for (int record = 0; record < groups.length; record += TerrainTileset.CV5_RECORD_SIZE) {
+            for (int entry = record + CV5_MEGATILES_OFFSET; entry < record + TerrainTileset.CV5_RECORD_SIZE; entry += Short.BYTES) {
+                maximum = Math.max(maximum, groups[entry] & BYTE_MASK | (groups[entry + 1] & BYTE_MASK) << Byte.SIZE);
+            }
+        }
+
+        return maximum;
     }
 
     /**

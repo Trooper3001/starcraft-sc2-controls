@@ -87,7 +87,7 @@ public final class HotkeyProfile {
 
         result.append(stripColorCodes(body));
 
-        String shown = key < HotkeyBindingsUtils.ASCII_LIMIT ? String.valueOf((char) key).toUpperCase(Locale.ROOT)
+        String shown = key == ' ' ? "Space" : key < HotkeyBindingsUtils.ASCII_LIMIT ? String.valueOf((char) key).toUpperCase(Locale.ROOT)
                                                              : new String(Character.toChars(key));
 
         result.append(" [").append(HIGHLIGHT_CODE).append(shown).append(RESTORE_CODE).append(']');

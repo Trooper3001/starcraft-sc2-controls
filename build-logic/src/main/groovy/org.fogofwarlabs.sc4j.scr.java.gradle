@@ -217,6 +217,29 @@ plugins.withType(JavaLibraryPlugin).configureEach {
         }
     }
 
+    // The SC2 controls change native rules, so the suites above run without them, and the tests named *Sc2* run with them.
+    def sc2Test = tasks.register('sc2Test', Test) {
+        description = 'Runs the tests of the SC2 controls, with the SC:R installation where they need it (sc4j.data).'
+        group = 'verification'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching '*Sc2*'
+            failOnNoMatchingTests = false
+        }
+        systemProperty 'sc2.controls', 'true'
+        externalTestProperties.each { name -> systemProperty name, providers.gradleProperty(name).getOrElse('') }
+        outputs.upToDateWhen { false }
+    }
+
+    [unitTest, integrationTest, corpusTest].each { task ->
+        task.configure {
+            systemProperty 'sc2.controls', providers.gradleProperty('sc2.controls').getOrElse('false')
+            exclude '**/*Sc2*'
+        }
+    }
+
     // The folder-driven tests (replays/detection, replays/native, maps, captures/lan, ... of the test resources) write one result table per
     // test task (org.fogofwarlabs.sc4j.scr.core.test.TestResultUtils).
     [unitTest, integrationTest, corpusTest].each { task ->

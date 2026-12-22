@@ -9,12 +9,14 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
+import org.fogofwarlabs.sc4j.scr.game.order.Sc2Controls;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.replay.ScrCommandType;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Applies the native Train, Unit Morph and Building Morph commands and pushes unit types into a producer's build queue.
@@ -77,11 +79,58 @@ public final class UnitProduction {
         UnitSelection selection = this.game.requireSelection();
         Unit producer = selection.getSelectedUnit(owner, 0);
 
+        if (Sc2Controls.ENABLED && producer != null && selection.getSelectedUnit(owner, 1) != null) {
+            producer = this.findShortestQueue(selection, owner, unitType);
+
+            return producer != null && this.enqueue(request, producer, unitType);
+        }
+
         if (producer == null || selection.getSelectedUnit(owner, 1) != null || producer.isDestroyed()) {
             return false;
         }
 
         return this.enqueue(request, producer, unitType);
+    }
+
+    /**
+     * Finds the selected building that takes the next unit of a shared Train command: the one with the fewest queued units among those that can
+     * build the type and have a free queue slot, the first in selection order on a tie.
+     *
+     * @param selection the selections
+     * @param owner     the command player
+     * @param unitType  the requested type
+     * @return the building, or {@code null} if no selected building takes the type
+     */
+    private @Nullable Unit findShortestQueue(@NotNull UnitSelection selection, int owner, int unitType) {
+        Unit best = null;
+        int bestSize = Unit.BUILD_QUEUE_SLOTS;
+
+        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
+            Unit candidate = selection.getSelectedUnit(owner, position);
+
+            if (candidate == null) {
+                break;
+            }
+
+            if (candidate.isDestroyed() || !UnitQueries.isGroundedBuilding(candidate)) {
+                continue;
+            }
+
+            int size = 0;
+
+            for (int slot = 0; slot < Unit.BUILD_QUEUE_SLOTS; slot++) {
+                if (candidate.getBuildQueueUnitType(slot) != ScrUnitIds.NONE) {
+                    size++;
+                }
+            }
+
+            if (size < bestSize && this.canBuild(candidate, unitType)) {
+                best     = candidate;
+                bestSize = size;
+            }
+        }
+
+        return best;
     }
 
     /**
@@ -111,6 +160,10 @@ public final class UnitProduction {
 
             if (!producer.isDestroyed() && this.enqueue(request, producer, unitType)) {
                 accepted = true;
+
+                if (Sc2Controls.ENABLED && UnitQueries.isBuilding(this.game.requireGameData().getUnitTypes(), unitType)) {
+                    break;
+                }
             }
         }
 
