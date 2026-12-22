@@ -9,8 +9,8 @@ You need your own installation of StarCraft: Remastered. This repository contain
 You need JDK 25 and a StarCraft: Remastered folder, for example from Lutris.
 
 ```bash
-git clone <this repository>
-cd <its folder>
+git clone https://github.com/Trooper3001/starcraft-sc2-controls.git
+cd starcraft-sc2-controls
 sc2/install.sh
 ```
 
