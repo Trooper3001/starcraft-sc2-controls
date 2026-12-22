@@ -44,6 +44,14 @@ out="$(cd "$out" && pwd)"
 for part in lib natives script-natives; do rm -rf "${out:?}/$part"; cp -r "$repo/build/sc2-runtime/$part" "$out/$part"; done
 cp "$repo/build/sc2-runtime/scr.jar" "$out/scr.jar"
 
+# The engine checks the mod's required game folder setting before the game reads --data; without it, the game does not start.
+settings="$out/game/userdata/shared-settings.json"
+if [ ! -e "$settings" ]; then
+  mkdir -p "$out/game/userdata"
+  value="${data//\\/\\\\}"; value="${value//\"/\\\"}"
+  printf '{\n  "format": 1,\n  "values": {"starcraft-remastered": "%s"}\n}\n' "$value" > "$settings"
+fi
+
 {
   echo '#!/bin/bash'
   echo '# NATIVE=1 plays with the original controls; SKIN=default, SKIN=carbot (StarCraft: Cartooned) or SKIN=presale chooses the graphics.'
