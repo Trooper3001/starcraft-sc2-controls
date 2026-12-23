@@ -7,6 +7,9 @@ n="$d/natives"
 maps="$d/game/userdata/mods/scr/maps"; mkdir -p "$maps"
 [ -e "$maps/StarCraft" ] || [ ! -d "$data/Maps" ] || ln -sfn "$data/Maps" "$maps/StarCraft"
 
+# A native Wayland window may never appear, so the game runs through XWayland when there is an X display. WAYLAND=1 keeps Wayland.
+[ "${WAYLAND:-}" = 1 ] || [ -z "${DISPLAY:-}" ] || { unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11; }
+
 exec "$java" -Dsc2.controls=$controls -Djava.library.path="$n" \
   -Dorg.bytedeco.javacpp.cacheLibraries=false -Dorg.bytedeco.javacpp.cachedir="$d/tmp/javacpp" -Dorg.bytedeco.javacpp.pathsFirst=true \
   -Dorg.bytedeco.javacpp.platform.linkpath="$n" -Dorg.bytedeco.javacpp.platform.preloadpath="$n" \
